@@ -321,6 +321,28 @@ export function saveCitySnapshot(
 }
 
 /**
+ * Each player's Hero and captains (city field 9: entry id 1 is the Hero) at
+ * their newest levels, in any clan — who can lead a march, for its limits
+ * (player-economy.ts). Players never read are left out.
+ */
+export function latestLeaders(playerIds: number[]): Map<number, Array<{ id: number; level: number; stars: number }>> {
+  const out = new Map<number, Array<{ id: number; level: number; stars: number }>>();
+  if (!playerIds.length) return out;
+  // The newest row of each (player, captain): a player read in several clans has one per clan.
+  const rows = getDb().prepare(
+    `SELECT player_id, captain_id, level, stars, MAX(last_seen) AS seen FROM game_player_captains
+     WHERE player_id IN (${playerIds.map(() => '?').join(',')})
+     GROUP BY player_id, captain_id`,
+  ).all(...playerIds) as Array<{ player_id: number; captain_id: number; level: number; stars: number }>;
+  for (const r of rows) {
+    let list = out.get(r.player_id);
+    if (!list) out.set(r.player_id, (list = []));
+    list.push({ id: r.captain_id, level: r.level, stars: r.stars });
+  }
+  return out;
+}
+
+/**
  * Each player's newest city read that has its bonuses (`stats`), in any clan:
  * the bonuses and the buildings, for what their losses cost (player-economy.ts).
  * Players never read are left out.

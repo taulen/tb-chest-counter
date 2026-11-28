@@ -34,6 +34,8 @@ import { loadPlayerEconomy, lossCosts, lossCostsHtml, pricesNoteHtml, templeFact
  */
 /** What one unit takes of the march: leadership, dominance (monsters) or authority (mercenaries). */
 const marchOf = (def) => def?.lead ?? def?.dom ?? def?.auth ?? 0;
+/** Which of the three it takes. */
+const poolOf = (def) => (def?.lead ? 'lead' : def?.dom ? 'dom' : def?.auth ? 'auth' : null);
 
 const lossPrice = (def, prot, discounts = null) => {
   if (prot) return Number.isFinite(def?.revive) && def.revive > 0 ? def.revive : def?.hp;
@@ -53,6 +55,7 @@ import { openTroopPicker, closeTroopPicker } from '../lib/troop-picker.js';
 import { pickBattleReport, reportChoiceLabel, loadReportArmies } from '../lib/report-picker.js';
 import { NO_LEVELS, levelsHtml, applyLevelChange, saveLevelChange, loadGameLevels, withGameLevels, levelKindLabel } from '../lib/troop-levels.js';
 import { suggestRows, keepSized, levelsSet, levelsLabel } from '../lib/troop-suggest.js';
+import { MARCH_POOLS, marchLimits, marchUsed } from '../lib/march-limits.js';
 import { parseBonus, nextFreeName, markBaseline } from './citadel-tool.js';
 
 const DRAFT_KEY = 'tbcc.monsters.draft.v1';
@@ -127,6 +130,7 @@ function loadDraft() {
       bonusesAt: typeof d.bonusesAt === 'string' ? d.bonusesAt : null,
       bonusesNote: typeof d.bonusesNote === 'string' ? d.bonusesNote : null,
       bonusesFrom: typeof d.bonusesFrom === 'string' ? d.bonusesFrom : null,
+      marchTyped: typedLimits(d.marchTyped),
       decimalComma: d.decimalComma === true,
       suggestPlayer: Number.isFinite(Number(d.suggestPlayer)) && d.suggestPlayer !== null ? Number(d.suggestPlayer) : null,
       suggestedFrom: d.suggestedFrom && typeof d.suggestedFrom.label === 'string' && typeof d.suggestedFrom.at === 'string'
@@ -138,11 +142,25 @@ function loadDraft() {
   }
 }
 
+/** Limits typed by the player, per way of leading ("captains:1", "both:3"…): { [shape]: { lead, dom, auth } }. */
+function typedLimits(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [shape, l] of Object.entries(v)) {
+    if (!/^(hero|captains|both):\d{1,2}$/.test(shape) || !l || typeof l !== 'object') continue;
+    const one = {};
+    for (const { key } of MARCH_POOLS) if (Number.isFinite(l[key]) && l[key] >= 0) one[key] = l[key];
+    if (Object.keys(one).length) out[shape] = one;
+  }
+  return out;
+}
+
 function saveDraft() {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       target: ms.target, rows: ms.rows, countMode: ms.countMode, eventPct: ms.eventPct,
       bonusesAt: ms.bonusesAt, bonusesNote: ms.bonusesNote, bonusesFrom: ms.bonusesFrom, decimalComma: ms.decimalComma, suggestPlayer: ms.suggestPlayer, suggestedFrom: ms.suggestedFrom,
+      marchTyped: ms.marchTyped,
     }));
   } catch { /* private mode: the draft just isn't kept */ }
 }
@@ -189,6 +207,8 @@ export async function renderMonsterTool(mount) {
     bonusesNote: draft?.bonusesNote ?? null,
     /** The saved army the bonuses came from (its name), or null. */
     bonusesFrom: draft?.bonusesFrom ?? null,
+    /** What the player typed their march holds, per way of leading (see marchFor); the rest comes from their leaders. */
+    marchTyped: draft?.marchTyped ?? {},
     decimalComma: draft?.decimalComma ?? false,
     /** The account's saved armies (/api/tools/monster-presets), and the one picked ('' = none). */
     presets: [],
@@ -308,7 +328,26 @@ const eventOn = (target) => hasEventMonsters(target, ms.defs);
 const rowDef = (r, target) => withEventBonus(defOf(r.unitId), eventOn(target) ? ms.eventPct : 0);
 
 function searchKey(target) {
-  return JSON.stringify([target?.ids?.[0], ms.eventPct, ms.rows.map((r) => [r.unitId, r.strengthPct, r.healthPct, r.cap]), ms.discounts]);
+  const m = marchFor(target).limits;
+  return JSON.stringify([target?.ids?.[0], ms.eventPct, ms.rows.map((r) => [r.unitId, r.strengthPct, r.healthPct, r.cap]), ms.discounts, [m.lead, m.dom, m.auth]]);
+}
+
+/** "captains:1", "hero:0", "both:3": how the target is led, which is what a march holds. */
+const marchShape = (target) => (target ? `${targetCommand(target)}:${target.captains ?? 0}` : '');
+
+/**
+ * What the march holds for this target (lib/march-limits.js): each of
+ * Leadership, Dominance and Authority as typed for this way of leading, else
+ * from the priced player's leaders and city bonuses; null where neither says.
+ * `game`: the leaders' own numbers (and who they are), or null.
+ */
+function marchFor(target) {
+  const p = ms?.economy.find((x) => x.playerId === ms.suggestPlayer) ?? ms?.economy[0] ?? null;
+  const game = target ? marchLimits(p?.march ?? null, targetCommand(target), target.captains ?? 0) : null;
+  const typed = ms?.marchTyped?.[marchShape(target)] ?? {};
+  const limits = {};
+  for (const { key } of MARCH_POOLS) limits[key] = Number.isFinite(typed[key]) ? typed[key] : game?.[key] ?? null;
+  return { limits, game, typed, player: p };
 }
 
 let searchTimer = null;
@@ -339,7 +378,7 @@ function scheduleSearch(root, target) {
         // ms.discounts: the linked player's training discounts per kind, when the page has them.
         protected: prot(r), cap: r.cap ?? undefined, weight: lossPrice(defOf(r.unitId), prot(r), ms.discounts ?? null),
         // Losses equal, the smaller march wins: the leadership, dominance or authority one unit takes.
-        march: marchOf(defOf(r.unitId)),
+        march: marchOf(defOf(r.unitId)), pool: poolOf(defOf(r.unitId)),
       })),
       enemy: enemyArmy(target),
       // Also from "no mercenaries or monsters at all": they join only where the rest can't win.
@@ -354,6 +393,8 @@ function scheduleSearch(root, target) {
       // mercenary gap (cases losing more mercenaries than the best known 184 → 57 of 1,715; other losses
       // ×1.148 → ×1.013), at 3.2 s typical on a desktop, 10–25 s on a phone with the progress bar.
       work: MONSTER_WORK,
+      // What the march holds (marchFor): the counts never take more Leadership, Dominance or Authority.
+      limits: Object.fromEntries(Object.entries(marchFor(target).limits).filter(([, v]) => Number.isFinite(v))),
     };
     const tier = Math.max(0, ...params.army.filter((r) => ['guardsmen', 'specialists', 'monsters'].includes(r.def.kind)).map((r) => r.def.tier ?? 0));
     params.starts.push(...startsFrom({
@@ -428,7 +469,8 @@ function refresh(root) {
   const focused = document.activeElement;
   ms.rows.forEach((r, i) => {
     const count = root.querySelector(`[data-row="${i}"][data-field="count"]`);
-    if (count && count !== focused) count.value = a.auto && (a.pending || a.strengthMissing.length) ? '' : String(r.count);
+    if (count && count !== focused) count.value = a.auto && (a.pending || a.failed || a.strengthMissing.length) ? '' : String(r.count);
+    if (count && a.auto) count.placeholder = a.pending ? '…' : '—';
     const strength = root.querySelector(`[data-row="${i}"][data-field="strengthPct"]`);
     strength?.classList.toggle('is-missing', a.strengthMissing.includes(i));
     if (strength && strength !== focused) strength.value = fmtBonus(r.strengthPct);
@@ -447,6 +489,15 @@ function refresh(root) {
   if (note) note.outerHTML = bonusesNoteHtml();
   const unused = root.querySelector('.monster-unused-slot');
   if (unused) unused.innerHTML = unusedHtml(a);
+  const m = marchFor(a.target);
+  const from = root.querySelector('.monster-march-from');
+  if (from) from.innerHTML = marchFromHtml(m);
+  const used = root.querySelector('.monster-march-used');
+  if (used) used.innerHTML = marchUsedHtml(m, a);
+  for (const { key } of MARCH_POOLS) {
+    const box = root.querySelector(`[data-field="march-${key}"]`);
+    if (box && box !== focused) box.value = Number.isFinite(m.limits[key]) ? m.limits[key].toLocaleString() : '';
+  }
   paintResults(root, a);
   saveDraft();
 }
@@ -592,6 +643,61 @@ function countModeHtml() {
     </div>`;
 }
 
+/** A whole number as typed: "160,712", "160.712" and "160 712" all read 160712; null when empty. */
+const parseWhole = (raw) => {
+  const digits = String(raw ?? '').replace(/[^\d]/g, '');
+  return digits ? Math.min(Number(digits), 1e12) : null;
+};
+
+/**
+ * What the march holds (marchFor): Leadership, Dominance and Authority, each
+ * typed over or from the player's leaders, where they came from, and what the
+ * army takes of them.
+ */
+function marchHtml(target, a = null) {
+  if (!target) return '';
+  const m = marchFor(target);
+  const fields = MARCH_POOLS.map(({ key, label }) => `
+    <label class="monster-march-field"><span>${esc(tGame(label))}</span>
+      <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="input citadel-num" data-field="march-${key}"
+        value="${Number.isFinite(m.limits[key]) ? m.limits[key].toLocaleString() : ''}" placeholder="${esc(t('no limit'))}"></label>`).join('');
+  return `
+    <div class="monster-march" role="group" aria-label="${esc(t('Your march holds'))}">
+      <span class="monster-march-head">${t('Your march holds')}</span>
+      <div class="monster-march-fields">${fields}</div>
+      <p class="citadel-note monster-march-from">${marchFromHtml(m)}</p>
+      <p class="citadel-note monster-march-used">${marchUsedHtml(m, a)}</p>
+    </div>`;
+}
+
+/** Where the march's numbers came from: typed, or the leaders and the city's bonuses. */
+function marchFromHtml(m) {
+  const typed = Object.keys(m.typed).length > 0;
+  const reset = typed && m.game ? ` <button type="button" class="btn btn-sm btn-ghost" data-mon-action="march-reset">${t('↺ From my captains')}</button>` : '';
+  if (typed) return `${esc(t('Typed by you.'))}${reset}`;
+  if (!m.game) return esc(t('Type what your march holds to keep the counts sendable.'));
+  const leaders = m.game.leaders.map((l) => (l.id === 1 ? t('your Hero (level {level})', { level: l.level }) : t('{captain} (level {level})', { captain: tGame(l.name ?? ''), level: l.level }))).join(', ');
+  const bonus = m.player?.march?.bonus ?? {};
+  const bonuses = MARCH_POOLS.map(({ field, label }) => `${tGame(label)} +${(Number(bonus[field]) || 0).toLocaleString()}%`).join(', ');
+  return esc(t('From {leaders}, with your city’s bonuses: {bonuses} (research, VIP and the dragon), read {day}.', { leaders, bonuses, day: m.player?.day ?? '?' }));
+}
+
+/** "160,320 of 160,712 Leadership · …" for the counts on the page; amber past a limit. */
+function marchUsedHtml(m, a = null) {
+  if (a?.auto && (a.pending || a.failed)) return '';
+  const rows = ms.rows.filter((r) => r.count > 0);
+  if (!rows.length) return '';
+  const used = marchUsed(rows.map((r) => ({ def: defOf(r.unitId), count: r.count })));
+  const parts = MARCH_POOLS.filter(({ key }) => used[key] > 0 || Number.isFinite(m.limits[key])).map(({ key, label }) => {
+    const over = Number.isFinite(m.limits[key]) && used[key] > m.limits[key];
+    const text = Number.isFinite(m.limits[key])
+      ? t('{used} of {limit} {pool}', { used: Math.round(used[key]).toLocaleString(), limit: m.limits[key].toLocaleString(), pool: tGame(label) })
+      : `${Math.round(used[key]).toLocaleString()} ${tGame(label)}`;
+    return over ? `<span class="tool-warn">⚠ ${esc(text)}</span>` : esc(text);
+  });
+  return parts.length ? `${esc(t('This army takes:'))} ${parts.join(' · ')}` : '';
+}
+
 function eventFieldHtml(target) {
   if (!target || !eventOn(target)) return '';
   return `
@@ -627,6 +733,7 @@ function armyCardHtml(a) {
           <button type="button" class="btn btn-sm" data-mon-action="from-report">${t('Fill in from a battle report')}</button>
         </div>
         ${eventFieldHtml(a.target)}
+        ${marchHtml(a.target, a)}
         <p class="citadel-note citadel-count-note">${a.auto
           ? t('Counts: searched by the simulator for the fewest losses with your troops and bonuses. Monsters and mercenaries are kept alive wherever any count can do it. Wins even with every bonus 3% lower. A suggested troop never goes above what your latest battle had.')
           : t('Counts: you type them.')}</p>
@@ -663,7 +770,7 @@ function rowNote(i, a) {
 
 function rowHtml(r, i, a) {
   const name = unitName(r.unitId);
-  const countUnknown = a.auto && (a.pending || a.strengthMissing.length > 0 || r.strengthPct === null);
+  const countUnknown = a.auto && (a.pending || a.failed || a.strengthMissing.length > 0 || r.strengthPct === null);
   const field = (key, value, label, { cls = '', placeholder = '', readonly = false, title = '' } = {}) => `
     <label class="citadel-field" data-label="${esc(label)}">
       <span class="visually-hidden">${esc(t('{troop}: {field}', { troop: name, field: label }))}</span>
@@ -738,8 +845,12 @@ function paintResults(root, a) {
   }
   if (a.failed) {
     el.innerHTML = `${title}<div class="ui-tile tool-tile citadel-waiting is-bad">
-      <p>${t('These troops can\'t beat {target} in one attack in both coin flips, even with all you sent.', { target: `<strong>${esc(tGame(a.target.name))}</strong>` })}</p>
-      <p class="muted-copy">${t('Epic squads and bosses are hit many times, by many players. Switch Counts to Manual to see what one attack of yours does, or size the stacks in Tools → Stacks.')}</p>
+      <p>${Object.values(marchFor(a.target).limits).some(Number.isFinite)
+    ? t('These troops can’t beat {target} in one attack in both coin flips within what your march holds.', { target: `<strong>${esc(tGame(a.target.name))}</strong>` })
+    : t('These troops can\'t beat {target} in one attack in both coin flips, even with all you sent.', { target: `<strong>${esc(tGame(a.target.name))}</strong>` })}</p>
+      <p class="muted-copy">${a.target.cls === EPIC_CLASS || !Object.values(marchFor(a.target).limits).some(Number.isFinite)
+    ? t('Epic squads and bosses are hit many times, by many players. Switch Counts to Manual to see what one attack of yours does, or size the stacks in Tools → Stacks.')
+    : t('It would take stronger troops or bonuses, or leaders who lead more. Switch Counts to Manual to see what one attack of yours does.')}</p>
       <p><button type="button" class="btn btn-sm" data-mon-action="count-mode" data-mode="manual">${t('Switch to Manual')}</button></p></div>`;
     return;
   }
@@ -778,7 +889,8 @@ function howItWorksHtml() {
           <li>${t('<strong>The target.</strong> Every monster army and every unit\'s strength, health and “vs” features come from the game\'s own files, read again after every game patch. Monsters fight at exactly those numbers.')}</li>
           <li>${t('<strong>The fight.</strong> The same rules as Tools → Citadel, checked against over 370,000 strikes of the clan\'s shared battle reports: the strongest stack acts first, each stack hits where it deals the most damage, and wounds stay all battle.')}</li>
           <li>${t('<strong>Suggest an army.</strong> Your latest shared battle tells which troops you have now, how many, and their bonuses with the captains you marched with. Share a report before you plan. The search picks counts from that army for the fewest losses; monsters and mercenaries are kept alive wherever it can.')}</li>
-          <li>${t('<strong>Suggest troops for my levels.</strong> With no battle to go by: every line at the best tiers your levels unlock and the two strongest monsters, sized by the search. Bonuses start at what is typical for your levels, marked until you replace them with your own. Counts are not held to your {leadership}: check that the march fits.', { leadership: tGame('Leadership') })}</li>
+          <li>${t('<strong>Suggest troops for my levels.</strong> With no battle to go by: every line at the best tiers your levels unlock and the two strongest monsters, sized by the search. Bonuses start at what is typical for your levels, marked until you replace them with your own.')}</li>
+          <li>${t('<strong>Your march.</strong> Counts never take more {leadership}, {dominance} or {authority} than your march holds: the leaders this attack allows (your Hero, your strongest captains) at their levels, with your city’s bonuses (research, VIP and the dragon). Type over them if your march holds something else.', { leadership: tGame('Leadership'), dominance: tGame('Dominance'), authority: tGame('Authority') })}</li>
           <li>${t('<strong>Epic squads and bosses</strong> are not killed in one attack. Manual counts show what your attack does: what you lose, in what order, and how much of the army it kills.')}</li>
         </ul>
         <p class="muted-copy">${t('Not included: luck, the 10% less damage Corruption monsters take, and Exiles\' Grove, whose defenders don\'t fight at their listed numbers.')}</p>
@@ -798,6 +910,19 @@ function onInput(e) {
   if (el.dataset.field === 'eventPct') {
     const v = parseBonus(raw);
     ms.eventPct = v === null ? null : Math.min(Math.max(v, 0), 1_000_000);
+    refresh(root);
+    return;
+  }
+  if (el.dataset.field.startsWith('march-')) {
+    // What the march holds, typed for this way of leading; cleared, the leaders' own number is back.
+    const key = el.dataset.field.slice(6);
+    const shape = marchShape(currentTarget());
+    const one = { ...(ms.marchTyped[shape] ?? {}) };
+    const v = parseWhole(raw);
+    if (v === null) delete one[key];
+    else one[key] = v;
+    if (Object.keys(one).length) ms.marchTyped[shape] = one;
+    else delete ms.marchTyped[shape];
     refresh(root);
     return;
   }
@@ -888,7 +1013,10 @@ function onChange(e) {
   }
   if (el instanceof HTMLInputElement && el.dataset.field && !el.readOnly) {
     if (el.dataset.field === 'eventPct') el.value = fmtBonus(ms.eventPct);
-    else {
+    else if (el.dataset.field.startsWith('march-')) {
+      const v = marchFor(currentTarget()).limits[el.dataset.field.slice(6)];
+      el.value = Number.isFinite(v) ? v.toLocaleString() : '';
+    } else {
       const row = ms.rows[Number(el.dataset.row)];
       if (row) el.value = el.dataset.field === 'count' ? String(row.count ?? '') : fmtBonus(row[el.dataset.field]);
     }
@@ -937,6 +1065,11 @@ async function onClick(e) {
     await fillFromReport(root);
   } else if (action === 'suggest') {
     await suggestArmy(root, btn);
+  } else if (action === 'march-reset') {
+    delete ms.marchTyped[marchShape(currentTarget())];
+    saveDraft();
+    paintAll(root);
+    root.querySelector('[data-field="march-lead"]')?.focus();
   } else if (action === 'suggest-levels') {
     await suggestForLevels(root);
   } else if (action === 'save') {

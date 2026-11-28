@@ -461,6 +461,8 @@ describe('/api/tools/player-economy', () => {
     expect(main).toMatchObject({ name: 'Main', day: '2026-11-27', training: { guardsmen: -78, specialists: -75, siege: null }, epicStrength: 96 });
     const alt = r.body.players.find((p: { playerId: number }) => p.playerId === 502);
     expect(alt).toMatchObject({ name: 'Alt', day: null, training: { guardsmen: null, specialists: null, siege: null }, templeLevel: null });
+    // No captains read (and no names built here): no march to say.
+    expect(alt.march).toBeNull();
     // Another account's player is never in it.
     expect(r.body.players.map((p: { playerId: number }) => p.playerId).sort()).toEqual([501, 502]);
     expect(ids.user2).toBeGreaterThan(0);

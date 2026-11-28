@@ -5,6 +5,7 @@
 // select shows it). Full-page shots; reports the rows kept, overflow and page
 // errors.
 //   node .claude/skills/local-ui-check/monster-levels.cjs [langs] [target name] [level] [g,s,m,e]
+//   MARCH=lead,dom,auth types what the march holds (MARCH_SHAPE, default captains:1).
 // Saved as <RUN_DIR>/snaps/monsters-levels-<vp>-<lang>[-light].png.
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +14,11 @@ const { RUN_DIR, BASE, pageUrl, launch, newContext, settle } = require('./common
 const [langsArg = 'en,ru', name = 'Rare Elf squad', levelArg = '20', levelsArg = '8,8,8,7'] = process.argv.slice(2);
 const [g, s, m, e] = levelsArg.split(',').map(Number);
 const DRAFT = { target: { name, level: Number(levelArg), variant: 0 }, rows: [], countMode: 'auto', eventPct: null, bonusesAt: null, bonusesNote: null, decimalComma: false };
+// MARCH="160712,37221,77668": what the march holds, typed (Leadership, Dominance, Authority) for a one-captain attack.
+if (process.env.MARCH) {
+  const [lead, dom, auth] = process.env.MARCH.split(',').map(Number);
+  DRAFT.marchTyped = { [process.env.MARCH_SHAPE || 'captains:1']: { lead, dom, auth } };
+}
 
 (async () => {
   const outDir = path.join(RUN_DIR, 'snaps');

@@ -102,7 +102,9 @@ function createToolsRouter() {
     /**
      * What losses cost the viewer's own linked players (data/player-economy.ts):
      * per player, the training discounts per troop kind, the Temple's level and
-     * the strength bonus against epic monsters, from their newest city read.
+     * the strength bonus against epic monsters, from their newest city read —
+     * and what their marches hold (`march`: the Hero's and captains' Leadership,
+     * Dominance and Authority at their levels, and the city's bonus to each).
      * Only the account's own players: Citadel and Monsters plan for them.
      */
     router.get('/player-economy', (req, res) => {
@@ -110,6 +112,9 @@ function createToolsRouter() {
         const own = [...new Map(links.map((l) => [l.playerId, l])).values()];
         const reads = new Map((0, game_protocol_repo_js_1.latestCityReads)(own.map((l) => l.playerId)).map((r) => [r.playerId, r]));
         const templeType = (0, battle_data_js_1.loadBattleData)()?.temple?.type ?? null;
+        // The names as built: the Heroes table's levels (no version round trip; null before the first build).
+        const names = (0, static_data_js_1.cachedGameNames)();
+        const leaders = (0, game_protocol_repo_js_1.latestLeaders)(own.map((l) => l.playerId));
         res.json({
             players: own.map((l) => {
                 const r = reads.get(l.playerId);
@@ -118,6 +123,7 @@ function createToolsRouter() {
                     name: l.playerName,
                     day: r?.gameDate ?? null,
                     ...(0, player_economy_js_1.playerEconomy)(r?.stats ?? null, r?.buildings ?? null, templeType),
+                    march: (0, player_economy_js_1.playerMarch)(r?.stats ?? null, leaders.get(l.playerId), names),
                 };
             }),
         });

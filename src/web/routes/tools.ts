@@ -14,10 +14,10 @@
 import { Router } from 'express';
 import { REPORT_WINDOW_DAYS, loadCitadels, reportArmiesFor, reportPlayers } from '../../data/report-armies.js';
 import { battleDataResponse, loadBattleData } from '../../data/battle-data.js';
-import { playerEconomy } from '../../data/player-economy.js';
-import { latestCityReads } from '../../data/repositories/game-protocol-repo.js';
+import { playerEconomy, playerMarch } from '../../data/player-economy.js';
+import { latestCityReads, latestLeaders } from '../../data/repositories/game-protocol-repo.js';
 import type { CityStats } from '../../game-protocol/city-stats.js';
-import { loadGameNames } from '../../game-protocol/static-data.js';
+import { cachedGameNames, loadGameNames } from '../../game-protocol/static-data.js';
 import { waitingReportCount } from '../../data/repositories/battle-report-repo.js';
 import { linksForUser } from '../../data/repositories/account-invite-repo.js';
 import { getAncientRoster } from '../../data/ancient-roster.js';
@@ -124,7 +124,9 @@ export function createToolsRouter(): Router {
   /**
    * What losses cost the viewer's own linked players (data/player-economy.ts):
    * per player, the training discounts per troop kind, the Temple's level and
-   * the strength bonus against epic monsters, from their newest city read.
+   * the strength bonus against epic monsters, from their newest city read —
+   * and what their marches hold (`march`: the Hero's and captains' Leadership,
+   * Dominance and Authority at their levels, and the city's bonus to each).
    * Only the account's own players: Citadel and Monsters plan for them.
    */
   router.get('/player-economy', (req, res) => {
@@ -132,6 +134,9 @@ export function createToolsRouter(): Router {
     const own = [...new Map(links.map((l) => [l.playerId, l])).values()];
     const reads = new Map(latestCityReads(own.map((l) => l.playerId)).map((r) => [r.playerId, r]));
     const templeType = loadBattleData()?.temple?.type ?? null;
+    // The names as built: the Heroes table's levels (no version round trip; null before the first build).
+    const names = cachedGameNames();
+    const leaders = latestLeaders(own.map((l) => l.playerId));
     res.json({
       players: own.map((l) => {
         const r = reads.get(l.playerId);
@@ -140,6 +145,7 @@ export function createToolsRouter(): Router {
           name: l.playerName,
           day: r?.gameDate ?? null,
           ...playerEconomy((r?.stats as CityStats | null) ?? null, r?.buildings ?? null, templeType),
+          march: playerMarch((r?.stats as CityStats | null) ?? null, leaders.get(l.playerId), names),
         };
       }),
     });

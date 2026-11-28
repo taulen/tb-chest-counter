@@ -9542,6 +9542,14 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 /* The saved-army controls beside the step title, as on Tools → Stacks. */
 .monster-top-head { align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 .monster-top-head .citadel-presets { flex: 0 0 auto; flex-wrap: nowrap; }
+/* What the march holds: three boxes (Leadership, Dominance, Authority), where they came from, what the army takes. */
+.monster-march { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle-bg); }
+.monster-march-head { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.monster-march-fields { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.monster-march-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
+.monster-march-field .citadel-num { width: 150px; }
+.monster-march .citadel-note { margin: 0; }
+.monster-march-used:empty { display: none; }
 .monster-tool .citadel-troop-name .citadel-pop-level { margin-left: 6px; }
 @media (max-width: 640px) {
   .monster-target-field { flex: 1 1 40%; }
@@ -9552,6 +9560,8 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   .monster-target-field select { width: 100%; }
   .monster-army-actions .btn { flex: 1 1 auto; min-height: 44px; }
   .monster-top-head .citadel-presets { flex: 1 1 100%; flex-wrap: wrap; }
+  .monster-march-field { flex: 1 1 30%; min-width: 0; }
+  .monster-march-field .citadel-num { width: 100%; }
 }
 
 /* ─── Tools → Stacks ─────────────────────────────────────────────────

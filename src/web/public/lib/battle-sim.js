@@ -644,20 +644,22 @@ function lossValue(results, rows, worstCase = false) {
  * battles must be won but their losses don't count — the score is the losses
  * at the bonuses as typed, what the page shows. `protWeaker` (Tools →
  * Monsters): protected losses of the weaker battles do count, a margin for
- * mercenaries and monsters (with worstCase: the worst of all four). `baseline` (Tools → Citadel): this search's own
+ * mercenaries and monsters (with worstCase: the worst of all four). `limits` (Tools → Monsters,
+ * explore only): what the march holds — { lead, dom, auth }; each row draws on its `pool` at its
+ * `march` per unit, and no count takes more than a pool holds. `baseline` (Tools → Citadel): this search's own
  * answer, scored that way, is the floor.
  *
  * @param {{ army: {def: object, strengthPct?: number|null, healthPct?: number|null, protected?: boolean, cap?: number, weight?: number, march?: number}[],
  *           enemy: {def: object, count: number}[], budget?: number, starts?: number[][], enemySide?: string,
  *           timeLimitMs?: number, worstCase?: boolean, roles?: boolean, explore?: boolean,
  *           onProgress?: (p: {done: number, total: number, phase: string}) => void, work?: number, scoreWeaker?: boolean, protWeaker?: boolean,
- *           baseline?: boolean, baselineStarts?: number[][]|null, tune?: object }} p
+ *           baseline?: boolean, baselineStarts?: number[][]|null, limits?: {lead?: number, dom?: number, auth?: number}|null, tune?: object }} p
  *        timeLimitMs: stop improving after this long (a phone, 25 troop types); not used by explore
  * @returns {{ ok: boolean, counts: number[], both: any, evaluations: number }}
  */
-export function optimizeArmy({ army, enemy, budget = 2500, starts = [], enemySide = 'enemy', timeLimitMs = Infinity, worstCase = false, roles: useRoles = false, explore = false, onProgress = null, work, scoreWeaker = true, protWeaker = scoreWeaker, baseline = false, baselineStarts = null, tune }) {
+export function optimizeArmy({ army, enemy, budget = 2500, starts = [], enemySide = 'enemy', timeLimitMs = Infinity, worstCase = false, roles: useRoles = false, explore = false, onProgress = null, work, scoreWeaker = true, protWeaker = scoreWeaker, baseline = false, baselineStarts = null, limits = null, tune }) {
   if (explore) {
-    const res = runSteps(optimizeArmySteps({ army, enemy, starts, enemySide, worstCase, work, scoreWeaker, protWeaker, baseline, baselineStarts, tune }), onProgress);
+    const res = runSteps(optimizeArmySteps({ army, enemy, starts, enemySide, worstCase, work, scoreWeaker, protWeaker, baseline, baselineStarts, limits, tune }), onProgress);
     const withStrikes = (counts) => simulateBothArmies({ mine: army.map((r, i) => ({ ...r, healthPct: r.healthPct ?? 0, count: counts[i] })), theirs: enemy, enemySide });
     return { ...res, both: res.counts.length ? withStrikes(res.counts) : null };
   }
@@ -865,7 +867,7 @@ function runSteps(gen, onProgress) {
  * Arguments as optimizeArmy's, plus `work` (EXPLORE_WORK) and `tune` (research
  * only: stages, shares and the knobs below, for the benchmark).
  */
-export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enemy', worstCase = false, work = EXPLORE_WORK, scoreWeaker = true, protWeaker = scoreWeaker, baseline = false, baselineStarts = null, tune = {} }) {
+export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enemy', worstCase = false, work = EXPLORE_WORK, scoreWeaker = true, protWeaker = scoreWeaker, baseline = false, baselineStarts = null, limits = null, tune = {} }) {
   const T = {
     stages: STAGES, share: SHARE, seed: 1,
     greedySteps: 12, greedyFull: 3, growStale: 20, growAdd: 0.7, growPasses: 1, ...tune,
@@ -916,6 +918,34 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
   // What one unit takes of the march: leadership, dominance or authority (battle-data lead / dom / auth).
   const march = R.map((r) => (Number.isFinite(r.march) && r.march > 0 ? r.march : 0));
   const size = (counts) => counts.reduce((a, c, i) => a + c * march[i], 0);
+  // The march's limits (the user, Nov 28 2026: a captain can only lead so much): each row draws on one
+  // pool — leadership, dominance or authority (`pool`, else the def's own cost) — and a pool with a
+  // limit never holds more. Like a row's cap, a hard rule: counts that don't fit are never played.
+  const poolOf = R.map((r) => r.pool ?? (r.def.lead ? 'lead' : r.def.dom ? 'dom' : r.def.auth ? 'auth' : null));
+  const pools = ['lead', 'dom', 'auth'].filter((p) => Number.isFinite(limits?.[p]) && limits[p] >= 0 && poolOf.includes(p));
+  const fits = (counts) => {
+    for (const p of pools) {
+      let u = 0;
+      for (let i = 0; i < n; i++) if (poolOf[i] === p) u += counts[i] * march[i];
+      if (u > limits[p] + EPS) return false;
+    }
+    return true;
+  };
+  /** Counts scaled down, pool by pool, until they fit (starts and fills); the same counts without limits. */
+  const fitted = (counts) => {
+    if (!pools.length) return counts;
+    const c = [...counts];
+    for (const p of pools) {
+      let u = 0;
+      for (let i = 0; i < n; i++) if (poolOf[i] === p) u += c[i] * march[i];
+      if (u <= limits[p] + EPS) continue;
+      const f = limits[p] / u;
+      for (let i = 0; i < n; i++) if (poolOf[i] === p) c[i] = Math.floor(c[i] * f);
+    }
+    return c;
+  };
+  /** The score of counts that don't fit the march: below every army that does. */
+  const noFit = (counts) => ({ counts: [...counts], won: false, left: Infinity, leftStr: Infinity, prot: Infinity, loss: Infinity, size: Infinity, power: Infinity });
 
   /**
    * The score of some counts: { counts, won, prot, loss, size, power, left, leftStr }.
@@ -930,6 +960,11 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
     used += 1;
     calls += 1;
     if (m && !m.partial) return m;
+    if (!fits(counts)) {
+      const out = noFit(counts);
+      memo.set(key, out);
+      return out;
+    }
     if (m && prune && (m.lost || cantBeat(m.plb, m.llb, inc))) return WORSE;
     evaluations += 1;
     const sent = sentOf(counts);
@@ -992,6 +1027,11 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
     used += 1;
     const m = memo1.get(key);
     if (m) return m;
+    if (!fits(counts)) {
+      const out = noFit(counts);
+      memo1.set(key, out);
+      return out;
+    }
     const sent = sentOf(counts);
     const res = simulateArmies({ mine: sent.map((i) => { W[i].count = counts[i]; return W[i]; }), theirs: enemy, opener: enemySide, enemySide, keepStrikes: false });
     used += (res.actions + 50) * (sent.length + targets.length);
@@ -1118,7 +1158,7 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
   // (siege engines: the walls), doubled until it wins, or a better given start.
   const biggest = targets.filter((x) => !x.wall).reduce((m, x) => Math.max(m, x.n * x.def.hp), 0);
   const wallHp = targets.filter((x) => x.wall).reduce((m, x) => Math.max(m, x.n * x.def.hp), 0);
-  const clamp = (c) => c.map((v, i) => Math.min(v, caps[i]));
+  const clamp = (c) => fitted(c.map((v, i) => Math.min(v, caps[i])));
   let one = R.map((r, i) => {
     const onWalls = wallHp > 0 && isSiegeEngine(r.def);
     const top = Math.max(...targets.filter((x) => (onWalls ? x.wall : !x.wall)).map((x) => perUnit(i, x)), 1);
@@ -1137,6 +1177,24 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
     const s = evaluate(clamp(st));
     if (betterArmy(s, best)) best = s;
   }
+  // With the march's limits: each row alone at all its pool holds, and each pool's strongest row at all
+  // of it together — the scaled-down starts above share the march out thinly and rarely win.
+  if (pools.length) {
+    const full = (i) => (pools.includes(poolOf[i]) && march[i] > 0 ? Math.min(caps[i], Math.floor(limits[poolOf[i]] / march[i])) : 0);
+    const together = Array(n).fill(0);
+    for (const p of pools) {
+      let top = -1;
+      for (let i = 0; i < n; i++) if (poolOf[i] === p && full(i) > 0 && (top < 0 || unitStr[i] > unitStr[top])) top = i;
+      if (top >= 0) together[top] = full(top);
+    }
+    const tries = [together];
+    for (let i = 0; i < n; i++) if (full(i) > 0) { const c = Array(n).fill(0); c[i] = full(i); tries.push(c); }
+    for (const st of tries) {
+      if (due()) yield report();
+      const sc = evaluate(clamp(st));
+      if (betterArmy(sc, best)) best = sc;
+    }
+  }
   const pageStart = best;
   if (!best.won) {
     for (const st of roleStarts(R, targets, perUnit, enemySide)) {
@@ -1144,7 +1202,10 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
       if (betterArmy(s, best)) best = s;
     }
   }
-  if (!best.won) {
+  // No start wins: without limits nothing can (the starts double until they do). With the march's
+  // limits the starts were scaled down to fit and may all lose where a smaller army built from nothing
+  // (greedy) still wins — so the stages run, and only then is the answer "can't".
+  if (!best.won && !pools.length) {
     yield { done: total, total, phase };
     return { ok: false, counts: best.counts, evaluations };
   }
@@ -1244,8 +1305,9 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
         if (c > 0) for (let j = 0; j < n; j++) if (j !== i && !best.counts[j]) for (const v of cheap[j]) if (v > 0) tries.push([[i, 0], [j, v]]);
         for (const moves of tries) {
           if (!more()) break;
-          const counts = [...best.counts];
+          let counts = [...best.counts];
           for (const [r, v] of moves) counts[r] = v;
+          counts = fitted(counts);
           const s0 = evaluate(counts);
           if (due()) yield report();
           if (!s0.won) continue;
@@ -1279,6 +1341,10 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
       phase = 'improve';
       yield* kicks();
     }
+  }
+  if (!best.won) {
+    yield { done: total, total, phase };
+    return { ok: false, counts: best.counts, evaluations };
   }
   if (baseline) best = yield* oldFloor(best);
   yield { done: total, total, phase };

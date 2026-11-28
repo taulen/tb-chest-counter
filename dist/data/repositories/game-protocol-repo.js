@@ -11,6 +11,7 @@ exports.clanWonLedgerEntries = clanWonLedgerEntries;
 exports.ledgerFirstEntryAt = ledgerFirstEntryAt;
 exports.saveTechs = saveTechs;
 exports.saveCitySnapshot = saveCitySnapshot;
+exports.latestLeaders = latestLeaders;
 exports.latestCityReads = latestCityReads;
 exports.updateCityStats = updateCityStats;
 exports.updateCitySpeeds = updateCitySpeeds;
@@ -274,6 +275,27 @@ function saveCitySnapshot(clanId, playerId, gameDate, snap, now = new Date().toI
     // city-stats.ts, or NULL.
     (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_city_snapshots (clan_id, player_id, game_date, captured_at, tech_count, buildings, hero, speeds, stats)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, playerId, gameDate, now, snap.techCount, JSON.stringify(snap.buildings), JSON.stringify(snap.dragon), snap.speeds ? JSON.stringify(snap.speeds) : null, snap.stats ? JSON.stringify(snap.stats) : null);
+}
+/**
+ * Each player's Hero and captains (city field 9: entry id 1 is the Hero) at
+ * their newest levels, in any clan — who can lead a march, for its limits
+ * (player-economy.ts). Players never read are left out.
+ */
+function latestLeaders(playerIds) {
+    const out = new Map();
+    if (!playerIds.length)
+        return out;
+    // The newest row of each (player, captain): a player read in several clans has one per clan.
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT player_id, captain_id, level, stars, MAX(last_seen) AS seen FROM game_player_captains
+     WHERE player_id IN (${playerIds.map(() => '?').join(',')})
+     GROUP BY player_id, captain_id`).all(...playerIds);
+    for (const r of rows) {
+        let list = out.get(r.player_id);
+        if (!list)
+            out.set(r.player_id, (list = []));
+        list.push({ id: r.captain_id, level: r.level, stars: r.stars });
+    }
+    return out;
 }
 /**
  * Each player's newest city read that has its bonuses (`stats`), in any clan:
