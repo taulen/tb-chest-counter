@@ -396,7 +396,8 @@ function loadPrices() {
         const prices = {};
         for (const t of TROOPS) {
           const u = byName.get(`${t.name.toLowerCase()}|${t.str}`);
-          if (u) prices[t.id] = { train: u.train, revive: u.revive };
+          // march: what one takes of the march (leadership, dominance or authority) — Auto's tie-break.
+          if (u) prices[t.id] = { train: u.train, revive: u.revive, march: u.lead ?? u.dom ?? u.auth };
         }
         return { prices, temple: data?.temple ?? null };
       } catch {
@@ -539,6 +540,8 @@ function refresh(root) {
       health.classList.toggle('is-missing', a.healthNeeded.has(i));
       health.placeholder = healthPlaceholder(i, a);
     }
+    markBaseline(strength, r, 'strengthPct', a.strengthMissing.includes(i));
+    markBaseline(health, r, 'healthPct', a.healthNeeded.has(i));
     const note = root.querySelector(`[data-note-row="${i}"]`);
     if (note) note.innerHTML = troopNote(i, a);
   });
@@ -546,6 +549,15 @@ function refresh(root) {
   if (note) note.outerHTML = bonusesNoteHtml();
   paintResults(root, a);
   saveDraft();
+}
+
+/** A bonus box still holding the baseline keeps its dashed amber mark; one typed over loses it at once. */
+export function markBaseline(input, row, field, missing) {
+  if (!input) return;
+  const on = !missing && !!row.baseline?.includes(field);
+  input.classList.toggle('is-baseline', on);
+  if (on) input.title = t('Typical for your levels, not yours: replace it with your own bonus.');
+  else if (input.classList.contains('citadel-num')) input.removeAttribute('title');
 }
 
 function healthPlaceholder(i, a) {

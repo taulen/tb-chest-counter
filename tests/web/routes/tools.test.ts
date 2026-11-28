@@ -324,6 +324,104 @@ describe('/api/tools/stack-presets', () => {
   });
 });
 
+describe('/api/tools/monster-presets', () => {
+  let app: express.Express;
+  let cleanup: () => void;
+  let cookies: Record<'user1' | 'user1b', string>;
+  const DATA = {
+    target: { name: 'Epic Fenrir squad', level: 25, variant: 2 },
+    rows: [
+      { unitId: '206', count: 1200, strengthPct: 412.5, healthPct: null, cap: null },
+      { unitId: '7540', count: 3, strengthPct: null, healthPct: 380, cap: 5000 },
+    ],
+    eventPct: 15,
+  };
+
+  beforeEach(() => {
+    cleanup = makeTestDb().cleanup;
+    seedTwoClans();
+    const su = userRepo.createUser('su', 'Test1234!aA', 'superadmin');
+    const mk = (name: string) => {
+      const u = userRepo.createUser(name, 'Test1234!aA', 'user', su.id, 1);
+      return `${SESSION_COOKIE_NAME}=${userRepo.createSession(u.id)}`;
+    };
+    cookies = { user1: mk('u1'), user1b: mk('u1b') };
+    app = express();
+    app.use(express.json());
+    app.use('/api/tools', requireAuth, requireClanContext, createToolsRouter());
+  });
+
+  afterEach(() => cleanup());
+
+  const send = (method: 'get' | 'put' | 'delete', path: string, who: keyof typeof cookies, body?: object) => {
+    let r = request(app)[method](path).set('Accept', 'application/json').set('Cookie', cookies[who]);
+    if (body) r = r.send(body);
+    return r;
+  };
+
+  it('saves target, army and event bonus per account, apart from the other tools\' armies, null bonuses kept null', async () => {
+    expect((await send('get', '/api/tools/monster-presets', 'user1')).body).toEqual({ presets: [] });
+    const save = await send('put', '/api/tools/monster-presets', 'user1', { name: ' Fenrir  25 ', data: DATA });
+    expect(save.status).toBe(200);
+    expect(save.body).toMatchObject({ ok: true, preset: { name: 'Fenrir 25', data: DATA } });
+    expect(save.body.presets).toHaveLength(1);
+    const list = await send('get', '/api/tools/monster-presets', 'user1');
+    expect(list.body.presets[0].data).toEqual(DATA);
+    expect(list.body.presets[0].data.rows[0].healthPct).toBeNull();
+    expect((await send('get', '/api/tools/stack-presets', 'user1')).body.presets).toEqual([]);
+    expect((await send('get', '/api/tools/citadel-presets', 'user1')).body.presets).toEqual([]);
+    expect((await send('get', '/api/tools/monster-presets', 'user1b')).body.presets).toEqual([]);
+    expect((await send('delete', `/api/tools/monster-presets/${save.body.preset.id}`, 'user1b')).status).toBe(404);
+    const own = await send('delete', `/api/tools/monster-presets/${save.body.preset.id}`, 'user1');
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({ ok: true, presets: [] });
+  });
+
+  it('refuses malformed armies rather than storing or clamping them', async () => {
+    const row = DATA.rows[0];
+    const bad: object[] = [
+      { name: '', data: DATA },
+      { name: 'Ma​in', data: DATA }, // zero-width space
+      { name: 'X', data: { rows: DATA.rows, eventPct: null } },
+      { name: 'X', data: { ...DATA, target: { ...DATA.target, name: '' } } },
+      { name: 'X', data: { ...DATA, target: { ...DATA.target, name: 'Epic‮Fenrir' } } }, // right-to-left override
+      { name: 'X', data: { ...DATA, target: { ...DATA.target, level: 1000 } } },
+      { name: 'X', data: { ...DATA, target: { ...DATA.target, variant: 51 } } },
+      { name: 'X', data: { ...DATA, rows: '206' } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, unitId: 'corax-1' }] } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, unitId: 206 }] } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, count: 1.5 }] } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, strengthPct: 'lots' }] } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, healthPct: -101 }] } },
+      { name: 'X', data: { ...DATA, rows: [{ ...row, cap: -1 }] } },
+      { name: 'X', data: { ...DATA, rows: Array.from({ length: 201 }, () => row) } },
+      { name: 'X', data: { ...DATA, eventPct: -1 } },
+      [],
+    ];
+    for (const body of bad) {
+      const r = await send('put', '/api/tools/monster-presets', 'user1', body);
+      expect(r.status, JSON.stringify(body).slice(0, 100)).toBe(400);
+      expect(typeof r.body.error).toBe('string');
+    }
+    expect((await send('get', '/api/tools/monster-presets', 'user1')).body.presets).toEqual([]);
+    for (const id of ['1 OR 1=1', '0x1', '-1', '0']) {
+      expect((await send('delete', `/api/tools/monster-presets/${encodeURIComponent(id)}`, 'user1')).status, id).toBe(404);
+    }
+  });
+
+  it('caps an account at 50 but still lets one be overwritten', async () => {
+    for (let i = 0; i < 50; i++) {
+      expect((await send('put', '/api/tools/monster-presets', 'user1', { name: `M${i}`, data: DATA })).status).toBe(200);
+    }
+    const full = await send('put', '/api/tools/monster-presets', 'user1', { name: 'One more', data: DATA });
+    expect(full.status).toBe(409);
+    expect(full.body.error).toBe('You can keep at most 50 saved armies. Delete one first.');
+    const again = await send('put', '/api/tools/monster-presets', 'user1', { name: 'M7', data: { ...DATA, eventPct: null } });
+    expect(again.status).toBe(200);
+    expect(again.body.preset.data.eventPct).toBeNull();
+  });
+});
+
 describe('/api/tools/player-economy', () => {
   let app: express.Express;
   let cleanup: () => void;

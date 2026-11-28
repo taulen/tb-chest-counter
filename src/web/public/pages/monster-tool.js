@@ -11,8 +11,8 @@
 // the fewest losses. The army and settings are kept in this browser.
 
 import { loadGameArt, unitIconHtml } from '../lib/game-art.js';
-import { api } from '../lib/api.js';
-import { esc, notify, contentModal, copyTextToClipboard, formatRelativeTime } from '../lib/ui.js';
+import { api, apiPut, apiDelete } from '../lib/api.js';
+import { esc, notify, confirmDialog, promptDialog, choiceDialog, contentModal, copyTextToClipboard, formatRelativeTime } from '../lib/ui.js';
 import { errorStateHtml, wireRetry } from '../lib/ui-kit.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { simulateBothArmies, EXPLORE_WORK } from '../lib/battle-sim.js';
@@ -32,6 +32,9 @@ import { loadPlayerEconomy, lossCosts, lossCostsHtml, pricesNoteHtml, templeFact
  * the game doesn't sell (event troops), its Silver revival price, 10× the gold
  * (T9 f7). Revival discounts scale every revived troop alike and are left out.
  */
+/** What one unit takes of the march: leadership, dominance (monsters) or authority (mercenaries). */
+const marchOf = (def) => def?.lead ?? def?.dom ?? def?.auth ?? 0;
+
 const lossPrice = (def, prot, discounts = null) => {
   if (prot) return Number.isFinite(def?.revive) && def.revive > 0 ? def.revive : def?.hp;
   const n = def?.train ?? (def?.revive ? def.revive * 10 : null);
@@ -45,11 +48,12 @@ import {
   targetOfReport, hasEventMonsters, withEventBonus, bonusesFromBattle, armyFromBattles,
   targetCommand, battleCommand,
 } from '../lib/monster-army.js';
-import { tierUnlocked, tierInWindow } from '../lib/citadel-sim.js';
+import { tierUnlocked, tierInWindow, TROOPS, troopById } from '../lib/citadel-sim.js';
 import { openTroopPicker, closeTroopPicker } from '../lib/troop-picker.js';
 import { pickBattleReport, reportChoiceLabel, loadReportArmies } from '../lib/report-picker.js';
 import { NO_LEVELS, levelsHtml, applyLevelChange, saveLevelChange, loadGameLevels, withGameLevels, levelKindLabel } from '../lib/troop-levels.js';
-import { parseBonus } from './citadel-tool.js';
+import { suggestRows, keepSized, levelsSet, levelsLabel } from '../lib/troop-suggest.js';
+import { parseBonus, nextFreeName, markBaseline } from './citadel-tool.js';
 
 const DRAFT_KEY = 'tbcc.monsters.draft.v1';
 const SEARCH_DELAY_MS = 350;
@@ -115,11 +119,14 @@ function loadDraft() {
         strengthPct: num(r?.strengthPct),
         healthPct: num(r?.healthPct),
         cap: Number.isInteger(r?.cap) && r.cap >= 0 ? r.cap : null,
+        // Bonus boxes still holding the baseline for the player's levels (lib/troop-suggest.js).
+        baseline: Array.isArray(r?.baseline) ? r.baseline.filter((f) => f === 'strengthPct' || f === 'healthPct') : [],
       })) : [],
       countMode: d.countMode === 'manual' ? 'manual' : 'auto',
       eventPct: num(d.eventPct),
       bonusesAt: typeof d.bonusesAt === 'string' ? d.bonusesAt : null,
       bonusesNote: typeof d.bonusesNote === 'string' ? d.bonusesNote : null,
+      bonusesFrom: typeof d.bonusesFrom === 'string' ? d.bonusesFrom : null,
       decimalComma: d.decimalComma === true,
       suggestPlayer: Number.isFinite(Number(d.suggestPlayer)) && d.suggestPlayer !== null ? Number(d.suggestPlayer) : null,
       suggestedFrom: d.suggestedFrom && typeof d.suggestedFrom.label === 'string' && typeof d.suggestedFrom.at === 'string'
@@ -135,7 +142,7 @@ function saveDraft() {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       target: ms.target, rows: ms.rows, countMode: ms.countMode, eventPct: ms.eventPct,
-      bonusesAt: ms.bonusesAt, bonusesNote: ms.bonusesNote, decimalComma: ms.decimalComma, suggestPlayer: ms.suggestPlayer, suggestedFrom: ms.suggestedFrom,
+      bonusesAt: ms.bonusesAt, bonusesNote: ms.bonusesNote, bonusesFrom: ms.bonusesFrom, decimalComma: ms.decimalComma, suggestPlayer: ms.suggestPlayer, suggestedFrom: ms.suggestedFrom,
     }));
   } catch { /* private mode: the draft just isn't kept */ }
 }
@@ -180,7 +187,15 @@ export async function renderMonsterTool(mount) {
     eventPct: draft?.eventPct ?? null,
     bonusesAt: draft?.bonusesAt ?? null,
     bonusesNote: draft?.bonusesNote ?? null,
+    /** The saved army the bonuses came from (its name), or null. */
+    bonusesFrom: draft?.bonusesFrom ?? null,
     decimalComma: draft?.decimalComma ?? false,
+    /** The account's saved armies (/api/tools/monster-presets), and the one picked ('' = none). */
+    presets: [],
+    presetsError: false,
+    selectedPreset: '',
+    /** A "Suggest troops for my levels" waiting for its search ({ mercCheck }), or null — see finishSuggestion. */
+    suggest: null,
     /** The viewer's own linked players (Suggest picks one), and which one. */
     ownPlayers: [],
     suggestPlayer: draft?.suggestPlayer ?? null,
@@ -216,18 +231,22 @@ export async function renderMonsterTool(mount) {
   root.addEventListener('input', onInput);
   root.addEventListener('change', onChange);
   paintAll(root);
-  try {
-    const [res, game] = await Promise.all([api('/tools/citadel-levels'), loadGameLevels()]);
-    if (res?.levels) {
-      ms.accountLevels = { ...res.levels };
-      ms.levels = { ...ms.levels, ...res.levels };
-    }
-    // Linked here: the levels come from the player's research, as Tools → Costs does (lib/troop-levels.js).
-    ms.gameLevels = game;
-    ms.levels = withGameLevels(ms.levels, game);
-  } catch (err) {
-    if (err?.name === 'UnauthenticatedError' || err?.name === 'AbortError') throw err;
+  const state = ms;
+  const [presets, levels, game] = await Promise.allSettled([api('/tools/monster-presets'), api('/tools/citadel-levels'), loadGameLevels()]);
+  for (const r of [presets, levels, game]) {
+    const name = r.status === 'rejected' ? r.reason?.name : '';
+    if (name === 'UnauthenticatedError' || name === 'AbortError') throw r.reason;
   }
+  if (ms !== state) return;
+  if (presets.status === 'fulfilled') ms.presets = presets.value?.presets ?? [];
+  else ms.presetsError = true;
+  if (levels.status === 'fulfilled' && levels.value?.levels) {
+    ms.accountLevels = { ...levels.value.levels };
+    ms.levels = { ...ms.levels, ...levels.value.levels };
+  }
+  // Linked here: the levels come from the player's research, as Tools → Costs does (lib/troop-levels.js).
+  ms.gameLevels = game.status === 'fulfilled' ? game.value : null;
+  ms.levels = withGameLevels(ms.levels, ms.gameLevels);
   if (root.isConnected) paintAll(root);
   // The viewer's own players, for Suggest's player select (several linked accounts have different armies).
   const own = await loadReportArmies();
@@ -319,6 +338,8 @@ function scheduleSearch(root, target) {
         // mercenary its revival Gold (the game's own prices; never added: those two are ranked first).
         // ms.discounts: the linked player's training discounts per kind, when the page has them.
         protected: prot(r), cap: r.cap ?? undefined, weight: lossPrice(defOf(r.unitId), prot(r), ms.discounts ?? null),
+        // Losses equal, the smaller march wins: the leadership, dominance or authority one unit takes.
+        march: marchOf(defOf(r.unitId)),
       })),
       enemy: enemyArmy(target),
       // Also from "no mercenaries or monsters at all": they join only where the rest can't win.
@@ -353,6 +374,7 @@ function scheduleSearch(root, target) {
     state.progress = null;
     if (!res || searchKey(currentTarget()) !== key || !root.isConnected) return;
     ms.search = { key, ok: res.ok, counts: res.counts };
+    if (ms.suggest && finishSuggestion(root, res, target)) return;
     refresh(root);
   }, SEARCH_DELAY_MS);
 }
@@ -416,6 +438,8 @@ function refresh(root) {
       health.classList.toggle('is-missing', a.healthNeeded.has(i));
       health.placeholder = a.healthNeeded.has(i) ? t('needed') : a.both ? t('not hit') : t('if hit');
     }
+    markBaseline(strength, r, 'strengthPct', a.strengthMissing.includes(i));
+    markBaseline(health, r, 'healthPct', a.healthNeeded.has(i));
     const note = root.querySelector(`[data-note-row="${i}"]`);
     if (note) note.textContent = rowNote(i, a);
   });
@@ -428,6 +452,21 @@ function refresh(root) {
 }
 
 // ─── 1 · The target ──────────────────────────────────────────────
+
+/** Load / save / delete one of the account's saved armies (target, troops, bonuses, counts). */
+function presetsHtml() {
+  const saved = ms.presets.map((p) => `<option value="${p.id}" ${ms.selectedPreset === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  return `
+    <div class="citadel-presets monster-presets">
+      <label class="visually-hidden" for="monster-preset">${t('Load an army')}</label>
+      <select id="monster-preset" class="input citadel-preset-select" data-mon="preset">
+        <option value="">${ms.presets.length ? t('Load an army…') : t('No saved armies yet')}</option>
+        ${saved}
+      </select>
+      <button type="button" class="btn btn-sm" data-mon-action="save">${t('Save army')}</button>
+      ${ms.selectedPreset ? `<button type="button" class="btn btn-sm btn-ghost" data-mon-action="delete">${t('Delete')}</button>` : ''}
+    </div>`;
+}
 
 function topCardHtml() {
   const target = currentTarget();
@@ -447,7 +486,10 @@ function topCardHtml() {
     : '';
   return `
     <div class="ui-tile tool-tile citadel-top">
-      <h2 class="citadel-step"><span class="citadel-step-num" aria-hidden="true">1</span>${t('Pick the target')}</h2>
+      <div class="ui-tile-head monster-top-head">
+        <h2 class="citadel-step"><span class="citadel-step-num" aria-hidden="true">1</span>${t('Pick the target')}</h2>
+        ${presetsHtml()}
+      </div>
       <div class="monster-target-row">
         <label class="monster-target-field monster-target-type"><span>${t('Type')}</span>
           <select class="input" data-mon="type">${types}</select></label>
@@ -462,6 +504,7 @@ function topCardHtml() {
       ${lvl && lvl.variants.length > 1 ? `<p class="citadel-note muted-copy">${t('The game keeps more than one version of this level. Pick the one whose army you see on the map.')}</p>` : ''}
       <p class="citadel-note muted-copy monster-citadel-link">${t('Citadels are in {link}: it sizes the siege engine, the first striker and the cleanups the way citadels need.', { link: `<a href="#tools/citadel">${esc(t('Citadel'))}</a>` })}</p>
       ${levelsHtml(ms.levels, ms.gameLevels)}
+      ${ms.presetsError ? `<p class="citadel-note tool-warn">${t('Your saved armies could not be loaded.')}</p>` : ''}
     </div>`;
 }
 
@@ -482,12 +525,19 @@ function ledByText(target) {
 
 function bonusesNoteHtml() {
   const base = t('Type each troop\'s strength bonus from its card, read with the captains you will march with; health only where it says “needed”. Or fill them in from one of your shared battles, or let your latest battle suggest the army.');
+  // A suggestion's baseline bonuses (the user's rule: obvious, and to be replaced, by hand or from a report).
+  if (ms.rows.some((r) => r.baseline?.length)) {
+    return `<div class="monster-bonus-note"><p class="citadel-note">${base}</p>
+      <p class="citadel-note tool-warn citadel-baseline-note">⚠ ${esc(t('Marked bonuses are typical for players at your levels ({levels}), not yours: the counts are only a starting point. Replace them with your own — Fill in from a battle report, or type them from your troop cards.', { levels: levelsLabel(ms.levels) }))}</p></div>`;
+  }
   if (!ms.bonusesAt) return `<p class="citadel-note monster-bonus-note">${base}</p>`;
   const stale = Date.now() - new Date(ms.bonusesAt).getTime() > STALE_MS;
   const when = esc(formatRelativeTime(ms.bonusesAt));
   const from = ms.bonusesNote
     ? t('Bonuses from {source}, {when}.', { source: esc(ms.bonusesNote), when })
-    : t('Bonuses entered {when}.', { when });
+    : ms.bonusesFrom
+      ? t('Bonuses from the saved army “{name}”, saved {when}.', { name: esc(ms.bonusesFrom), when })
+      : t('Bonuses entered {when}.', { when });
   return `<p class="citadel-note monster-bonus-note">${base} <span class="${stale ? 'tool-warn' : 'citadel-note-when'}">${stale ? '⚠ ' : ''}${from}</span></p>`;
 }
 
@@ -573,6 +623,7 @@ function armyCardHtml(a) {
         <div class="citadel-from-report monster-army-actions">
           <span class="monster-player-slot">${playerSelectHtml()}</span>
           <button type="button" class="btn btn-sm btn-primary" data-mon-action="suggest">${t('Suggest an army from my latest battle')}</button>
+          <button type="button" class="btn btn-sm" data-mon-action="suggest-levels">${t('Suggest troops for my levels')}</button>
           <button type="button" class="btn btn-sm" data-mon-action="from-report">${t('Fill in from a battle report')}</button>
         </div>
         ${eventFieldHtml(a.target)}
@@ -633,8 +684,16 @@ function rowHtml(r, i, a) {
       ${field('count', countUnknown ? '' : r.count, t('Count'), a.auto
         ? { cls: 'is-auto', placeholder: a.pending ? '…' : '—', readonly: true, title: t('Searched by the simulator from your bonuses. Switch Counts to Manual to change it.') }
         : { placeholder: '0' })}
-      ${field('strengthPct', r.strengthPct, t('Strength %'), { cls: a.strengthMissing.includes(i) ? 'is-missing' : '', placeholder: t('from card') })}
-      ${field('healthPct', r.healthPct, t('Health %'), { cls: a.healthNeeded.has(i) ? 'is-missing' : '', placeholder: health })}
+      ${field('strengthPct', r.strengthPct, t('Strength %'), {
+        cls: a.strengthMissing.includes(i) ? 'is-missing' : r.baseline?.includes('strengthPct') ? 'is-baseline' : '',
+        placeholder: t('from card'),
+        title: r.baseline?.includes('strengthPct') ? t('Typical for your levels, not yours: replace it with your own bonus.') : '',
+      })}
+      ${field('healthPct', r.healthPct, t('Health %'), {
+        cls: a.healthNeeded.has(i) ? 'is-missing' : r.baseline?.includes('healthPct') ? 'is-baseline' : '',
+        placeholder: health,
+        title: r.baseline?.includes('healthPct') ? t('Typical for your levels, not yours: replace it with your own bonus.') : '',
+      })}
       <span class="citadel-row-actions">
         <button type="button" class="citadel-icon-btn is-remove" data-mon-action="remove" data-row="${i}" aria-label="${esc(t('Remove {troop}', { troop: name }))}">✕</button>
       </span>
@@ -704,7 +763,7 @@ function paintResults(root, a) {
       ${t('Luck (double damage, hitting two squads, a blocked strike) is not included.')}</p>
     ${lostOf(a.both.you) || lostOf(a.both.enemy)
     ? pricesNoteHtml(ms.economy, ms.economy.some((x) => x.playerId === ms.suggestPlayer) ? ms.suggestPlayer : ms.economy[0]?.playerId ?? null, {
-      revived: [a.both.you, a.both.enemy].some((res) => costOf(res).gold > 0), select: false,
+      revived: [a.both.you, a.both.enemy].some((res) => costOf(res).gold > 0),
     })
     : ''}
     ${strikeLogHtml(shown, { title: ms.logOpener === 'you' ? youTitle : enemyTitle, view, sectionKey: 'tools-monsters-log' })}`;
@@ -719,6 +778,7 @@ function howItWorksHtml() {
           <li>${t('<strong>The target.</strong> Every monster army and every unit\'s strength, health and “vs” features come from the game\'s own files, read again after every game patch. Monsters fight at exactly those numbers.')}</li>
           <li>${t('<strong>The fight.</strong> The same rules as Tools → Citadel, checked against over 370,000 strikes of the clan\'s shared battle reports: the strongest stack acts first, each stack hits where it deals the most damage, and wounds stay all battle.')}</li>
           <li>${t('<strong>Suggest an army.</strong> Your latest shared battle tells which troops you have now, how many, and their bonuses with the captains you marched with. Share a report before you plan. The search picks counts from that army for the fewest losses; monsters and mercenaries are kept alive wherever it can.')}</li>
+          <li>${t('<strong>Suggest troops for my levels.</strong> With no battle to go by: every line at the best tiers your levels unlock and the two strongest monsters, sized by the search. Bonuses start at what is typical for your levels, marked until you replace them with your own. Counts are not held to your {leadership}: check that the march fits.', { leadership: tGame('Leadership') })}</li>
           <li>${t('<strong>Epic squads and bosses</strong> are not killed in one attack. Manual counts show what your attack does: what you lose, in what order, and how much of the army it kills.')}</li>
         </ul>
         <p class="muted-copy">${t('Not included: luck, the 10% less damage Corruption monsters take, and Exiles\' Grove, whose defenders don\'t fight at their listed numbers.')}</p>
@@ -749,8 +809,11 @@ function onInput(e) {
   } else {
     const v = parseBonus(raw);
     row[el.dataset.field] = v === null ? null : Math.min(Math.max(v, -100), 1_000_000);
+    // The player's own number now: no longer the baseline.
+    if (row.baseline?.length) row.baseline = row.baseline.filter((f) => f !== el.dataset.field);
     ms.bonusesAt = new Date().toISOString();
     ms.bonusesNote = null;
+    ms.bonusesFrom = null;
   }
   refresh(root);
 }
@@ -775,6 +838,22 @@ function onChange(e) {
     root.querySelector(`[data-level-kind="${el.dataset.levelKind}"]`)?.focus();
     const state = ms;
     saveLevelChange(ms.levels, ms.gameLevels, ms.accountLevels).then((saved) => { if (ms === state) ms.levels = saved; });
+    return;
+  }
+  if (el instanceof HTMLSelectElement && el.hasAttribute('data-price-player')) {
+    // Another linked player's prices — the same player Suggest reads (their discounts can change the counts).
+    ms.suggestPlayer = Number(el.value) || null;
+    takeDiscounts();
+    saveDraft();
+    paintAll(root);
+    root.querySelector('[data-price-player]')?.focus();
+    return;
+  }
+  if (el instanceof HTMLSelectElement && el.dataset.mon === 'preset') {
+    ms.selectedPreset = el.value;
+    if (el.value) applyPreset(el.value);
+    paintAll(root);
+    root.querySelector('[data-mon="preset"]')?.focus();
     return;
   }
   if (el instanceof HTMLSelectElement && el.dataset.mon) {
@@ -858,6 +937,12 @@ async function onClick(e) {
     await fillFromReport(root);
   } else if (action === 'suggest') {
     await suggestArmy(root, btn);
+  } else if (action === 'suggest-levels') {
+    await suggestForLevels(root);
+  } else if (action === 'save') {
+    await savePreset(root);
+  } else if (action === 'delete') {
+    await deletePreset(root);
   }
 }
 
@@ -898,6 +983,8 @@ async function fillFromReport(root) {
       if (!v) continue;
       if (v.strengthPct !== null) row.strengthPct = v.strengthPct;
       if (v.healthPct !== null) row.healthPct = v.healthPct;
+      // The report's numbers replace a suggestion's baseline.
+      if (row.baseline?.length) row.baseline = row.baseline.filter((f) => v[f] === null || v[f] === undefined);
       filled++;
     }
   }
@@ -909,6 +996,7 @@ async function fillFromReport(root) {
   }
   // A battle led otherwise (the Hero instead of captains, or the other way) had other bonuses.
   const ledOtherwise = cur && report.led && battleCommand(report.led) !== targetCommand(cur);
+  ms.bonusesFrom = null;
   ms.bonusesAt = report.at;
   ms.bonusesNote = `${reportChoiceLabel(report)}${report.attacker?.name ? ` · ${report.attacker.name}` : ''}`;
   ms.search = null;
@@ -977,6 +1065,8 @@ async function suggestArmy(root, btn) {
   ms.search = null;
   ms.bonusesAt = latest.at;
   ms.bonusesNote = `${reportChoiceLabel(latest)}${latest.attacker?.name ? ` · ${latest.attacker.name}` : ''}`;
+  ms.bonusesFrom = null;
+  ms.suggest = null;
   ms.suggestedFrom = {
     label: ms.bonusesNote, at: latest.at, lead: ledAs(latest), matched: !!matched || !cur,
     // Whether that battle was against an epic (class 5): a player's strength against epic monsters is a bonus of its own.
@@ -988,6 +1078,199 @@ async function suggestArmy(root, btn) {
     await notify(t('{target}: {how} None of your battles of the last week was led that way, so this is your latest battle, led differently: its bonuses and how many troops you can send may not be what this attack has. Share a report of an attack led that way.', {
       target: tGame(cur.name), how: ledByText(cur),
     }), title);
+  }
+}
+
+// ─── For the player's levels ─────────────────────────────────────
+
+/** Citadel's troop ids ↔ this page's unit ids (the same game units, matched by name and strength). */
+let troopMap = null;
+function troopUnits() {
+  if (troopMap?.defs === ms.defs) return troopMap;
+  const byName = new Map(ms.troops.map((d) => [`${String(d.name).toLowerCase()}|${d.str}`, d.id]));
+  const toUnit = new Map();
+  const toTroop = new Map();
+  for (const tr of TROOPS) {
+    const id = byName.get(`${tr.name.toLowerCase()}|${tr.str}`);
+    if (!id) continue;
+    toUnit.set(tr.id, id);
+    toTroop.set(id, tr.id);
+  }
+  troopMap = { defs: ms.defs, toUnit, toTroop };
+  return troopMap;
+}
+
+/**
+ * "Suggest troops for my levels" (lib/troop-suggest.js, as Tools → Citadel):
+ * every line at the best tiers the levels unlock and the two strongest
+ * monsters — no siege engines, which only matter against walls — sized by the
+ * search; what it sizes to 0 is dropped (finishSuggestion). Bonuses carry over
+ * from the rows on the page (the same troop or its bonus family), else start at
+ * the baseline for the levels, marked. Mercenaries (the user's rule): only the
+ * ones already on the page, with what the player has of them, and only where
+ * they lose nothing.
+ */
+async function suggestForLevels(root) {
+  const title = t('Suggest troops for my levels');
+  if (!levelsSet(ms.levels)) {
+    await notify(t('Set all four of your levels first (Guardsmen, Specialists, Monsters, Engineers, above): the suggestion uses only troops they unlock.'), title);
+    root.querySelector('[data-level-kind]')?.focus();
+    return;
+  }
+  if (ms.rows.length && !(await confirmDialog(t('Replace your army with troops suggested for {levels}? Bonuses you have for the same troops carry over.', { levels: levelsLabel(ms.levels) }), title))) return;
+  const { toUnit, toTroop } = troopUnits();
+  const isMerc = (r) => defOf(r.unitId)?.kind === 'mercenaries';
+  const keep = ms.rows.filter((r) => !isMerc(r) && toTroop.has(r.unitId))
+    .map((r) => ({ troopId: toTroop.get(r.unitId), strengthPct: r.strengthPct, healthPct: r.healthPct, baseline: r.baseline ?? [] }));
+  const suggested = (suggestRows(ms.levels, keep) ?? [])
+    .filter((r) => !troopById(r.troopId)?.siegeEngine && toUnit.has(r.troopId))
+    .map((r) => ({ unitId: toUnit.get(r.troopId), count: 0, strengthPct: r.strengthPct, healthPct: r.healthPct, cap: null, baseline: r.baseline }));
+  const mercs = ms.rows.filter(isMerc).map((r) => ({ ...r, count: 0, baseline: [] }));
+  const rows = [...suggested, ...mercs];
+  if (!rows.length) return;
+  ms.rows = rows;
+  ms.countMode = 'auto';
+  ms.search = null;
+  ms.selectedPreset = '';
+  ms.suggestedFrom = null;
+  ms.bonusesFrom = null;
+  ms.suggest = { mercCheck: mercs.length > 0 };
+  saveDraft();
+  paintAll(root);
+}
+
+/**
+ * A suggestion's search is done. Mercenaries stay only where they lose nothing
+ * in either coin flip (the user's rule) — else they go and the search runs
+ * again without them; then the rows sized to 0 go. Returns whether it repainted.
+ */
+function finishSuggestion(root, res, target) {
+  const s = ms.suggest;
+  ms.suggest = null;
+  if (!s || !res.ok) return false;
+  const isMerc = (r) => defOf(r.unitId)?.kind === 'mercenaries';
+  if (s.mercCheck && ms.rows.some((r, i) => isMerc(r) && res.counts[i] > 0)) {
+    const both = simulateBothArmies({
+      mine: ms.rows.map((r, index) => ({ def: rowDef(r, target), count: res.counts[index], strengthPct: r.strengthPct, healthPct: r.healthPct ?? 0, index })),
+      theirs: enemyArmy(target),
+    });
+    const mercLost = [both.you, both.enemy].some((f) => f.army.some((x) => x.lost > 0 && isMerc(ms.rows[x.index] ?? {})));
+    if (mercLost) {
+      ms.rows = ms.rows.filter((r) => !isMerc(r));
+      ms.search = null;
+      ms.suggest = { mercCheck: false };
+      saveDraft();
+      paintAll(root);
+      return true;
+    }
+  }
+  const kept = keepSized(ms.rows, res.counts);
+  if (kept.rows.length) {
+    ms.rows = kept.rows;
+    ms.search = { key: searchKey(target), ok: true, counts: ms.rows.map((r) => r.count) };
+  }
+  saveDraft();
+  paintAll(root);
+  return true;
+}
+
+// ─── Saved armies (per account) ──────────────────────────────────
+
+/** Open a saved army: its target, troops, bonuses and the counts it was saved with. */
+function applyPreset(id) {
+  const p = ms.presets.find((x) => String(x.id) === id);
+  if (!p) return;
+  const d = p.data ?? {};
+  const fam = d.target ? familyOf(d.target.name) : null;
+  if (fam) {
+    const level = nearestLevel(fam, Number(d.target.level) || 0);
+    const lvl = fam.levels.find((l) => l.level === level);
+    ms.target = { name: fam.name, level, variant: Math.min(Number(d.target.variant) || 0, (lvl?.variants.length ?? 1) - 1) };
+  }
+  ms.rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => defOf(r.unitId)?.kind).map((r) => ({
+    unitId: String(r.unitId),
+    count: Number.isInteger(r.count) && r.count >= 0 ? r.count : 0,
+    strengthPct: num(r.strengthPct),
+    healthPct: num(r.healthPct),
+    cap: Number.isInteger(r.cap) && r.cap >= 0 ? r.cap : null,
+    baseline: [],
+  }));
+  if (Number.isFinite(d.eventPct)) ms.eventPct = d.eventPct;
+  // A saved army keeps the counts it was saved with (as Tools → Citadel's).
+  ms.countMode = 'manual';
+  ms.search = null;
+  ms.suggest = null;
+  ms.suggestedFrom = null;
+  ms.bonusesAt = p.updatedAt;
+  ms.bonusesFrom = p.name;
+  ms.bonusesNote = null;
+  saveDraft();
+}
+
+async function savePreset(root) {
+  if (!ms.rows.length) {
+    await notify(t('Add some troops first.'), t('Nothing to save'));
+    return;
+  }
+  const current = ms.presets.find((p) => String(p.id) === ms.selectedPreset);
+  const typed = await promptDialog(t('Name this army.'), { title: t('Save army'), defaultValue: current?.name ?? '', confirmLabel: t('Save') });
+  if (typed === null || !String(typed).trim() || !ms) return;
+  // Normalised as the server stores it, so the clash check sees what it will see.
+  let name = String(typed).trim().replace(/\s+/g, ' ');
+  if (ms.presets.some((p) => p.name === name)) {
+    const copy = nextFreeName(name, ms.presets.map((p) => p.name));
+    const choice = await choiceDialog(
+      t('An army named “{name}” is already saved. Replace it, or keep both and save this one as “{copy}”?', { name, copy }),
+      [{ value: 'copy', label: t('Keep both') }, { value: 'replace', label: t('Replace') }],
+      { title: t('Save army') },
+    );
+    if (choice === null) return;
+    if (choice === 'copy') name = copy;
+  }
+  try {
+    const res = await apiPut('/tools/monster-presets', {
+      name,
+      data: {
+        target: { name: ms.target?.name ?? '', level: ms.target?.level ?? 0, variant: ms.target?.variant ?? 0 },
+        rows: ms.rows.map((r) => ({ unitId: r.unitId, count: r.count, strengthPct: r.strengthPct, healthPct: r.healthPct, cap: r.cap ?? null })),
+        eventPct: ms.eventPct ?? null,
+      },
+    });
+    if (res?.error) {
+      await notify(res.error, t('Could not save'));
+      return;
+    }
+    if (!ms) return;
+    ms.presets = res.presets ?? ms.presets;
+    ms.selectedPreset = String(res.preset.id);
+    ms.bonusesFrom = res.preset.name;
+    ms.bonusesAt = res.preset.updatedAt;
+    ms.bonusesNote = null;
+    saveDraft();
+    paintAll(root);
+  } catch (err) {
+    if (err?.name === 'UnauthenticatedError') return;
+    await notify(t('Could not save: {error}', { error: err?.message || err }), t('Could not save'));
+  }
+}
+
+async function deletePreset(root) {
+  const p = ms.presets.find((x) => String(x.id) === ms.selectedPreset);
+  if (!p) return;
+  const ok = await confirmDialog(t('Delete the saved army “{name}”?', { name: p.name }), { title: t('Delete army'), confirmLabel: t('Delete'), danger: true });
+  if (!ok || !ms) return;
+  try {
+    const res = await apiDelete(`/tools/monster-presets/${p.id}`);
+    if (res?.error) {
+      await notify(res.error, t('Could not delete'));
+      return;
+    }
+    ms.presets = res.presets ?? ms.presets.filter((x) => x.id !== p.id);
+    ms.selectedPreset = '';
+    paintAll(root);
+  } catch (err) {
+    if (err?.name === 'UnauthenticatedError') return;
+    await notify(t('Could not delete: {error}', { error: err?.message || err }), t('Could not delete'));
   }
 }
 

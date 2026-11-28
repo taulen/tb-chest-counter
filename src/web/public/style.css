@@ -9539,6 +9539,9 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .monster-event-field .citadel-num { max-width: 140px; }
 .monster-event-field small { font-size: 12px; line-height: 1.45; }
 .monster-unused-slot { margin-left: 8px; }
+/* The saved-army controls beside the step title, as on Tools → Stacks. */
+.monster-top-head { align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.monster-top-head .citadel-presets { flex: 0 0 auto; flex-wrap: nowrap; }
 .monster-tool .citadel-troop-name .citadel-pop-level { margin-left: 6px; }
 @media (max-width: 640px) {
   .monster-target-field { flex: 1 1 40%; }
@@ -9548,6 +9551,7 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   .monster-target-type select { min-width: 0; width: 100%; }
   .monster-target-field select { width: 100%; }
   .monster-army-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .monster-top-head .citadel-presets { flex: 1 1 100%; flex-wrap: wrap; }
 }
 
 /* ─── Tools → Stacks ─────────────────────────────────────────────────

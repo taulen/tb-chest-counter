@@ -253,7 +253,7 @@ export function lossPrice(def, prot, price, discounts = null) {
  */
 /**
  * @param {{ citadelId: string, army: {troopId: string, strengthPct?: number|null, healthPct?: number|null}[], starts?: number[][],
- *           prices?: Record<string, {train?: number, revive?: number}>|null, discounts?: Record<string, number>|null }} p
+ *           prices?: Record<string, {train?: number, revive?: number, march?: number}>|null, discounts?: Record<string, number>|null }} p
  *        discounts: the player's training-cost bonus per kind (lossPrice)
  */
 export function citadelSearch({ citadelId, army, starts = [], prices = null, discounts = null }) {
@@ -262,7 +262,8 @@ export function citadelSearch({ citadelId, army, starts = [], prices = null, dis
   const rows = army.map((r) => {
     const def = troopById(r.troopId);
     const prot = PROTECTED_GROUPS.has(def.group);
-    return { def, strengthPct: r.strengthPct, healthPct: r.healthPct, protected: prot, weight: lossPrice(def, prot, prices?.[def.id], discounts) };
+    // march: the leadership (dominance, authority) one unit takes — losses equal, the smaller march wins.
+    return { def, strengthPct: r.strengthPct, healthPct: r.healthPct, protected: prot, weight: lossPrice(def, prot, prices?.[def.id], discounts), march: prices?.[def.id]?.march };
   });
   // The user's rules (Nov 28 2026): rank on the losses at the bonuses as typed — what the page shows;
   // the 3%-weaker battles must only be won (scoreWeaker false); never worse than the old search (baseline).
@@ -279,7 +280,7 @@ export function citadelSearch({ citadelId, army, starts = [], prices = null, dis
  * search it replaced, which also runs as its floor (docs/citadel-simulator.md).
  *
  * @param {{ citadelId: string, army: {troopId: string, count?: number, strengthPct?: number|null, healthPct?: number|null}[], budget?: number, starts?: number[][], explore?: boolean,
- *           prices?: Record<string, {train?: number, revive?: number}>|null, discounts?: Record<string, number>|null }} p
+ *           prices?: Record<string, {train?: number, revive?: number, march?: number}>|null, discounts?: Record<string, number>|null }} p
  *        starts: extra starting counts (game01master's, the player's own); explore false: the old search (budget: its evaluations)
  * @returns {{ ok: boolean, counts: number[], both: any, evaluations: number }}
  */

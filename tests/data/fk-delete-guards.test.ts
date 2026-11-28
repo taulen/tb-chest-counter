@@ -61,13 +61,14 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'account_invite_codes.used_by',
     'audit_log.user_id',
     // ON DELETE CASCADE, and deleteUser clears both explicitly too: a player's
-    // troop levels and saved armies on the Citadel and Stacks tools have no
-    // value once the account is gone.
+    // troop levels and saved armies on the Citadel, Stacks and Monsters tools
+    // have no value once the account is gone.
     'citadel_levels.user_id',
     'citadel_presets.user_id',
     'clans.created_by',
     'event_schedule_corrections.created_by',
     'member_guards_reports.created_by',
+    'monster_presets.user_id',
     'player_avatars.uploaded_by',
     'resource_upload_batches.uploaded_by',
     'share_links.created_by',
@@ -512,6 +513,10 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
     `INSERT INTO stack_presets (user_id, name, data, updated_at) VALUES (2, 'Epic run', '{"rows":[],"settings":{}}', ?)`,
   ).run(now);
   db.prepare(
+    `INSERT INTO monster_presets (user_id, name, data, updated_at)
+     VALUES (2, 'Fenrir', '{"target":{"name":"Epic Fenrir squad","level":0,"variant":0},"rows":[],"eventPct":null}', ?)`,
+  ).run(now);
+  db.prepare(
     `INSERT INTO user_avatars (user_id, sha256, mime, width, height, bytes, updated_at)
      VALUES (2, 'ab', 'image/png', 64, 64, x'00', ?)`,
   ).run(now);
@@ -649,6 +654,7 @@ describe('hard-delete paths: survive a fully-populated schema', () => {
     expect(db.prepare('SELECT COUNT(*) c FROM citadel_presets WHERE user_id = ?').get(userId)).toEqual({ c: 0 });
     expect(db.prepare('SELECT COUNT(*) c FROM citadel_levels WHERE user_id = ?').get(userId)).toEqual({ c: 0 });
     expect(db.prepare('SELECT COUNT(*) c FROM stack_presets WHERE user_id = ?').get(userId)).toEqual({ c: 0 });
+    expect(db.prepare('SELECT COUNT(*) c FROM monster_presets WHERE user_id = ?').get(userId)).toEqual({ c: 0 });
     // Nor their photo.
     expect(db.prepare('SELECT COUNT(*) c FROM user_avatars WHERE user_id = ?').get(userId)).toEqual({ c: 0 });
   });

@@ -238,3 +238,30 @@ describe('the explore search (Tools → Monsters)', () => {
     expect(res.ok).toBe(false);
   });
 });
+
+describe('losses equal, the smaller march (the user, Nov 28 2026)', () => {
+  // Two copies of the same troop, one taking ten times the leadership: both win Elven 10
+  // with nothing lost, so only the march can tell them apart.
+  const griffin = troopById('griffin-7')!;
+  const army = [
+    { def: { ...griffin, id: 'heavy-copy' }, strengthPct: 5326.5, healthPct: 4036.75, march: 50 },
+    { def: { ...griffin, id: 'light-copy' }, strengthPct: 5326.5, healthPct: 4036.75, march: 5 },
+  ];
+  const e10 = CITADELS.find((c) => c.id === 'elven-10')!;
+  const enemy = [...(e10.units as Array<[string, number]>).map(([id, n]) => ({ def: DEFENDERS[id], count: n })), { def: DEFENDERS.walls, count: e10.walls }];
+
+  it('sends the troop that takes less of the march', () => {
+    const res = optimizeArmy({ army, enemy, enemySide: 'citadel', explore: true, work: 2e6, scoreWeaker: false });
+    expect(res.ok).toBe(true);
+    expect(res.counts[0]).toBe(0);
+    expect(res.counts[1]).toBeGreaterThan(0);
+  });
+
+  it('and the other copy when the marches are swapped: the march decides, not the row order', () => {
+    const swapped = army.map((r, i) => ({ ...r, march: army[1 - i].march }));
+    const res = optimizeArmy({ army: swapped, enemy, enemySide: 'citadel', explore: true, work: 2e6, scoreWeaker: false });
+    expect(res.ok).toBe(true);
+    expect(res.counts[0]).toBeGreaterThan(0);
+    expect(res.counts[1]).toBe(0);
+  });
+});

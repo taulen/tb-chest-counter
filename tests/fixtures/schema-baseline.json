@@ -861,6 +861,11 @@
   },
   {
     "type": "table",
+    "name": "monster_presets",
+    "sql": "CREATE TABLE monster_presets ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (user_id, name) )"
+  },
+  {
+    "type": "table",
     "name": "player_avatars",
     "sql": "CREATE TABLE player_avatars ( player_id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes BLOB NOT NULL, uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL, updated_at TEXT NOT NULL )"
   },

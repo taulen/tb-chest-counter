@@ -1,13 +1,16 @@
 /**
- * Tools → Monsters' count search off the page's thread (lib/army-search.js,
- * lib/battle-worker.js): the worker's messages, the main-thread fallback in
- * slices, and a newer search cancelling the one before — all giving exactly
- * the counts a plain optimizeArmy call gives (the search stops on work done,
- * never on the clock, so where it runs can't change the army).
+ * Tools → Monsters' and → Citadel's count search off the page's thread
+ * (lib/army-search.js, lib/battle-worker.js): the worker's messages, the
+ * main-thread fallback in slices, and a newer search cancelling the one before
+ * — all giving exactly the counts plain optimizeArmy calls give. The search
+ * runs the rows in several orders and keeps
+ * the best: the page's own, then strongest and weakest first; past the time
+ * limit only the page's own order counts, so no device does worse than one
+ * search did.
  */
 import { describe, expect, it } from 'vitest';
 import { optimizeArmy } from '../../src/web/public/lib/battle-sim.js';
-import { searchArmy, cancelArmySearch, inSlices } from '../../src/web/public/lib/army-search.js';
+import { searchArmy, cancelArmySearch, inSlices, rowOrders } from '../../src/web/public/lib/army-search.js';
 import { runSearchMessage } from '../../src/web/public/lib/battle-worker.js';
 import { DEFENDERS, CITADELS, troopById } from '../../src/web/public/lib/citadel-sim.js';
 
@@ -28,6 +31,22 @@ const params = () => JSON.parse(JSON.stringify({
 }));
 type Progress = { done: number; total: number; phase: string };
 const plain = () => optimizeArmy({ ...params(), explore: true }).counts;
+type Params = ReturnType<typeof params>;
+/** A plain search with the rows in `order`, its counts back in the rows' own order. */
+const inOrder = (p: Params, order: number[]) => {
+  const res = optimizeArmy({ ...p, army: order.map((i) => p.army[i]), explore: true });
+  const counts = Array(order.length).fill(0);
+  order.forEach((i, j) => { counts[i] = res.counts[j]; });
+  return { counts, res };
+};
+/** The same score order as the search: protected losses, other losses, march, strength (lower is better). */
+const scoreOf = (r: unknown) => (r as { score: { prot: number; loss: number; size: number; power: number } }).score;
+const notWorse = (a: ReturnType<typeof scoreOf>, b: ReturnType<typeof scoreOf>) => {
+  if (Math.abs(a.prot - b.prot) > 1e-6) return a.prot < b.prot;
+  if (Math.abs(a.loss - b.loss) > 1e-6) return a.loss < b.loss;
+  if (Math.abs(a.size - b.size) > 1e-6) return a.size < b.size;
+  return a.power <= b.power + 1e-6;
+};
 
 describe('the count search in a worker', () => {
   it('posts its progress, then the counts a plain call finds', () => {
@@ -53,7 +72,7 @@ describe('the count search in a worker', () => {
 describe('the count search on the main thread (no worker)', () => {
   it('runs in slices and finds the same counts', async () => {
     const seen: Progress[] = [];
-    const res = await searchArmy(params(), { onProgress: (p) => seen.push(p) });
+    const res = await searchArmy(params(), { onProgress: (p) => seen.push(p), orders: 1 });
     expect(res?.ok).toBe(true);
     expect(res?.counts).toEqual(plain());
     for (let i = 1; i < seen.length; i++) expect(seen[i].done).toBeGreaterThanOrEqual(seen[i - 1].done);
@@ -68,24 +87,36 @@ describe('the count search on the main thread (no worker)', () => {
     expect(turns).toBeGreaterThan(0);
   });
 
-  it('with several jobs keeps the best of their seeds, the same on any device', async () => {
-    const one = (seed: number) => optimizeArmy({ ...params(), explore: true, tune: { seed } });
-    const runs = [1, 2, 3].map(one);
-    const key = (r: { counts: number[]; both: unknown }) => r.counts.join();
-    const res = await searchArmy(params(), { jobs: 3 });
-    expect(runs.map(key)).toContain(res?.counts.join());
-    expect(res?.score).toBeDefined();
-    // Never worse than the first seed alone (the single-job answer).
-    const first = await searchArmy(params());
-    const a = res!.score as { prot: number; loss: number };
-    const b = first!.score as { prot: number; loss: number };
-    expect(a.prot).toBeLessThanOrEqual(b.prot + 1e-6);
-    if (Math.abs(a.prot - b.prot) <= 1e-6) expect(a.loss).toBeLessThanOrEqual(b.loss + 1e-6);
-  });
+  it('tries the page’s order, strongest first and weakest first, and keeps the best', async () => {
+    const p = params();
+    const own = p.army.map((_: unknown, i: number) => i);
+    const orders = [own, ...rowOrders(p.army).slice(0, 2)];
+    const runs = orders.map((o: number[]) => inOrder(p, o));
+    const res = await searchArmy(params(), { limitMs: 1e9 });
+    expect(runs.map((r) => r.counts.join())).toContain(res?.counts.join());
+    for (const r of runs) expect(notWorse(scoreOf(res!), scoreOf(r.res))).toBe(true);
+  }, 30000);
+
+  it('takes the troops’ own orders whatever the page’s, and is never worse than the page’s order alone', async () => {
+    const p = params();
+    const turned = [3, 0, 5, 1, 4, 2];
+    const army = turned.map((i) => p.army[i]);
+    // The same troops in the same sequences, whichever way the page lists them.
+    const ids = (rows: typeof p.army, order: number[]) => order.map((i) => rows[i].def.id).join();
+    expect(rowOrders(army).map((o: number[]) => ids(army, o))).toEqual(rowOrders(p.army).map((o: number[]) => ids(p.army, o)));
+    const res = await searchArmy({ ...p, army }, { limitMs: 1e9 });
+    const alone = inOrder({ ...p, army }, army.map((_: unknown, i: number) => i));
+    expect(notWorse(scoreOf(res!), scoreOf(alone.res))).toBe(true);
+  }, 60000);
+
+  it('past the time limit keeps the page’s own order and starts no other', async () => {
+    const res = await searchArmy(params(), { limitMs: 0 });
+    expect(res?.counts).toEqual(plain());
+  }, 30000);
 
   it('a newer search cancels the one before (its promise gives null)', async () => {
-    const first = searchArmy(params());
-    const second = searchArmy(params());
+    const first = searchArmy(params(), { orders: 1 });
+    const second = searchArmy(params(), { orders: 1 });
     expect(await first).toBeNull();
     expect((await second)?.counts).toEqual(plain());
     const third = searchArmy(params());

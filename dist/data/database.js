@@ -2977,6 +2977,23 @@ const MIGRATIONS = [
             }
         },
     },
+    {
+        // Tools → Monsters: each account's saved armies for the battle simulator
+        // (monster-preset-repo.ts) — the target, the units with their bonuses and
+        // caps, and the event bonus. Same shape as citadel_presets and
+        // stack_presets, kept apart so the lists never mix. deleteUser clears them.
+        version: 145,
+        sql: `
+      CREATE TABLE IF NOT EXISTS monster_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (user_id, name)
+      );
+    `,
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

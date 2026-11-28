@@ -9,8 +9,8 @@ exports.createToolsRouter = createToolsRouter;
  * Mounted at /api/tools behind requireAuth + requireClanContext. Reads are open
  * to every role; saving the clan's defaults is admin-only and lands on the
  * caller's active clan (req.clanId), so an admin can only ever set their own.
- * Citadel and stack presets belong to the signed-in ACCOUNT (req.user.id), any
- * role, and are never visible to anyone else. GET /report-armies lists the
+ * Citadel, stack and monster presets belong to the signed-in ACCOUNT
+ * (req.user.id), any role, and are never visible to anyone else. GET /report-armies lists the
  * armies of shared battle reports: the account's own players' from every
  * clan's chats, anyone else's only as shared in the active clan.
  */
@@ -26,6 +26,7 @@ const ancient_roster_js_1 = require("../../data/ancient-roster.js");
 const clan_repo_js_1 = require("../../data/repositories/clan-repo.js");
 const citadel_preset_repo_js_1 = require("../../data/repositories/citadel-preset-repo.js");
 const stack_preset_repo_js_1 = require("../../data/repositories/stack-preset-repo.js");
+const monster_preset_repo_js_1 = require("../../data/repositories/monster-preset-repo.js");
 const user_repo_js_1 = require("../../data/repositories/user-repo.js");
 const ancient_planner_defaults_js_1 = require("../../config/ancient-planner-defaults.js");
 const auth_js_1 = require("../middleware/auth.js");
@@ -214,6 +215,32 @@ function createToolsRouter() {
             return;
         }
         res.json({ ok: true, presets: (0, stack_preset_repo_js_1.listStackPresets)(req.user.id) });
+    });
+    /** The signed-in account's saved Monsters armies. */
+    router.get('/monster-presets', (req, res) => {
+        res.json({ presets: (0, monster_preset_repo_js_1.listMonsterPresets)(req.user.id) });
+    });
+    /** Save the current target, army and event bonus under a name (the same name overwrites). */
+    router.put('/monster-presets', (req, res) => {
+        const parsed = (0, monster_preset_repo_js_1.parseMonsterPreset)(req.body);
+        if (!parsed.ok) {
+            res.status(400).json({ error: parsed.errors.join('; ') });
+            return;
+        }
+        const preset = (0, monster_preset_repo_js_1.saveMonsterPreset)(req.user.id, parsed.value.name, parsed.value.data);
+        if (!preset) {
+            res.status(409).json({ error: `You can keep at most ${citadel_preset_repo_js_1.MAX_PRESETS_PER_USER} saved armies. Delete one first.` });
+            return;
+        }
+        res.json({ ok: true, preset, presets: (0, monster_preset_repo_js_1.listMonsterPresets)(req.user.id) });
+    });
+    router.delete('/monster-presets/:id', (req, res) => {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0 || !(0, monster_preset_repo_js_1.deleteMonsterPreset)(req.user.id, id)) {
+            res.status(404).json({ error: 'No such saved army.' });
+            return;
+        }
+        res.json({ ok: true, presets: (0, monster_preset_repo_js_1.listMonsterPresets)(req.user.id) });
     });
     return router;
 }

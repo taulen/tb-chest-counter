@@ -621,7 +621,9 @@ function lossValue(results, rows, worstCase = false) {
  * search can't settle on a count that only works to the last unit.
  *
  * Win first; then the fewest protected losses; then the fewest other losses;
- * then the smaller army (less strength sent). A row's count never goes over
+ * then (explore) the smaller march — each row's `march`: the leadership,
+ * dominance or authority one unit takes; then the smaller army (less strength
+ * sent). A row's count never goes over
  * its `cap` (what the player has); rows at 0 are left at home.
  *
  * A row's `weight` is what one lost unit costs (Tools → Monsters: its revival
@@ -645,7 +647,7 @@ function lossValue(results, rows, worstCase = false) {
  * mercenaries and monsters (with worstCase: the worst of all four). `baseline` (Tools → Citadel): this search's own
  * answer, scored that way, is the floor.
  *
- * @param {{ army: {def: object, strengthPct?: number|null, healthPct?: number|null, protected?: boolean, cap?: number, weight?: number}[],
+ * @param {{ army: {def: object, strengthPct?: number|null, healthPct?: number|null, protected?: boolean, cap?: number, weight?: number, march?: number}[],
  *           enemy: {def: object, count: number}[], budget?: number, starts?: number[][], enemySide?: string,
  *           timeLimitMs?: number, worstCase?: boolean, roles?: boolean, explore?: boolean,
  *           onProgress?: (p: {done: number, total: number, phase: string}) => void, work?: number, scoreWeaker?: boolean, protWeaker?: boolean,
@@ -825,7 +827,13 @@ const PAGE_MIN_CALLS = 2500;
 const STAGES = ['greedy', 'page', 'roles', 'grow', 'kicks'];
 const SHARE = { greedy: 0.2, page: 0.2, roles: 0.1 };
 
-/** optimizeArmy's order: true when `a` is the better army (`b` may be null). */
+/**
+ * optimizeArmy's order: true when `a` is the better army (`b` may be null).
+ * Won first; then the protected losses, the other losses; then, losses equal,
+ * the smaller march — leadership, dominance and authority the army takes
+ * (`size`, from each row's `march`; the user, Nov 28 2026) — and last the
+ * strength sent.
+ */
 function betterArmy(a, b) {
   if (!b) return true;
   if (a.worse) return false;
@@ -833,6 +841,7 @@ function betterArmy(a, b) {
   if (!a.won) return a.left < b.left || (a.left === b.left && a.power < b.power);
   if (Math.abs(a.prot - b.prot) > EPS) return a.prot < b.prot;
   if (Math.abs(a.loss - b.loss) > EPS) return a.loss < b.loss;
+  if (Math.abs((a.size ?? 0) - (b.size ?? 0)) > EPS) return (a.size ?? 0) < (b.size ?? 0);
   return a.power < b.power - EPS;
 }
 
@@ -904,9 +913,12 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
     return sent;
   };
   const power = (counts) => counts.reduce((a, c, i) => a + c * unitStr[i], 0);
+  // What one unit takes of the march: leadership, dominance or authority (battle-data lead / dom / auth).
+  const march = R.map((r) => (Number.isFinite(r.march) && r.march > 0 ? r.march : 0));
+  const size = (counts) => counts.reduce((a, c, i) => a + c * march[i], 0);
 
   /**
-   * The score of some counts: { counts, won, prot, loss, power, left, leftStr }.
+   * The score of some counts: { counts, won, prot, loss, size, power, left, leftStr }.
    * With a won incumbent, the battles stop as soon as the candidate can't beat
    * it (WORSE), mid-battle too. Scores are kept by counts, so a search that
    * comes back to the same counts plays nothing.
@@ -965,7 +977,7 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
       }
     }
     const out = {
-      counts: [...counts], won, left, leftStr, power: power(counts),
+      counts: [...counts], won, left, leftStr, power: power(counts), size: size(counts),
       // worstCase: the worst counted battle; else the mean of those counted.
       prot: won ? (worstCase ? protMax : protSum / nProt) : Infinity,
       loss: won ? restSum / nRest : Infinity,
@@ -991,7 +1003,7 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
       if (R[x.index].protected) prot += x.lost * weight[x.index];
       else loss += x.lost * weight[x.index];
     }
-    const out = { counts: [...counts], won: res.won, leftStr, prot, loss, power: power(counts) };
+    const out = { counts: [...counts], won: res.won, leftStr, prot, loss, power: power(counts), size: size(counts) };
     memo1.set(key, out);
     return out;
   };
@@ -1270,7 +1282,7 @@ export function* optimizeArmySteps({ army, enemy, starts = [], enemySide = 'enem
   }
   if (baseline) best = yield* oldFloor(best);
   yield { done: total, total, phase };
-  return { ok: true, counts: best.counts, evaluations, score: { prot: best.prot, loss: best.loss, power: best.power } };
+  return { ok: true, counts: best.counts, evaluations, score: { prot: best.prot, loss: best.loss, size: best.size, power: best.power } };
 
   /**
    * Tools → Citadel's floor: the old search's answers for the same army and
