@@ -108,7 +108,10 @@ Round 1 showed that the gap to the best known answers is mostly where the search
 - `h`: a row that never strikes but is hit — how many of that stack's strikes it can take.
 - `n`: one to three units, kept as a count (a sponge, a single monster).
 
-The same army gets its own answer back exactly (260 of 260). For a new army, the target's answers are ranked by how much of them it can play (its own troops; a missing troop is stood in for by one of the same kind and way of fighting), different shapes first (which troop lines are sized for which enemy stacks), then armies of its tier and bonus level; the top three become extra starts. A target without answers borrows its family's nearest level (shares carry across levels). game01master's own answers — its recommended troop sets at the bonuses of its own table, Elven 25 and 30, 36 templates — sit in the library as data beside the best answers: a second shape a citadel army can start from.
+The same army gets its own answer back exactly (260 of 260). For a new army, the target's answers are ranked by how much of them it can play (its own troops; a missing troop is stood in for by one of the same kind and way of fighting), different shapes first (which troop lines are sized for which enemy stacks), then armies of its tier and bonus level; the top three become extra starts. A target without answers borrows its family's nearest level (shares carry across levels). game01master's own answers — its recommended troop sets at the bonuses of its own table, Elven 25 and 30 — sit in the library as data beside the best answers: a second shape a citadel army can start from. There are 54 templates: Corax I and Griffin VII first, and, since Nov 28, its G9 setups with Corax II first. The Corax II ones are marked `q: ["corax-2"]`. An army with Corax II gets the best of them on top of its usual three starts; every other army gets exactly the starts it had before.
+- Judged against the Auto shipped that morning: the 56 benchmark armies are all equal, and so are the 700 random armies (20 of them with Corax II). The user's cards are unchanged: 15 / 30, 79 / 154 and 5 / 5.
+- The user's cards with Corax II first and 4 cleanups (held out) lose game01master's own 36 / 77 at Elven 30 (7 / 16 at Elven 25) with or without game01master's starts; without them the old library got 56 / 97 (11 / 20).
+- Adding the best three instead of one moved a Corax II answer the page already had right (41 / 82 → 44 / 85).
 
 **Results on held-out armies**, against the best known (the best of every run) and the search as shipped in round 1, the page's work (6·10⁷):
 
@@ -161,7 +164,7 @@ Two more ideas were tried and dropped:
 - **Six answers per target instead of two:** ×1.103 and 17,021 gold on the whole test, against ×1.107 and 17,058. That is within one seed's spread (seed 2 of the same: ×1.097, 16,984), for 3× the file.
 - **A kick that cuts every protected row at once** (½, ¼, the rest refilled): 4 better / 1 worse on the 647 scenarios where mercenaries were lost above the best, 1 / 5 on 647 others.
 
-**The file.** `src/web/public/data/army-starts.json` (format 2: `{ v, targets: { <T7 id>: { e: enemy units by stack, x: [{ t: tier, b: bonus level, r: roles }] } }, families: { <name>: [[level, T7 id]] }, citadels: { <citadel id>: { e, x } } }`; a role is `[unit, "k3", share, hits?]` — mode and enemy stack in one string, four significant digits, `decodeArmyStarts` reads it back; a file of another format is not used), 812 KB on disk and 186 KB gzipped — Cloudflare compresses JSON on the way out, the origin doesn't. It holds two answers per target (1,176 targets: the two best of different shapes) and 1,525 citadel answers, 36 of them game01master's templates; built from train and test answers alike once the evaluation was done, never from the user's own cards. Keeping six answers per target instead of two is 548 KB gzipped for no measurable gain (below). Both pages load it once from a URL built from army-starts.js's own (so it carries the page's `/v/<build>/` prefix, docs/cloudflare-caching.md) and only add its starts; a missing or unreadable file, an unknown target, a troop the army doesn't have, or an enemy stack a patch removed just means fewer starts — today's search. A patch that moves stacks is followed by unit (the file keeps each target's enemy units).
+**The file.** `src/web/public/data/army-starts.json` (format 2: `{ v, targets: { <T7 id>: { e: enemy units by stack, x: [{ t: tier, b: bonus level, r: roles }] } }, families: { <name>: [[level, T7 id]] }, citadels: { <citadel id>: { e, x } } }`; a role is `[unit, "k3", share, hits?]` — mode and enemy stack in one string, four significant digits, `decodeArmyStarts` reads it back; a file of another format is not used), 816 KB on disk and 186 KB gzipped — Cloudflare compresses JSON on the way out, the origin doesn't. It holds two answers per target (1,176 targets: the two best of different shapes) and 1,543 citadel answers, 54 of them game01master's templates; built from train and test answers alike once the evaluation was done, never from the user's own cards. Keeping six answers per target instead of two is 548 KB gzipped for no measurable gain (below). Both pages load it once from a URL built from army-starts.js's own (so it carries the page's `/v/<build>/` prefix, docs/cloudflare-caching.md) and only add its starts; a missing or unreadable file, an unknown target, a troop the army doesn't have, or an enemy stack a patch removed just means fewer starts — today's search. A patch that moves stacks is followed by unit (the file keeps each target's enemy units).
 
 **Rebuilding after a patch** (machine-local scripts in `research/monster-sim/bench/`; the launchers run at Idle priority and at most 16 shards — `lowprio.mjs`, the user's PC stays usable — so about five to six hours):
 1. Dump the shared reports (`echo "SELECT entry_id, target_static_id, report_at, summary FROM battle_reports …" | ssh tb-read sql`, and `hex(raw)`), then `npx tsx armies.mts <battle-data.json> <summaries.tsv> <raw.tsv> armies.json`.
@@ -169,6 +172,61 @@ Two more ideas were tried and dropped:
 3. `node r2-run.mjs 30 h 1.5e8 1 train,test - 2` and `node c-run.mjs 8 c 1.5e8 1 1 train,test` (resumable).
 4. `npx tsx lib-build.mts ../../../src/web/public/data/army-starts.json 2 h --citadel c --all` (2 = answers per target), then `npx vitest run tests/web/army-starts.test.ts` (format, ≤ 200 KB gzipped, the user's Elven 25/30 cards).
 Loss prices come from battle-data's `train` (format 4; `r2/silver.json` holds the same prices for an older file). A patch does not need a rebuild: roles are shares of an enemy stack's health and hits, so new unit numbers change the counts they give, not whether they apply. Rebuild when a patch adds targets (until then a new level borrows its family's nearest one; a new family gets no learned starts — the search as in round 1) or reshapes many armies.
+
+## The mercenary gap (round 3, Nov 28 2026)
+
+With the page's work, about one held-out scenario in ten loses more mercenary/monster gold than the best known answer; 4× the work closes most of that (the page has used 4× since 3e8bf45).
+
+**Held out** — every 4th test scenario, learned starts as shipped. Times are one desktop core in Node over the 60 timing scenarios; a phone is 3–5× slower.
+
+| | more merc gold than the best | merc gold (mean) | other losses vs best | time p50 / p95, engine before → now |
+|---|---|---|---|---|
+| 1× | 184 | 16,048 | ×1.148 | 0.85 / 1.56 s → 0.74 / 1.09 s |
+| 2× | 154 | 15,486 | ×1.080 | — → 1.41 / 2.05 s |
+| 3× | — | — | — | — → 2.18 / 3.05 s |
+| 4× (the page) | 57 | 15,200 | ×1.013 | 3.73 / 6.62 s → 2.96 / 4.07 s |
+
+The best known is 14,975 gold. The best known includes every run, which flatters the 4× row.
+
+**The engine is faster with the same answers.**
+- Each stack keeps its unit count as its health changes instead of working it out per look.
+- Each pair of stacks sums its features once per battle.
+- A side's turn order is sorted once a round, and a stack's strength then bounds it for the rest of the round. Stacks left are counted, and a battle with no luck skips the luck lookup.
+- Checks:
+  - 6,000 random battles compare field by field with the engine before (equiv.mjs), strikes and luck included.
+  - The 702 dev searches at 1× and at 4× give the same armies.
+  - The replay tests are untouched.
+- With it the page's 4× costs about 3× the old 1× (mean 2.7 s against 0.87 s; it was 4.2×).
+- Most of the time is still picking targets: every strike scores every enemy stack.
+
+**What closes the gap is work, not a cleverer move.** Each idea was tried on a dev set: every 20th train scenario the heavy pass solved, 702 in all, without learned starts, so the test split stayed clean.
+
+| dev, 702 | more merc gold than best | merc gold | p50 |
+|---|---|---|---|
+| 1× | 74–77 | 15,388 | 1.6 s |
+| 2× | 68–71 | 14,841 | 3.1 s |
+| 4× | 49–53 | 13,962 | 5.8 s (4.5 s now) |
+| the two best seeds at 2× | 66 | 14,483 | 3.3 s |
+| shorter pass after a grow move ("lean"), 2× | 66–71 | 14,621 | 3.3 s |
+| the same at 4× | 52–54 | 14,346 | 6.4 s |
+
+The best known moved as runs were added, so the counts are ranges.
+
+None of these reached 4× at 2×:
+- **Targeted rescue** (the coordinator's idea). Replay the best army's battles. At each enemy strike on a protected row, propose a non-protected row grown until what it has left beats the protected row's capped offer, a row sized to kill that enemy stack (and to act first), or the protected row cut below the best other offer. 77 / 15,162 at 1×, 65 / 14,869 at 2×.
+- **Aimed grow moves** (protected rows mostly down, normal rows mostly up), the page stage's share, the battles at the bonuses as typed first, and health-tie counts (a row's count where its health passes a row of the other kind): no gain, some worse.
+- **Where 4× wins** (traces on the dev gap cases): grow, the random "one more killer / resize a row" moves. About 6% of its proposals succeed; 4× simply makes six times as many.
+- **What kills mercenaries.** An enemy strike so big that it kills whatever it hits picks the stack with the most health left, so a mercenary stack dies whenever it is the biggest left. The best answers keep them smaller than the guardsmen that die instead. That is a whole-army ordering, not one row.
+
+**Row order.** The same army with its rows in another order can get another answer.
+- Tools → Citadel, the 56 benchmark armies and the 700 random ones, each in its own order and 3 shuffled orders: the score is the same in every order for 34 of 56 and 480 of 700. "wyverns + phoenix" at Cursed 25 costs 0.35M–0.89M Silver depending on the order. The user's cards at Elven 25 lose 15 / 30, 15 / 31 or 16 / 32; at Elven 30, 79 / 154 or 74 / 148.
+- The shipped Auto does exactly the same: the new library is equal to it in all 224 + 2,800 (army, order) pairs. So the order effect comes from the search, not the library: its descent walks the rows in order and grow picks rows by index.
+- game01master's sizing is order-proof now (gmCountsInOrder). On game01master-type sets (every row has a game01master role), Auto in every order is never worse than game01master's own sizing: better in 52 of 64 benchmark pairs and 860 of 860 random ones, equal in the other 12. Learned starts alone, without game01master's starts, reached Auto's answer or better in 50 of 64 and 835 of 860.
+- Tools → Monsters, 172 held-out scenarios × 3 shuffled orders at 1×:
+  - The same counts came back in 168 of 516 and the same score in 269. The same mercenary gold came back in 436; it was more in 47 and less in 33.
+  - Shuffled orders came out a little worse on average (+486 gold, other losses ×1.05). The page lists rows the way the battle report does, which seems the better order.
+- The learned starts: on 343 Monsters scenarios × 3 shuffled orders, startsFrom gave the same starts in 82%. The rest came from the stand-in rule: between two troops of a line equally near in tier, the first row won. A tie-break by tier, then unit, makes it 100%; it isn't in yet, because it changes the starts of 17 of 756 Citadel cases in their own order.
+- Making the search itself order-proof means searching in a canonical order (game01master's role order for citadels, strength for Monsters) and mapping back. It changes today's answers, so it needs the never-worse checks first: open.
 
 ## What losses cost (Nov 28 2026)
 

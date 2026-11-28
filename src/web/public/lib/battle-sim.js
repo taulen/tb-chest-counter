@@ -80,7 +80,7 @@ export function makeStack(side, def, count, strengthPct = 0, healthPct = 0, inde
   const unknown = healthPct === null;
   const uhp = def.hp * (unknown ? UNKNOWN_HEALTH_FACTOR : 1 + healthPct / 100);
   const sh = shape(def);
-  return {
+  const st = {
     side, def, index, count, healthUnknown: unknown,
     s: strengthPct / 100,
     tags: sh.tags,
@@ -90,11 +90,22 @@ export function makeStack(side, def, count, strengthPct = 0, healthPct = 0, inde
     wall: sh.wall,
     uhp,
     pool: count * uhp,
+    // alive(st), kept up to date by simulateArmies as the pool changes (its hot loops read this).
+    n: 0,
+    // Within one battle: (1 + bonus) and the multiplier of this stack's strike on each enemy stack, by its slot (dmgIn).
+    dcB: null,
+    dcM: null,
+    // Its place among its side's stacks in the battle (simulateArmies sets it): dmgIn's key.
+    slot: -1,
+    // Its strength as the battle round started (sortTurns).
+    key: 0,
     taken: 0,
     acted: 0,
     siegeLost: 0,
     siegeTaken: 0,
   };
+  st.n = alive(st);
+  return st;
 }
 
 export function alive(st) {
@@ -182,19 +193,73 @@ export function pickTarget(actor, enemies, exclude = null) {
   return best;
 }
 
+/**
+ * damageWith inside a battle: the same product in the same order, the features
+ * of each pair of stacks summed once per battle instead of once per strike.
+ */
+function dmgIn(actor, units, target) {
+  let b = actor.dcB;
+  if (b === null) { b = actor.dcB = []; actor.dcM = []; }
+  let opb = b[target.slot];
+  if (opb === undefined) {
+    const f = featuresOn(actor.sh, target.sh);
+    let bonus = actor.s;
+    for (let i = 0; i < f.vals.length; i++) bonus += f.vals[i];
+    opb = b[target.slot] = 1 + bonus;
+    actor.dcM[target.slot] = f.mult;
+  }
+  return units * actor.def.str * opb * actor.dcM[target.slot];
+}
+
+/**
+ * pickTarget inside a battle, the same choice: each stack's units are its `n`
+ * (simulateArmies keeps it equal to alive() whenever a pool changes), so no
+ * unit count is worked out again per candidate.
+ */
+function pickTargetIn(actor, enemies, exclude = null) {
+  let best = null;
+  let k0 = 0;
+  let k1 = null;
+  let k2 = null;
+  const units = actor.n;
+  for (const t of enemies) {
+    if (t === exclude || t.n === 0) continue;
+    const a = Math.round(Math.min(dmgIn(actor, units, t), t.pool));
+    if (!best) { best = t; k0 = a; k1 = null; k2 = null; continue; }
+    if (a !== k0) {
+      if (!(a > k0)) continue;
+      best = t; k0 = a; k1 = null; k2 = null;
+      continue;
+    }
+    if (k1 === null) k1 = Math.round(dmgIn(best, best.n, actor));
+    const b = Math.round(dmgIn(t, t.n, actor));
+    if (b !== k1) {
+      if (!(b > k1)) continue;
+      best = t; k1 = b; k2 = null;
+      continue;
+    }
+    if (k2 === null) k2 = Math.round(best.n * best.def.str * (1 + best.s));
+    const c = Math.round(t.n * t.def.str * (1 + t.s));
+    if (!(c > k2)) continue;
+    best = t; k2 = c;
+  }
+  return best;
+}
+
 /** What a strike takes: never more than the target has. (The game logs whole points; the engine keeps the fraction.) */
 function dealt(damage, pool) {
   return Math.min(damage, pool);
 }
 
 /** The strongest stack with units that has not acted in this round (`round`: the
- *  round's stamp; a stack that acts takes it as `acted`). Ties: the first listed. */
+ *  round's stamp; a stack that acts takes it as `acted`). Ties: the first listed.
+ *  The siege's; battle rounds use turnQueue / nextActor, the same choice. */
 function strongestUnacted(stacks, round) {
   let best = null;
   let top = 0;
   for (const s of stacks) {
     if (s.acted === round) continue;
-    const units = alive(s);
+    const units = s.n;
     if (units === 0) continue;
     // strength(s), its units counted once.
     const v = units * s.def.str * (1 + s.s);
@@ -206,10 +271,53 @@ function strongestUnacted(stacks, round) {
   return best;
 }
 
-/** Whether any stack of the list has units left. */
-function anyAlive(list) {
-  for (const s of list) if (alive(s) > 0) return true;
-  return false;
+/**
+ * One side's stacks in turn order for a battle (one array, re-sorted each
+ * round): strongest first as the round starts, its strength kept in `key`
+ * (none left: -1, last), ties the first listed (`slot` follows the list). A
+ * stack only loses units during a round, so `key` is an upper bound on its
+ * strength now: nextActor walks from the front and stops once no later stack
+ * could beat (or tie and precede) the best found — the same stack
+ * strongestUnacted would pick, without working out every stack's strength for
+ * every strike. Strengths change little from round to round, so the sort is
+ * nearly free.
+ */
+function turnQueue(list) {
+  return { items: list.slice(), head: 0 };
+}
+const byTurn = (a, b) => b.key - a.key || a.slot - b.slot;
+/** A new round: every stack's strength as it starts, the order by it. */
+function sortTurns(q) {
+  const items = q.items;
+  for (let k = 0; k < items.length; k++) {
+    const s = items[k];
+    s.key = s.n > 0 ? s.n * s.def.str * (1 + s.s) : -1;
+  }
+  items.sort(byTurn);
+  q.head = 0;
+}
+
+/** The queue's strongest stack with units that has not acted in this round (strongestUnacted's choice). */
+function nextActor(q, round) {
+  const items = q.items;
+  let best = null;
+  let top = 0;
+  let bestPos = -1;
+  for (let k = q.head; k < items.length; k++) {
+    const s = items[k];
+    if (s.acted === round || s.n === 0) {
+      if (k === q.head) q.head += 1;
+      continue;
+    }
+    if (best && (s.key < top || (s.key === top && s.slot > bestPos))) break;
+    const v = s.n * s.def.str * (1 + s.s);
+    if (!best || v > top || (v === top && s.slot < bestPos)) {
+      best = s;
+      top = v;
+      bestPos = s.slot;
+    }
+  }
+  return best;
 }
 
 const NO_LUCK = Object.freeze({});
@@ -236,25 +344,39 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
     if (row.def && n > 0) mine.push(makeStack('you', row.def, n, Number(row.strengthPct) || 0, health, row.index ?? i));
   });
   const all = enemy.filter((e) => e.def && e.count > 0).map((e, index) => makeStack(enemySide, e.def, e.count, 0, 0, index));
+  for (let k = 0; k < mine.length; k++) mine[k].slot = k;
+  for (let k = 0; k < all.length; k++) all[k].slot = k;
   const walls = all.find((s) => s.wall) ?? null;
   const theirs = all.filter((s) => s !== walls);
+  // How many stacks of each side still have units (record() keeps them as stacks fall).
+  let mineLeft = 0;
+  let theirsLeft = 0;
+  for (const s of mine) if (s.n > 0) mineLeft += 1;
+  for (const s of theirs) if (s.n > 0) theirsLeft += 1;
   // Each round's stamp; a stack's `acted` holds the stamp of the last round it acted in.
   let stamp = 0;
 
   const strikes = [];
+  // No luck given (every search battle): no lookup per strike.
+  const lucky = !!luck && Object.keys(luck).length > 0;
   let action = 0;
   let roundDamage = 0;
   let dealtByYou = 0;
   let aborted = false;
   const record = (actor, roll, phase, round, t, dealt, second) => {
-    const before = alive(t);
+    const before = t.n;
     t.pool -= dealt;
     t.taken += dealt;
+    t.n = alive(t);
+    if (before > 0 && t.n === 0 && t !== walls) {
+      if (t.side === 'you') mineLeft -= 1;
+      else theirsLeft -= 1;
+    }
     roundDamage += dealt;
     if (actor.side === 'you') dealtByYou += dealt;
-    else if (onLoss && before > alive(t) && onLoss(t.index, before - alive(t))) aborted = true;
+    else if (onLoss && before > t.n && onLoss(t.index, before - t.n)) aborted = true;
     if (!keepStrikes) return;
-    const after = alive(t);
+    const after = t.n;
     strikes.push({
       phase, round, side: actor.side, actor: actor.def.id, target: t.def.id, damage: dealt,
       double: !!roll.double, second, killed: after === 0,
@@ -264,16 +386,16 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
   };
   const hit = (actor, target, phase, round) => {
     action += 1;
-    const roll = luck[action] || NO_LUCK;
+    const roll = lucky ? luck[action] || NO_LUCK : NO_LUCK;
     const mult = (roll.double ? 2 : 1) * (roll.blocked ? BLOCKED : 1);
-    record(actor, roll, phase, round, target, dealt(damageVs(actor, target) * mult, target.pool), false);
+    record(actor, roll, phase, round, target, dealt(dmgIn(actor, actor.n, target) * mult, target.pool), false);
     if (roll.second) {
       const pool = actor.side === 'you' ? (phase === 'siege' ? [] : theirs) : mine;
-      const t2 = pickTarget(actor, pool, target);
-      if (t2) record(actor, roll, phase, round, t2, dealt(damageVs(actor, t2) * mult, t2.pool), true);
+      const t2 = pickTargetIn(actor, pool, target);
+      if (t2) record(actor, roll, phase, round, t2, dealt(dmgIn(actor, actor.n, t2) * mult, t2.pool), true);
     }
   };
-  const living = (list) => list.filter((s) => alive(s) > 0);
+  const living = (list) => list.filter((s) => s.n > 0);
 
   // Siege
   let wallsDown = !walls;
@@ -287,24 +409,25 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
       for (let s; (s = strongestUnacted(engines, acted));) {
         hit(s, walls, 'siege', r);
         s.acted = acted;
-        if (alive(walls) === 0) { wallsDown = true; break outer; }
+        if (walls.n === 0) { wallsDown = true; break outer; }
       }
       // pickTarget passes over stacks with no units left.
-      const target = pickTarget(walls, mine);
+      const target = pickTargetIn(walls, mine);
       if (target) hit(walls, target, 'siege', r);
-      if (aborted || !anyAlive(mine)) break;
+      if (aborted || mineLeft === 0) break;
       for (let s; (s = strongestUnacted(others, acted));) {
         hit(s, walls, 'siege', r);
         s.acted = acted;
-        if (alive(walls) === 0) { wallsDown = true; break outer; }
+        if (walls.n === 0) { wallsDown = true; break outer; }
       }
     }
   }
   // What the walls did, kept on each stack; wounds from the walls heal before the battle, the dead stay dead.
   for (const s of mine) {
-    s.siegeLost = s.count - alive(s);
+    s.siegeLost = s.count - s.n;
     s.siegeTaken = s.taken;
-    s.pool = alive(s) * s.uhp;
+    s.pool = s.n * s.uhp;
+    s.n = alive(s);
   }
 
   // Battle
@@ -317,28 +440,31 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
   else {
     let first = opener === 'you' ? 'you' : enemySide;
     const sides = { you: mine, [enemySide]: theirs };
+    const queues = { you: turnQueue(mine), [enemySide]: turnQueue(theirs) };
     battle: for (let r = 1; r <= MAX_BATTLE_ROUNDS; r++) {
       rounds = r;
       const acted = ++stamp;
       let side = first;
       let last = null;
       roundDamage = 0;
+      sortTurns(queues.you);
+      sortTurns(queues[enemySide]);
       for (;;) {
         const other = side === 'you' ? enemySide : 'you';
-        const actor = strongestUnacted(sides[side], acted);
+        const actor = nextActor(queues[side], acted);
         if (!actor) {
-          if (!strongestUnacted(sides[other], acted)) break;
+          if (!nextActor(queues[other], acted)) break;
           side = other;
           continue;
         }
-        const target = pickTarget(actor, sides[other]);
+        const target = pickTargetIn(actor, sides[other]);
         if (!target) break;
         hit(actor, target, 'battle', r);
         actor.acted = acted;
         last = side;
         if (aborted) { reason = 'aborted'; break battle; }
-        if (!anyAlive(theirs)) { won = true; break battle; }
-        if (!anyAlive(mine)) { reason = 'destroyed'; break battle; }
+        if (theirsLeft === 0) { won = true; break battle; }
+        if (mineLeft === 0) { reason = 'destroyed'; break battle; }
         side = other;
       }
       first = last === 'you' ? enemySide : 'you';
@@ -366,8 +492,8 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
       index: s.index,
       troopId: s.def.id,
       count: s.count,
-      alive: alive(s),
-      lost: s.count - alive(s),
+      alive: s.n,
+      lost: s.count - s.n,
       lostInSiege: s.siegeLost,
       siegeDamage: s.siegeTaken,
       battleDamage: s.taken - s.siegeTaken,
@@ -375,7 +501,7 @@ export function simulateArmies({ mine: rows, theirs: enemy, opener = 'enemy', en
       healthUnknown: s.healthUnknown,
       wasHit: s.taken > 0,
     })),
-    defenders: theirs.map((s) => ({ unitId: s.def.id, count: s.count, alive: alive(s) })),
+    defenders: theirs.map((s) => ({ unitId: s.def.id, count: s.count, alive: s.n })),
   };
 }
 

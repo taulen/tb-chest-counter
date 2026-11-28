@@ -121,9 +121,26 @@ export const lineOf = (def) => [def.kind ?? def.group ?? '', ['melee', 'ranged',
  *        army: rows {def, strengthPct, healthPct, cap}; enemy: {def, count}; exemplars: [{t?, b?, r: roles}]
  *        enemyIds: the enemy's units, stack by stack, when the answers were found (a patch may have changed them);
  *        defOf: a unit's def by its key (to find a stand-in for a troop the army lacks); none: no stand-ins
+ * An answer marked `q` (troops it needs: game01master's Corax II setups) is
+ * only for an army that has them, and then the best one comes on top of the
+ * `max` others: every other army gets exactly the starts it got before such
+ * answers existed.
  * @returns {number[][]}
  */
-export function startsFrom({ exemplars, enemyIds = null, army, enemy, enemySide = 'enemy', tier = null, max = 3, defOf = null }) {
+export function startsFrom(params) {
+  const { exemplars, army } = params;
+  if (!Array.isArray(exemplars) || !exemplars.some((ex) => ex.q)) return startsFromList(params);
+  const has = new Set((army ?? []).map((r) => String(r.def?.id)));
+  const own = exemplars.filter((ex) => ex.q && ex.q.every((k) => has.has(String(k))));
+  return [
+    ...startsFromList({ ...params, exemplars: exemplars.filter((ex) => !ex.q) }),
+    // One: the best of them. Three moved an answer the page already had right (the user's cards with
+    // Corax II first, Elven 30: 41 / 82 lost with one, 44 / 85 with three; Nov 28 2026).
+    ...startsFromList({ ...params, exemplars: own, max: 1 }),
+  ];
+}
+
+function startsFromList({ exemplars, enemyIds = null, army, enemy, enemySide = 'enemy', tier = null, max = 3, defOf = null }) {
   const standIns = typeof defOf === 'function';
   if (!Array.isArray(exemplars) || !exemplars.length || !army.length) return [];
   const foes = enemy.filter((e) => e.def && e.count > 0);

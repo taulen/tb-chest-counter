@@ -86,6 +86,20 @@ describe('learned starts', () => {
     const [partial] = startsFrom({ exemplars: [{ r: roles }], enemyIds: ids, army: p.army, enemy: gone, enemySide: 'citadel' });
     expect(partial[5]).toBe(0);
   });
+
+  it('keep an answer made for a troop (`q`) to the armies that have it, on top of their usual starts', () => {
+    const p = e25();
+    const roles = rolesOf({ army: p.army, enemy: p.enemy, counts: answer, enemySide: 'citadel' });
+    const c2 = e25(cards.map(([id, s, h]) => [id === 'corax-1' ? 'corax-2' : id, s, h]));
+    const c2roles = rolesOf({ army: c2.army, enemy: c2.enemy, counts: answer, enemySide: 'citadel' });
+    const exemplars = [{ r: roles }, { r: c2roles, q: ['corax-2'] }];
+    const opts = { enemy: p.enemy, enemySide: 'citadel', defOf: (k: string) => troopById(k) };
+    // A Corax I army: exactly what it gets without the Corax II answer.
+    expect(startsFrom({ ...opts, exemplars, army: p.army })).toEqual(startsFrom({ ...opts, exemplars: [{ r: roles }], army: p.army }));
+    // A Corax II army: its usual starts, then the Corax II one.
+    const plain = startsFrom({ ...opts, exemplars: [{ r: roles }], army: c2.army });
+    expect(startsFrom({ ...opts, exemplars, army: c2.army })).toEqual([...plain, answer]);
+  });
 });
 
 describe('the learned starts file', () => {
@@ -103,6 +117,29 @@ describe('the learned starts file', () => {
     const lib = decodeArmyStarts(JSON.parse(fs.readFileSync(file, 'utf8')));
     for (const [citadelId, want] of [['elven-25', [15, 31]], ['elven-30', [80, 154]]] as const) {
       const p = citadelSearch({ citadelId, army: rowsOf(cards), starts: [cards.map(() => 0)] })!;
+      p.starts.push(...startsFrom({ ...citadelExemplars(lib, citadelId), army: p.army, enemy: p.enemy, enemySide: 'citadel', defOf: (k: string) => troopById(k) }));
+      const res = optimizeArmy({ ...(p as unknown as Parameters<typeof optimizeArmy>[0]), explore: true });
+      const both = simulateBothArmies({ mine: p.army.map((r, i) => ({ ...r, count: res.counts[i] })), theirs: p.enemy, enemySide: 'citadel' }) as unknown as Record<'you' | 'citadel', { won: boolean; army: Array<{ lost: number }> }>;
+      const lost = [both.you, both.citadel].map((r) => r.army.reduce((a, x) => a + x.lost, 0));
+      expect(both.you.won && both.citadel.won).toBe(true);
+      expect(lost[0]).toBeLessThanOrEqual(want[0]);
+      expect(lost[1]).toBeLessThanOrEqual(want[1]);
+    }
+  }, 120_000);
+
+  // game01master's G9 setup with Corax II first and 4 cleanups on the user's cards (held out), priced as
+  // the page prices it (the game's Silver to train, Gold to revive): its own sizing loses 36 / 77 at
+  // Elven 30 (7 / 16 at Elven 25); Auto gets there without game01master's starts.
+  it.runIf(fs.existsSync(file))('takes the user’s cards with Corax II first to game01master’s 36 / 77 and 7 / 16 without game01master', () => {
+    const lib = decodeArmyStarts(JSON.parse(fs.readFileSync(file, 'utf8')));
+    const c2 = [...cards, ['griffin-6', 5326.5, 4036.75], ['vulture-6', 3636.5, 2694.75]].map(([id, s, h]) => [id === 'corax-1' ? 'corax-2' : id, s, h]) as Array<[string, number, number]>;
+    const prices = {
+      'siege-ballistae-7': { train: 15000, revive: 40 }, 'corax-2': { train: 38000, revive: 80 }, 'fire-phoenix-1': { train: 367200, revive: 864 },
+      'royal-lion-1': { train: 34000, revive: 80 }, 'griffin-7': { train: 30000, revive: 80 }, 'vulture-7': { train: 1500, revive: 4 },
+      'griffin-6': { train: 26000, revive: 80 }, 'vulture-6': { train: 1300, revive: 4 },
+    };
+    for (const [citadelId, want] of [['elven-25', [7, 16]], ['elven-30', [36, 77]]] as const) {
+      const p = citadelSearch({ citadelId, army: rowsOf(c2), starts: [c2.map(() => 0)], prices })!;
       p.starts.push(...startsFrom({ ...citadelExemplars(lib, citadelId), army: p.army, enemy: p.enemy, enemySide: 'citadel', defOf: (k: string) => troopById(k) }));
       const res = optimizeArmy({ ...(p as unknown as Parameters<typeof optimizeArmy>[0]), explore: true });
       const both = simulateBothArmies({ mine: p.army.map((r, i) => ({ ...r, count: res.counts[i] })), theirs: p.enemy, enemySide: 'citadel' }) as unknown as Record<'you' | 'citadel', { won: boolean; army: Array<{ lost: number }> }>;
