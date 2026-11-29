@@ -25,9 +25,8 @@ import {
 import { openTroopPicker, closeTroopPicker } from '../lib/troop-picker.js';
 import { NO_LEVELS, levelsHtml, applyLevelChange, saveLevelChange, loadGameLevels, withGameLevels, levelTag, levelKindLabel } from '../lib/troop-levels.js';
 import { parseBonus, nextFreeName } from './citadel-tool.js';
-import { withGapsFilled } from '../lib/report-bonuses.js';
-import { reportChoiceLabel } from '../lib/report-picker.js';
-import { pickBattleReport } from '../lib/report-picker.js';
+import { withGapsFilled, troopForUnit } from '../lib/report-bonuses.js';
+import { reportChoiceLabel, pickBattleReport, loadReportArmies } from '../lib/report-picker.js';
 
 const DRAFT_KEY = 'tbcc.stacks.draft.v1';
 
@@ -292,7 +291,10 @@ function armyCardHtml(plan) {
         ${levelsHtml(ss.levels, ss.gameLevels)}
         ${ss.presetsError ? `<p class="citadel-note tool-warn">${t('Your saved armies could not be loaded.')}</p>` : ''}
         <p class="citadel-note stacks-intro">${t('The strongest guardsman or specialist you add is the base stack; every other stack is sized from it. Health bonuses are optional: type them from each troop\'s card for exact counts.')}</p>
-        ${ss.rows.length ? `<div class="citadel-from-report"><button type="button" class="btn btn-sm" data-stk-action="from-report">${t('Fill in health from a battle report')}</button></div>` : ''}
+        <div class="citadel-from-report">
+          <button type="button" class="btn btn-sm btn-primary" data-stk-action="use-mine" title="${esc(t('The troops of your battles of the last week, then every guardsman and specialist tier of your levels that they didn’t show'))}">${t('Use my troops')}</button>
+          ${ss.rows.length ? `<button type="button" class="btn btn-sm" data-stk-action="from-report">${t('Fill in health from a battle report')}</button>` : ''}
+        </div>
         ${ss.rows.length ? `
           <div class="citadel-rows stacks-rows">
             <div class="citadel-row citadel-row-head" aria-hidden="true">
@@ -302,7 +304,7 @@ function armyCardHtml(plan) {
               <span></span>
             </div>
             ${rows}
-          </div>` : `<p class="citadel-empty muted-copy">${t('Add the troops you will send.')}</p>`}
+          </div>` : `<p class="citadel-empty muted-copy">${t('Add the troops you will send, or use the ones your account has.')}</p>`}
         <div class="citadel-add">
           <button type="button" class="btn btn-sm citadel-add-btn" data-pick="add" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(t('Add a troop'))}">${t('+ Add a troop…')}</button>
         </div>
@@ -697,10 +699,16 @@ async function onClick(e) {
   const root = btn.closest('.stacks-tool');
   const action = btn.dataset.stkAction;
   if (action === 'remove') {
-    ss.rows.splice(Number(btn.dataset.row), 1);
+    const i = Number(btn.dataset.row);
+    ss.rows.splice(i, 1);
     saveDraft();
     paintAll(root);
-    root.querySelector('.citadel-add-btn')?.focus();
+    // Focus stays where the player is: the row that took this one's place, else
+    // the one above. Never the Add button at the bottom of the list — focusing
+    // it scrolled a long army down to the end on every ✕.
+    const next = Math.min(i, ss.rows.length - 1);
+    const stay = next >= 0 ? root.querySelector(`[data-stk-action="remove"][data-row="${next}"]`) : root.querySelector('.citadel-add-btn');
+    stay?.focus({ preventScroll: true });
   } else if (action === 'base-mode') {
     ss.settings.baseMode = btn.dataset.mode === 'fill' ? 'fill' : 'manual';
     saveDraft();
@@ -714,6 +722,8 @@ async function onClick(e) {
     if (details) details.open = true;
   } else if (action === 'march') {
     openMarchList();
+  } else if (action === 'use-mine') {
+    await useMyTroops(root, btn);
   } else if (action === 'from-report') {
     await fillHealthFromReport(root);
   } else if (action === 'save') {
@@ -721,6 +731,108 @@ async function onClick(e) {
   } else if (action === 'delete') {
     await deletePreset(root);
   }
+}
+
+/**
+ * "Use my troops" (the user, Nov 29 2026): the troops the player's own account
+ * has, battles first. Every troop they marched in their battles of the report
+ * window (a week) — so the monsters and mercenaries they really own — with the
+ * health their newest battle with it showed; then every guardsman and
+ * specialist tier of their levels window (the picker's "Show top N levels")
+ * that no battle showed. The player is the one "Your levels" reads (its select
+ * when the account has several here), else the account's own one (asked when
+ * several). Replaces the list; health typed for the same troop stays where
+ * the battles show none, and a bonus family shares its card (Corax I and II…).
+ */
+async function useMyTroops(root, btn) {
+  const title = t('Use my troops');
+  const state = ss;
+  const levelPlayer = ss.gameLevels?.player?.playerId ?? null;
+  btn.disabled = true;
+  let res;
+  try {
+    res = await loadReportArmies(levelPlayer ? String(levelPlayer) : null);
+  } finally {
+    btn.disabled = false;
+  }
+  if (ss !== state || !root.isConnected) return;
+  if (!res) {
+    await notify(t('The battle reports could not be loaded.'), title);
+    return;
+  }
+  const own = res.players.filter((p) => p.own);
+  let pid = levelPlayer ?? (own.length === 1 ? own[0].playerId : null);
+  if (pid === null && own.length > 1) {
+    const choice = await choiceDialog(t('Whose troops?'), own.map((p) => ({ value: p.playerId, label: p.name || t('Unknown player') })), { title });
+    if (choice === null || choice === undefined) return;
+    if (ss !== state || !root.isConnected) return;
+    pid = choice;
+  }
+  const playerName = res.players.find((p) => p.playerId === pid)?.name || ss.gameLevels?.player?.name || t('Unknown player');
+  const days = res.windowDays ?? 7;
+
+  // Battles, newest first: which troops, and each one's health from the newest battle that shows it.
+  const stackable = new Set(STACK_TROOPS.map((x) => x.id));
+  const mine = pid === null ? [] : res.reports.filter((r) => r.attacker?.playerId === pid);
+  const fromBattles = new Map();
+  for (const r of mine) {
+    let found = null;
+    for (const u of r.troops ?? []) {
+      const tr = troopForUnit(u);
+      if (!tr || !stackable.has(tr.id) || (fromBattles.get(tr.id) ?? null) !== null) continue;
+      found ??= withGapsFilled(r, mine).found;
+      fromBattles.set(tr.id, tr.siegeEngine ? null : found.get(tr.id)?.healthPct ?? null);
+    }
+  }
+
+  // Then the levels: every guardsman and specialist tier the picker offers that no battle showed.
+  const lv = ss.levels;
+  const kinds = { guardsmen: 'g', specialists: 's' };
+  const levelsKnown = Object.values(kinds).filter((k) => Number.isInteger(lv[k]));
+  const fromLevels = STACK_TROOPS
+    .filter((x) => levelsKnown.includes(kinds[x.group]) && troopUnlocked(x.id, lv) && troopInWindow(x.id, lv) && !fromBattles.has(x.id))
+    .map((x) => x.id);
+
+  const notes = [];
+  if (pid === null) notes.push(t('Your account isn’t linked to a game player yet, so no battles could be used.'));
+  else if (!mine.length) notes.push(t('No battle of yours from the last {days} days has been read yet. Share a report in the clan chat, or send it to the scanner account in a private message; it is read within a few minutes.', { days }));
+  if (levelsKnown.length < 2) notes.push(t('Set your Guardsmen and Specialists levels above to add every tier you have.'));
+
+  const total = fromBattles.size + fromLevels.length;
+  if (!total) {
+    await notify(notes.join(' '), title);
+    return;
+  }
+  if (ss.rows.length && !(await confirmDialog(
+    tn(total, 'Replace your list with {n} troop from your account? Health you typed for the same troop stays where your battles show none.', 'Replace your list with {n} troops from your account? Health you typed for the same troops stays where your battles show none.'),
+    { title, confirmLabel: t('Replace') },
+  ))) return;
+  if (ss !== state || !root.isConnected) return;
+
+  const before = ss.rows;
+  const rows = [...fromBattles.keys(), ...fromLevels].map((troopId) => ({
+    troopId,
+    healthPct: troopById(troopId)?.siegeEngine ? null : fromBattles.get(troopId) ?? before.find((r) => r.troopId === troopId)?.healthPct ?? null,
+  }));
+  // A troop with no health of its own takes its family's card: the list's own first, then what was typed.
+  for (const r of rows) {
+    const fam = bonusFamily(r.troopId);
+    if (r.healthPct !== null || !fam) continue;
+    const peer = (list) => list.find((x) => x !== r && bonusFamily(x.troopId) === fam && x.healthPct !== null)?.healthPct ?? null;
+    r.healthPct = peer(rows) ?? peer(before);
+  }
+  for (const r of rows) if (r.healthPct !== null) r.healthPct = Math.min(Math.max(r.healthPct, -99), 1_000_000);
+  ss.rows = sortRows(rows);
+  ss.selectedPreset = '';
+  saveDraft();
+  paintAll(root);
+
+  const levelText = levelsKnown.map((k) => `${k.toUpperCase()}${lv[k]}`).join(' · ');
+  notify([
+    ...(fromBattles.size ? [tn(fromBattles.size, '{n} troop from {player}’s battles of the last {days} days.', '{n} troops from {player}’s battles of the last {days} days.', { player: playerName, days })] : []),
+    ...(fromLevels.length ? [tn(fromLevels.length, '{n} troop from your levels ({levels}) that no battle showed.', '{n} troops from your levels ({levels}) that no battle showed.', { levels: levelText })] : []),
+    ...notes,
+  ].join(' '), title);
 }
 
 /**
