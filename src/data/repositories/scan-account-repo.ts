@@ -14,6 +14,20 @@ export function getClanScanAccount(clanId: number): string | null {
   return row?.account ?? null;
 }
 
+/**
+ * The in-game name of the clan's scanner player — who members message for a
+ * code or a chat command — or null until a scan has noted the player. Its own
+ * clan's row first, else the newest sighting anywhere.
+ */
+export function getClanScannerPlayerName(clanId: number): string | null {
+  const row = getDb().prepare(
+    `SELECT (SELECT gp.name FROM game_players gp WHERE gp.player_id = a.player_id
+              ORDER BY gp.clan_id = a.clan_id DESC, gp.last_seen DESC LIMIT 1) AS name
+       FROM clan_scan_accounts a WHERE a.clan_id = ?`,
+  ).get(clanId) as { name: string | null } | undefined;
+  return row?.name ?? null;
+}
+
 /** Every known clan → account. */
 export function getClanScanAccounts(): Map<number, string> {
   const rows = getDb().prepare('SELECT clan_id, account FROM clan_scan_accounts').all() as Array<{ clan_id: number; account: string }>;

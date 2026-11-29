@@ -14,7 +14,8 @@
 // Keep it framework-free and its imports inside PUBLIC_SHARE_ASSETS — the
 // public page loads it without a session.
 
-import { escapeHtml, esc, contentModal } from './ui.js';
+import { escapeHtml, esc, contentModal, formatDate } from './ui.js';
+import { notesHtml } from './ui-kit.js';
 import { t, tn, tGame } from './i18n.js';
 import { computeGameWindowDates, isTinmanWeek, parseCustomWeek, weekdayName, weekLengthDays } from './period.js';
 import { loadGameArt, chestLabelHtml } from './game-art.js';
@@ -237,46 +238,125 @@ function siteAdminCard(siteAdmins, reason) {
   </div>`;
 }
 
-function renderAccessTab({ clanName, contacts }) {
+// The clan's scanner account: it hands out sign-in codes and answers chat
+// commands in a private chat (docs/account-invites.md, docs/chat-commands.md).
+const BOT_ICON = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="2.5" y="5" width="11" height="8.5" rx="2.2" fill="currentColor"/><path d="M8 5V2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="2.2" r="1.1" fill="currentColor"/><circle cx="5.8" cy="9" r="1.1" fill="var(--bg-surface)"/><circle cx="10.2" cy="9" r="1.1" fill="var(--bg-surface)"/></svg>`;
+
+function botChipHtml(name) {
+  return `<div class="faq-chips"><span class="faq-chip">${BOT_ICON}${escapeHtml(name)}</span></div>`;
+}
+
+/** A word to type into the game chat, exactly as written. */
+function wordHtml(word) {
+  return `<kbd class="faq-word">${escapeHtml(word)}</kbd>`;
+}
+
+/** Can the bot answer at all? A mute is OUR scanner account's, never the reader's. */
+function botMutedNote(access) {
+  const bot = access?.bot;
+  const until = access?.botPausedUntil;
+  if (!bot || !Number.isFinite(until) || until <= Date.now()) return '';
+  return notesHtml([t("The game has muted {bot}'s chat until {time}, so it can't reply before then.", {
+    bot: escapeHtml(bot),
+    time: escapeHtml(formatDate(new Date(until).toISOString()).slice(0, 16)),
+  })]);
+}
+
+function renderAccessTab({ clanName, contacts, access }) {
   const clan = escapeHtml(clanName || t('your clan'));
   const admins = contacts?.clanAdmins || [];
   const site = contacts?.siteAdmins || [];
-  const loginHref = `${window.location.origin}/login`;
-  const loginLabel = `${window.location.host}/login`;
+  const bot = access?.bot ? escapeHtml(access.bot) : '';
+  const byChat = !!(access?.codeByChat && bot);
+  const commands = !!(access?.commands && bot);
+  const joinHref = `${window.location.origin}/join`;
+  const joinLabel = `${window.location.host}/join`;
 
-  const askStep = admins.length
+  const joinStep = `<li>
+      <div class="faq-step-title">${t('Create your account')}</div>
+      <p>${t('Go to {link} — or “{button}” on the sign-in page — enter the code, and choose a username and password.', {
+        link: `<a href="${esc(joinHref)}">${escapeHtml(joinLabel)}</a>`,
+        button: t('Have a code? Join here'),
+      })}</p>
+    </li>`;
+
+  // The bot first; the admins only when it can't help (they can make a code
+  // by hand, Clans → Account invites).
+  const steps = byChat
     ? `<li>
-        <div class="faq-step-title">${t('Ask a {clan} admin for an account', { clan })}</div>
-        <p>${t("Message one of them in-game or on your clan's Discord. These are their names on this site:")}</p>
-        ${chipsHtml(admins)}
-      </li>`
-    : `<li>
-        <div class="faq-step-title">${t('Ask the site admin for an account')}</div>
-        <p>${site.length
-          ? t('{clan} has no admins on this site yet, so the site admin is the one to ask:', { clan })
-          : t('{clan} has no admins on this site yet, so the site admin is the one to ask.', { clan })}</p>
-        ${site.length ? chipsHtml(site) : ''}
-      </li>`;
+        <div class="faq-step-title">${t('Message {bot} in the game chat', { bot })}</div>
+        <p>${t("{bot} is {clan}'s tracker account — a bot. Open a private chat with it and write just this one word, nothing else:", { bot, clan })}</p>
+        <div class="faq-chips">${wordHtml('code')}</div>
+        <p class="faq-step-note">${t('Only members of {clan} get a reply.', { clan })}</p>
+      </li>
+      <li>
+        <div class="faq-step-title">${t('Get your code')}</div>
+        <p>${t('The bot replies with a sign-in code, usually within a few minutes. It works once, within 72 hours.')}</p>
+      </li>
+      ${joinStep}`
+    : `${admins.length
+      ? `<li>
+          <div class="faq-step-title">${t('Ask a {clan} admin for a code', { clan })}</div>
+          <p>${t("Message one of them in-game or on your clan's Discord — they can make you a sign-in code. Their names on this site:")}</p>
+          ${chipsHtml(admins)}
+        </li>`
+      : `<li>
+          <div class="faq-step-title">${t('Ask the site admin for a code')}</div>
+          <p>${site.length
+            ? t('{clan} has no admins on this site yet, so the site admin is the one to ask:', { clan })
+            : t('{clan} has no admins on this site yet, so the site admin is the one to ask.', { clan })}</p>
+          ${site.length ? chipsHtml(site) : ''}
+        </li>`}
+      ${joinStep}`;
+
+  const commandsCard = commands
+    ? `<div class="faq-contact-card">
+        <div class="faq-contact-head">${t('Your numbers in the game chat')}</div>
+        <p>${t('Send {bot} one word in a private chat and it answers with your numbers. {help} lists them all — your week, the top 10, your progress and more.', { bot, help: wordHtml('help') })}</p>
+        <div class="faq-chips">${['help', 'me', 'top', 'progress'].map(wordHtml).join('')}</div>
+        <p class="faq-step-note">${t("It's a bot: it only answers these words, so questions get no reply.")}</p>
+      </div>`
+    : '';
+
+  let lastResort = '';
+  if (byChat && (admins.length || site.length)) {
+    lastResort = `<div class="faq-contact-card">
+        <div class="faq-contact-head">${t('No reply from the bot?')}</div>
+        <p>${admins.length
+          ? t('Check that your message was only the word {code}. Still nothing after a few hours? Then ask a {clan} admin — they can make a code for you. Their names on this site:', { code: wordHtml('code'), clan })
+          : t('Check that your message was only the word {code}. Still nothing after a few hours? Then ask the site admin — they can make a code for you:', { code: wordHtml('code') })}</p>
+        ${chipsHtml(admins.length ? admins : site)}
+      </div>`;
+  }
 
   return `<p class="faq-lead">${t("This page is a read-only view of {clan}'s leaderboard. With an account you also get each member's chest history and profile, analytics, events and more.", { clan })}</p>
-    <ol class="faq-steps">
-      ${askStep}
-      <li>
-        <div class="faq-step-title">${t('Get your login')}</div>
-        <p>${t('They create your account and send you a username and password.')}</p>
-      </li>
-      <li>
-        <div class="faq-step-title">${t('Sign in')}</div>
-        <p>${t('Go to {link} and sign in.', { link: `<a href="${esc(loginHref)}">${escapeHtml(loginLabel)}</a>` })}</p>
-      </li>
-    </ol>
+    ${byChat ? botMutedNote(access) : ''}
+    <ol class="faq-steps">${steps}</ol>
+    ${commandsCard}
+    ${lastResort}
     ${admins.length ? siteAdminCard(site, t("Contact them if you can't reach your clan's admins, or want the tracker for another clan.")) : ''}`;
 }
 
-function renderContactsTab({ contacts }) {
+/** Members' Contacts tab: the bot before the people, for what it can answer. */
+function botContactCard(access) {
+  const bot = access?.bot;
+  if (!bot || !(access.codeByChat || access.commands)) return '';
+  const lines = [];
+  if (access.codeByChat) lines.push(t('A clanmate without an account sends it {code} in a private chat and gets a sign-in code back.', { code: wordHtml('code') }));
+  if (access.commands) lines.push(t('Send it {help} for your numbers, right in the game.', { help: wordHtml('help') }));
+  return `<div class="faq-contact-card">
+      <div class="faq-contact-head">${t("The clan's tracker bot")}</div>
+      <p>${lines.join(' ')}</p>
+      ${botChipHtml(bot)}
+    </div>`;
+}
+
+function renderContactsTab({ contacts, access }) {
   const admins = contacts?.clanAdmins || [];
   const site = contacts?.siteAdmins || [];
   return `<p class="faq-lead">${t("Missing chests, a value that looks wrong, or a clanmate who needs an account? Here's who to ask.")}</p>
+    ${botMutedNote(access)}
+    ${botContactCard(access)}
     <div class="faq-contact-card">
       <div class="faq-contact-head">${t('Clan admins')}</div>
       <p>${t("Manage your clan's members and site accounts.")}</p>
@@ -298,8 +378,8 @@ function renderFaqHtml(data, opts) {
       notCounted: guide.notCounted || [],
     })],
     opts.mode === 'public'
-      ? ['access', t('Get full access'), renderAccessTab({ clanName: opts.clanName, contacts: data?.contacts })]
-      : ['contacts', t('Contacts'), renderContactsTab({ contacts: data?.contacts })],
+      ? ['access', t('Get full access'), renderAccessTab({ clanName: opts.clanName, contacts: data?.contacts, access: data?.access })]
+      : ['contacts', t('Contacts'), renderContactsTab({ contacts: data?.contacts, access: data?.access })],
   ];
   const active = tabs.some(([key]) => key === opts.initialTab) ? opts.initialTab : tabs[0][0];
   return `<div class="resources-tabs faq-tabs" role="tablist">

@@ -18,6 +18,11 @@ const gold_pass_repo_js_1 = require("../../data/repositories/gold-pass-repo.js")
 const user_repo_js_1 = require("../../data/repositories/user-repo.js");
 const points_guide_js_1 = require("../../data/points-guide.js");
 const clan_repo_js_1 = require("../../data/repositories/clan-repo.js");
+const account_invite_repo_js_1 = require("../../data/repositories/account-invite-repo.js");
+const chat_command_repo_js_1 = require("../../data/repositories/chat-command-repo.js");
+const chat_send_state_repo_js_1 = require("../../data/repositories/chat-send-state-repo.js");
+const scan_account_repo_js_1 = require("../../data/repositories/scan-account-repo.js");
+const chat_send_js_1 = require("../../game-protocol/chat-send.js");
 const index_js_1 = require("../../config/index.js");
 const game_day_js_1 = require("../../utils/game-day.js");
 const weekly_goal_js_1 = require("../../utils/weekly-goal.js");
@@ -89,6 +94,19 @@ function queryLeaderboard(clanId, params) {
         };
     });
 }
+function faqAccess(clanId) {
+    const off = { codeByChat: false, commands: false, bot: null, botPausedUntil: null };
+    if ((0, chat_send_js_1.chatSendingDisabled)())
+        return off;
+    const codeByChat = (0, account_invite_repo_js_1.getInviteSettings)(clanId).enabled;
+    const commands = (0, chat_command_repo_js_1.getChatCommandSettings)(clanId).enabled;
+    if (!codeByChat && !commands)
+        return off;
+    const bot = (0, scan_account_repo_js_1.getClanScannerPlayerName)(clanId);
+    if (!bot)
+        return off;
+    return { codeByChat, commands, bot, botPausedUntil: (0, chat_send_state_repo_js_1.chatPausedUntil)(clanId) };
+}
 /**
  * Decided here, from the same rows the board renders, rather than handed over
  * by whichever page opened the FAQ. It used to be the latter, which tied the
@@ -115,15 +133,16 @@ function leaderboardFeatures(clan, clanId) {
 /**
  * Everything the leaderboard FAQ modal needs from the server: the points-per-
  * chest table (this clan's — each clan has its own values), who to contact (this
- * clan's admins plus the site's superadmins), and which of the board's extras
- * to explain. Shared by /api/leaderboard/faq and the public
- * /api/public/:token/faq so the two modals can't disagree.
+ * clan's admins plus the site's superadmins), which of the board's extras
+ * to explain, and how to get an account. Shared by /api/leaderboard/faq and the
+ * public /api/public/:token/faq so the two modals can't disagree.
  */
 function buildLeaderboardFaq(clanId) {
     return {
         pointsGuide: (0, points_guide_js_1.buildPointsGuide)(clanId),
         contacts: (0, user_repo_js_1.listSiteContacts)(clanId),
         board: leaderboardFeatures((0, clan_repo_js_1.getClanById)(clanId), clanId),
+        access: faqAccess(clanId),
     };
 }
 /**

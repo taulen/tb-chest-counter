@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getClanScanAccount = getClanScanAccount;
+exports.getClanScannerPlayerName = getClanScannerPlayerName;
 exports.getClanScanAccounts = getClanScanAccounts;
 exports.setClanScanAccount = setClanScanAccount;
 exports.clearClanScanAccount = clearClanScanAccount;
@@ -15,6 +16,17 @@ const database_js_1 = require("../database.js");
 function getClanScanAccount(clanId) {
     const row = (0, database_js_1.getDb)().prepare('SELECT account FROM clan_scan_accounts WHERE clan_id = ?').get(clanId);
     return row?.account ?? null;
+}
+/**
+ * The in-game name of the clan's scanner player — who members message for a
+ * code or a chat command — or null until a scan has noted the player. Its own
+ * clan's row first, else the newest sighting anywhere.
+ */
+function getClanScannerPlayerName(clanId) {
+    const row = (0, database_js_1.getDb)().prepare(`SELECT (SELECT gp.name FROM game_players gp WHERE gp.player_id = a.player_id
+              ORDER BY gp.clan_id = a.clan_id DESC, gp.last_seen DESC LIMIT 1) AS name
+       FROM clan_scan_accounts a WHERE a.clan_id = ?`).get(clanId);
+    return row?.name ?? null;
 }
 /** Every known clan → account. */
 function getClanScanAccounts() {

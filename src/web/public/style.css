@@ -6588,6 +6588,28 @@ table.faq-matrix { min-width: 460px; }
   font-weight: 600;
 }
 .faq-chip svg { flex: none; color: var(--accent-gold); }
+/* A word to type into the game chat (`code`, `help`): a key-cap, so it reads
+   as "type exactly this", in a sentence or on its own row. */
+.faq-word {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.faq-steps p.faq-step-note,
+.faq-contact-card p.faq-step-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.faq-panel .ui-notes { margin: 0 0 12px; }
 .faq-contact-card p.faq-none {
   margin-top: 8px;
   color: var(--text-muted);
@@ -6602,10 +6624,23 @@ table.faq-matrix { min-width: 460px; }
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-self: stretch;
   }
+  /* A third of a phone is too narrow for "Points des coffres" or "Vollen
+     Zugang erhalten" on one line: kept on one, they ran into the next tab or
+     off the edge. So a label wraps inside its own tab (hyphenated by the
+     page's lang only if a single word can't fit), and every tab takes the
+     tallest one's height, the text centred in it. */
   .faq-tabs .resources-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
     padding: 6px 4px;
     font-size: 12.5px;
+    line-height: 1.2;
     text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
   .faq-steps > li { padding-left: 46px; }
   .faq-steps > li::before { left: 12px; }

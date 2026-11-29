@@ -33,6 +33,9 @@ import {
   getShareLink,
 } from '../../../src/data/repositories/share-link-repo.js';
 import { insertSnapshot } from '../../../src/data/repositories/external-repo.js';
+import { setInvitesEnabled } from '../../../src/data/repositories/account-invite-repo.js';
+import { setChatCommandsEnabled } from '../../../src/data/repositories/chat-command-repo.js';
+import { setClanScanAccount } from '../../../src/data/repositories/scan-account-repo.js';
 import { makeTestDb, seedTwoClans, seedChestData } from '../../helpers/test-db.js';
 import { getDb } from '../../../src/data/database.js';
 import type { ScanLoop } from '../../../src/scheduler/loop.js';
@@ -434,7 +437,8 @@ describe('public share surface (anonymous, token-gated)', () => {
       const r = await request(app).get('/api/public/aAaA11/faq');
       expect(r.status).toBe(200);
       // Exact key sets — the allow-list for what an anonymous visitor gets.
-      expect(Object.keys(r.body).sort()).toEqual(['board', 'contacts', 'pointsGuide']);
+      expect(Object.keys(r.body).sort()).toEqual(['access', 'board', 'contacts', 'pointsGuide']);
+      expect(Object.keys(r.body.access).sort()).toEqual(['bot', 'botPausedUntil', 'codeByChat', 'commands']);
       expect(Object.keys(r.body.contacts).sort()).toEqual(['clanAdmins', 'siteAdmins']);
       expect(Object.keys(r.body.board).sort()).toEqual(['goalWeeklyPoints', 'goldPass', 'guards', 'might', 'weekStart']);
       // Most recently active first.
@@ -450,6 +454,56 @@ describe('public share surface (anonymous, token-gated)', () => {
 
     it('404s for a token nobody owns', async () => {
       expect((await request(app).get('/api/public/ZZ9zz9/faq')).status).toBe(404);
+    });
+
+    // "Get full access" leads with the scanner account (a code by DM), not the
+    // admins — but only when the clan switched that on and the page can name
+    // who to message.
+    describe('access: the bot first', () => {
+      const off = { codeByChat: false, commands: false, bot: null, botPausedUntil: null };
+      function noteScanner(): void {
+        const now = new Date().toISOString();
+        getDb().prepare(
+          `INSERT INTO game_players (clan_id, player_id, name, first_seen, last_seen) VALUES (1, 777, 'TrackerBot', ?, ?)`,
+        ).run(now, now);
+        setClanScanAccount(1, 'tb:9001', 777, 'scan');
+      }
+      const prevDisabled = process.env.CHAT_SEND_DISABLED;
+      afterEach(() => {
+        if (prevDisabled === undefined) delete process.env.CHAT_SEND_DISABLED;
+        else process.env.CHAT_SEND_DISABLED = prevDisabled;
+      });
+
+      it('says nothing of a bot while the clan has neither switched on', async () => {
+        noteScanner();
+        const r = await request(app).get('/api/public/aAaA11/faq');
+        expect(r.body.access).toEqual(off);
+      });
+
+      it('names the scanner player once codes by chat are on', async () => {
+        noteScanner();
+        setInvitesEnabled(1, true);
+        const r = await request(app).get('/api/public/aAaA11/faq');
+        expect(r.body.access).toEqual({ codeByChat: true, commands: false, bot: 'TrackerBot', botPausedUntil: null });
+      });
+
+      it('says when the game has the bot muted', async () => {
+        noteScanner();
+        setInvitesEnabled(1, true);
+        setChatCommandsEnabled(1, true);
+        const until = Date.now() + 3_600_000;
+        getDb().prepare('INSERT INTO chat_send_state (clan_id, paused_until, updated_at) VALUES (1, ?, ?)').run(until, new Date().toISOString());
+        const r = await request(app).get('/api/public/aAaA11/faq');
+        expect(r.body.access).toEqual({ codeByChat: true, commands: true, bot: 'TrackerBot', botPausedUntil: until });
+      });
+
+      it('falls back to the admins when no scan has noted the bot, or sending is off', async () => {
+        setInvitesEnabled(1, true);
+        expect((await request(app).get('/api/public/aAaA11/faq')).body.access).toEqual(off);
+        noteScanner();
+        process.env.CHAT_SEND_DISABLED = '1';
+        expect((await request(app).get('/api/public/aAaA11/faq')).body.access).toEqual(off);
+      });
     });
 
     // The FAQ used to be told which extras to explain by the opening page, which

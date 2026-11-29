@@ -12,6 +12,11 @@ import { getGoldPassStatuses } from '../../data/repositories/gold-pass-repo.js';
 import { listSiteContacts, type SiteContacts } from '../../data/repositories/user-repo.js';
 import { buildPointsGuide, type PointsGuide } from '../../data/points-guide.js';
 import { getClanById, listGoalHistory, type Clan } from '../../data/repositories/clan-repo.js';
+import { getInviteSettings } from '../../data/repositories/account-invite-repo.js';
+import { getChatCommandSettings } from '../../data/repositories/chat-command-repo.js';
+import { chatPausedUntil } from '../../data/repositories/chat-send-state-repo.js';
+import { getClanScannerPlayerName } from '../../data/repositories/scan-account-repo.js';
+import { chatSendingDisabled } from '../../game-protocol/chat-send.js';
 import type { LeaderboardEntry } from '../../models/types.js';
 import { loadConfig } from '../../config/index.js';
 import { currentGameDate, gameDateFor, gameWindow, type WeekStart } from '../../utils/game-day.js';
@@ -111,10 +116,46 @@ export interface LeaderboardFeatures {
   weekStart: WeekStart;
 }
 
+/**
+ * How a member gets an account here, for the FAQ's "Get full access" tab: the
+ * clan's scanner account hands out sign-in codes in the game chat
+ * (docs/account-invites.md) and answers chat commands (docs/chat-commands.md).
+ * The admins are the last resort, not the first stop.
+ */
+export interface FaqAccess {
+  /** The scanner account answers `code` with a sign-in code in a private chat. */
+  codeByChat: boolean;
+  /** It answers chat commands (`help`, `me`, `top`…) in that private chat. */
+  commands: boolean;
+  /**
+   * The scanner player's in-game name — who to message. Null when neither of
+   * the two is on, or no scan has noted the player yet (then both are false:
+   * a visitor can't message an account the page can't name).
+   */
+  bot: string | null;
+  /**
+   * While the game has the scanner account's chat muted: when it can reply
+   * again (epoch ms). It is OUR account that is muted, never the visitor.
+   */
+  botPausedUntil: number | null;
+}
+
 export interface LeaderboardFaq {
   pointsGuide: PointsGuide;
   contacts: SiteContacts;
   board: LeaderboardFeatures;
+  access: FaqAccess;
+}
+
+function faqAccess(clanId: number): FaqAccess {
+  const off: FaqAccess = { codeByChat: false, commands: false, bot: null, botPausedUntil: null };
+  if (chatSendingDisabled()) return off;
+  const codeByChat = getInviteSettings(clanId).enabled;
+  const commands = getChatCommandSettings(clanId).enabled;
+  if (!codeByChat && !commands) return off;
+  const bot = getClanScannerPlayerName(clanId);
+  if (!bot) return off;
+  return { codeByChat, commands, bot, botPausedUntil: chatPausedUntil(clanId) };
 }
 
 /**
@@ -144,15 +185,16 @@ function leaderboardFeatures(clan: Clan | null, clanId: number): LeaderboardFeat
 /**
  * Everything the leaderboard FAQ modal needs from the server: the points-per-
  * chest table (this clan's — each clan has its own values), who to contact (this
- * clan's admins plus the site's superadmins), and which of the board's extras
- * to explain. Shared by /api/leaderboard/faq and the public
- * /api/public/:token/faq so the two modals can't disagree.
+ * clan's admins plus the site's superadmins), which of the board's extras
+ * to explain, and how to get an account. Shared by /api/leaderboard/faq and the
+ * public /api/public/:token/faq so the two modals can't disagree.
  */
 export function buildLeaderboardFaq(clanId: number): LeaderboardFaq {
   return {
     pointsGuide: buildPointsGuide(clanId),
     contacts: listSiteContacts(clanId),
     board: leaderboardFeatures(getClanById(clanId), clanId),
+    access: faqAccess(clanId),
   };
 }
 
