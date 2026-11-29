@@ -73,6 +73,14 @@
           <option value="oled">OLED</option>
         </select>
       </div>
+      <!-- Members with an account kept asking where to log in: the answer was
+           "delete the share key from the address", which nobody finds. "/"
+           opens the signed-in visitor's dashboard and sends anyone else to
+           /login, so one link serves both. -->
+      <a class="btn btn-primary share-login" href="/">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M9.5 2.5h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3M6 4.8 9.2 8 6 11.2M9.2 8H2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span data-i18n>Log in</span>
+      </a>
     </div>
   </header>
 

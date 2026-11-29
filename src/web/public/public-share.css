@@ -69,7 +69,17 @@
   display: flex;
   flex: none;
   gap: 8px;
+  margin-left: auto;
 }
+/* "Log in": the one gold thing in the bar, after the pickers on a desk; on a
+   phone it stays on the clan's row and the pickers drop below (see Phone). */
+.share-login {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 14px;
+}
+.share-login svg { flex: none; }
 .share-pref-select {
   width: auto;
   min-height: 40px;
@@ -169,14 +179,19 @@
     flex-wrap: wrap;
     padding: 12px 16px;
   }
+  .share-brand { flex: 1 1 0; }
   .share-brand h1 { font-size: 19px; }
-  .share-prefs { width: 100%; }
+  .share-login { order: 1; min-height: 44px; }
+  .share-prefs { order: 2; width: 100%; margin-left: 0; }
   .share-pref-select { flex: 1 1 0; min-height: 44px; font-size: 16px; }
   .share-main { padding: 14px 16px 32px; }
   .share-copy { min-height: 44px; }
   .share-podium-pic { min-width: 44px; }
 }
-/* Below ~420px the "& access" half goes, so the strip doesn't need to scroll. */
+/* Below ~420px the "& access" half goes, so the strip doesn't need to scroll,
+   and "Log in" drops its arrow so the clan's name keeps more of its row. */
 @media (max-width: 420px) {
   .share-faq-extra { display: none; }
+  .share-login { padding: 8px 14px; }
+  .share-login svg { display: none; }
 }

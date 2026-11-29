@@ -433,6 +433,7 @@ export const ui = {
   "Get your login": "Obtenez vos identifiants",
   "They create your account and send you a username and password.": "Ils créent votre compte et vous envoient un nom d'utilisateur et un mot de passe.",
   "Sign in": "Se connecter",
+  "Log in": "Se connecter",
   "Go to {link} and sign in.": "Allez sur {link} et connectez-vous.",
   "Contact them if you can't reach your clan's admins, or want the tracker for another clan.": "Contactez-le si vous ne parvenez pas à joindre les admins de votre clan, ou si vous voulez le tracker pour un autre clan.",
   "Missing chests, a value that looks wrong, or a clanmate who needs an account? Here's who to ask.": "Des coffres manquants, une valeur qui semble fausse, ou un membre du clan qui a besoin d'un compte ? Voici à qui vous adresser.",

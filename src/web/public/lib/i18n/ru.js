@@ -433,6 +433,7 @@ export const ui = {
   "Get your login": "Получите логин",
   "They create your account and send you a username and password.": "Они создадут вам аккаунт и пришлют имя пользователя и пароль.",
   "Sign in": "Войдите",
+  "Log in": "Войти",
   "Go to {link} and sign in.": "Перейдите на {link} и войдите.",
   "Contact them if you can't reach your clan's admins, or want the tracker for another clan.": "Пишите им, если не можете связаться с админами клана или хотите трекер для другого клана.",
   "Missing chests, a value that looks wrong, or a clanmate who needs an account? Here's who to ask.": "Не хватает сундуков, значение выглядит неверно или соклановцу нужен аккаунт? Вот к кому обратиться.",
