@@ -39,16 +39,21 @@ async function loadChatCommands(root, clanId) {
 }
 
 /** What each command answers. */
-function commandDescription(command) {
+function commandDescription(command, limits) {
   switch (command) {
     case 'me': return t('Your week: rank, points, chests, today, the goal, last week, might, guards and Gold Pass');
     case 'points': return t('This week’s points, rank and the goal');
-    case 'chests': return t('This week’s chests');
+    case 'chests': return t('This week’s chests by source, and your rank by chests');
     case 'top': return t('The clan’s top 10 this week');
     case 'progress': return t('The last 4 weeks against the goal');
+    case 'score': return t('Your score and rank in the scored event running now, or the one that just ended');
     case 'events': return t('Events running now and coming up');
+    case 'site': return t('The site’s address, and how to get a sign-in code');
     case 'missing': return t('Who is behind pace this week (only {leader} and {superior})', { leader: gameRankName(1), superior: gameRankName(2) });
-    case 'help': return t('The list of commands');
+    case 'inactive': return t('Who has collected no chest for {days} days or more (only {leader} and {superior})', {
+      days: limits?.inactiveDays ?? 3, leader: gameRankName(1), superior: gameRankName(2),
+    });
+    case 'help': return t('The list of commands, and how to sign in');
     default: return '';
   }
 }
@@ -125,7 +130,7 @@ function renderChatCommands(root, box, clanId, data) {
   const list = `<details class="invite-how" data-section-key="clan-cmds-list">
       <summary>${t('Commands')} · ${commands.length}</summary>
       <ul class="chat-cmd-list">
-      ${commands.map((c) => `<li><code translate="no">${escapeHtml(c)}</code><span>${escapeHtml(commandDescription(c))}</span></li>`).join('')}
+      ${commands.map((c) => `<li><code translate="no">${escapeHtml(c)}</code><span>${escapeHtml(commandDescription(c, limits))}</span></li>`).join('')}
       </ul>
     </details>`;
 
@@ -137,9 +142,11 @@ function renderChatCommands(root, box, clanId, data) {
         <li>${escapeHtml(t('So the game doesn’t mute the scanner account: at most {perRun} replies a minute and {clanPerHour} an hour for the clan, {playerPerHour} an hour for one member, and the same command again within {minutes} minutes gets nothing.', {
           perRun: limits.perRun ?? 3, clanPerHour: limits.clanPerHour ?? 30, playerPerHour: limits.playerPerHour ?? 10, minutes: limits.repeatMinutes ?? 10,
         }))}</li>
-        <li>${escapeHtml(t('In the group chat: one reply a minute and {groupPerHour} an hour, and top, events, help or missing asked again by anyone within {minutes} minutes gets nothing — the answer is right above.', {
+        <li>${escapeHtml(t('In the group chat: one reply a minute and {groupPerHour} an hour, and {commands} asked again by anyone within {minutes} minutes gets nothing — the answer is right above.', {
           groupPerHour: limits.groupPerHour ?? 12, minutes: limits.repeatMinutes ?? 10,
+          commands: (data.sharedCommands || ['top', 'events', 'help', 'missing']).join(', '),
         }))}</li>
+        <li>${t('Replies on this week’s figures end with when the chests were last counted and when the next count is: the numbers only change after a scan.')}</li>
         <li>${t('Every reply is one message, never longer than the chat allows: long lists end with “… and N more”.')}</li>
         <li>${t('Replies go out within a minute while the scanner keeps the game session of its last scan. After a server restart, the first command scans the clan to get one (at most every 10 minutes).')}</li>
       </ul>

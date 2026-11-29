@@ -28,6 +28,26 @@ vi.mock('../../src/external/event-calendar.js', () => ({
   }),
 }));
 
+// The scored events' standings (event-scores.ts), per event key: one run each.
+const scores = vi.hoisted(() => ({
+  byKey: {} as Record<string, { date: string; live: boolean; readAt?: string; players: Array<{ memberId: number | null; total: number }> }>,
+}));
+vi.mock('../../src/data/event-scores.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/data/event-scores.js')>()),
+  eventScoreDates: vi.fn((_clanId: number, key: string) => (scores.byKey[key] ? [scores.byKey[key].date] : [])),
+  getEventScores: vi.fn((_clanId: number, key: string, date: string) => {
+    const r = scores.byKey[key];
+    return {
+      date,
+      summons: [],
+      players: (r?.players ?? []).map((pl, i) => ({
+        memberId: pl.memberId, name: `p${i}`, rawName: `p${i}`, matchKind: 'id', cumulative: {}, perSummon: {}, total: pl.total, played: 1, rank: i + 1,
+      })),
+      game: r ? { live: r.live, readAt: r.readAt ?? '2026-11-18T09:45:00.000Z' } : null,
+    };
+  }),
+}));
+
 import { getDb } from '../../src/data/database.js';
 import { setChatCommandsEnabled, setChatCommandsGroupEnabled } from '../../src/data/repositories/chat-command-repo.js';
 import { saveChatDigestSettings } from '../../src/data/repositories/chat-digest-repo.js';
@@ -62,6 +82,7 @@ import {
   type SendOutcome,
 } from '../../src/game-protocol/chat-send.js';
 import { invalidate } from '../../src/utils/ttl-cache.js';
+import { getOrCreateChestSourceId } from '../../src/data/repositories/chest-repo.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
 
 const SCANNER = 'tb:1000';
@@ -82,6 +103,7 @@ beforeEach(() => {
   nowMs = T0;
   schedule.byKey = {};
   schedule.fail = false;
+  scores.byKey = {};
   delete process.env.CHAT_SEND_DISABLED;
 });
 afterEach(() => {
@@ -153,7 +175,11 @@ const opts = (s: ReturnType<typeof sender>) => ({ scannerChatId: SCANNER, chatTo
 
 describe('the command words', () => {
   it('are one word on their own, any case, with a leading ! or / and trailing punctuation', () => {
-    for (const [text, command] of [['me', 'me'], ['!Top', 'top'], ['/points.', 'points'], ['HELP?', 'help'], ['progress', 'progress'], ['calendar', 'events'], ['crypt', 'points'], ['leaderboard', 'top'], ['missing', 'missing']] as const) {
+    for (const [text, command] of [
+      ['me', 'me'], ['!Top', 'top'], ['/points.', 'points'], ['HELP?', 'help'], ['progress', 'progress'], ['calendar', 'events'], ['crypt', 'points'],
+      ['leaderboard', 'top'], ['missing', 'missing'], ['goal', 'points'], ['score', 'score'], ['site', 'site'], ['website', 'site'], ['link', 'site'],
+      ['inactive', 'inactive'],
+    ] as const) {
       expect(parseChatCommand(text)?.command, text).toBe(command);
     }
     for (const no of ['what are my points', 'me please', 'hello', '', 'yo', 'pointz']) expect(parseChatCommand(no), no).toBeNull();
@@ -172,6 +198,9 @@ describe('the command words', () => {
     expect(parseChatCommand('Punkte!')).toEqual({ command: 'points', lang: 'de' });
     expect(parseChatCommand('événements')).toEqual({ command: 'events', lang: 'fr' });
     expect(parseChatCommand('points')).toEqual({ command: 'points', lang: null });
+    expect(parseChatCommand('Ziel')).toEqual({ command: 'points', lang: 'de' });
+    expect(parseChatCommand('сайт')).toEqual({ command: 'site', lang: 'ru' });
+    expect(parseChatCommand('inactivos')).toEqual({ command: 'inactive', lang: 'es' });
   });
 });
 
@@ -440,7 +469,7 @@ describe('the replies', () => {
   });
 
   it('missing is for leaders only, and lists who is behind pace, furthest behind first', async () => {
-    expect(await buildCommandReply(1, 11, 'missing', 'en', T0)).toBe(COMMAND_TEXTS.en.leadersOnly);
+    expect(await buildCommandReply(1, 11, 'missing', 'en', T0)).toBe(COMMAND_TEXTS.en.leadersOnly('missing'));
     expect(await buildCommandReply(1, 12, 'missing', 'en', T0)).toBe(COMMAND_TEXTS.en.noGoal);
     setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 1000 }, '2026-11-15');
     invalidate('');
@@ -461,13 +490,13 @@ describe('the replies', () => {
 
   it('help lists the commands, "code" while invites are on, and "missing" for leaders', async () => {
     const member = await buildCommandReply(1, 11, 'help', 'en', T0);
-    expect(member).toContain('me · points · chests · top · progress · events');
+    expect(member).toContain('me · points · chests · top · progress · score · events · site');
     expect(member).not.toContain('missing');
     expect(member).not.toContain('code:');
     setInvitesEnabled(1, true, T0);
     const leader = await buildCommandReply(1, 12, 'help', 'en', T0);
     expect(leader).toContain('code: your sign-in code for the site');
-    expect(leader).toContain('Leaders: missing');
+    expect(leader).toContain('Leaders: missing · inactive');
   });
 
   it('progress shows each closed week, and the weeks before the player joined as such', async () => {
@@ -499,6 +528,96 @@ describe('the replies', () => {
     expect(await buildCommandReply(1, 11, 'events', 'en', T0)).toBe(COMMAND_TEXTS.en.calendarDown);
   });
 
+  it('chests: this week by source, the board’s own sections, most chests first; rank by chests', async () => {
+    const crypt = getOrCreateChestSourceId('Level 10 Crypt');
+    const citadel = getOrCreateChestSourceId('Level 20 Citadel');
+    const arena = getOrCreateChestSourceId('Arena');
+    for (const [i, [source, points]] of ([[crypt, 10], [crypt, 10], [citadel, 20], [arena, 5]] as const).entries()) {
+      base();
+      getDb().prepare(
+        `INSERT INTO chest_records (clan_id, session_id, member_id, chest_id, chest_source_id, point_value, captured_at, confidence)
+         VALUES (1, ?, ?, ?, ?, ?, ?, 1)`,
+      ).run(sessionId, alpha, chestId, source, points, WEEK_FROM + 3 * HOUR + i);
+    }
+    invalidate('');
+    const lines = (await buildCommandReply(1, 11, 'chests', 'en', T0, { countedAt: null })).split('\n');
+    expect(lines[0]).toBe('Alpha: 5 chests this week (day 3 of 7) · #1 of 3');
+    expect(lines[1]).toBe('Today: 0 chests');
+    // Crypts and citadels are one section, as in the FAQ's points table; the rest by most chests.
+    expect(lines[2]).toBe('Crypts & Citadels: 3 chests · 40 points');
+    const total = lines.slice(2).reduce((n, l) => n + Number(/: (\d+) chest/.exec(l)?.[1] ?? 0), 0);
+    expect(total).toBe(5);
+  });
+
+  it('the figures say when the chests were counted, and when they are counted next', async () => {
+    const at = { countedAt: T0 - 12 * 60_000, nextScanAt: T0 + 18 * 60_000 };
+    for (const command of ['me', 'points', 'chests', 'top'] as const) {
+      expect((await buildCommandReply(1, 11, command, 'en', T0, at)).split('\n').at(-1), command).toBe('Chests counted 12m ago · next count in 18m');
+    }
+    // Answered inside the scan that just recorded them.
+    expect((await buildCommandReply(1, 11, 'me', 'en', T0, { countedAt: T0, nextScanAt: null })).split('\n').at(-1)).toBe('Chests counted just now');
+    // A next scan already due (or unknown) isn't promised.
+    expect((await buildCommandReply(1, 11, 'points', 'de', T0, { countedAt: T0 - 2 * HOUR, nextScanAt: T0 - 60_000 })).split('\n').at(-1)).toBe('Truhen gezählt vor 2 Std.');
+    // Default: the clan's newest completed scan.
+    getDb().prepare('UPDATE scan_sessions SET completed_at = ?').run(new Date(T0 - 5 * 60_000).toISOString());
+    expect((await buildCommandReply(1, 11, 'points', 'en', T0, { nextScanAt: null })).split('\n').at(-1)).toBe('Chests counted 5m ago');
+    // Not on the past: progress, events, help, site.
+    expect(await buildCommandReply(1, 11, 'help', 'en', T0, at)).not.toContain('counted');
+  });
+
+  it('score: your points and place in the scored event running now, and the gap to the place above', async () => {
+    scores.byKey = {
+      olympus: { date: '2026-11-18', live: true, readAt: new Date(T0 - 15 * 60_000).toISOString(), players: [{ memberId: beta, total: 7000 }, { memberId: alpha, total: 5000 }, { memberId: null, total: 0 }] },
+      'dark-omens': { date: '2026-11-14', live: false, players: [{ memberId: alpha, total: 900 }] },
+    };
+    expect((await buildCommandReply(1, 11, 'score', 'en', T0)).split('\n')).toEqual([
+      'Trials of Olympus — running, standings read 15m ago',
+      'You: 5,000 points · #2 of 2 · 2,000 behind #1',
+    ]);
+    expect((await buildCommandReply(1, 12, 'score', 'en', T0)).split('\n')[1]).toBe('You: 7,000 points · #1 of 2');
+    expect((await buildCommandReply(1, 13, 'score', 'en', T0)).split('\n')[1]).toBe(COMMAND_TEXTS.en.scoreNone);
+    // None running: the one that ended within a week.
+    scores.byKey.olympus.live = false;
+    scores.byKey.olympus.date = '2026-11-10';
+    expect((await buildCommandReply(1, 11, 'score', 'en', T0)).split('\n')).toEqual(['Dark Omens — ended 2026-11-14', 'You: 900 points · #1 of 1']);
+    // Nothing recent: when the next one starts.
+    scores.byKey = {};
+    schedule.byKey = { ragnarok: { live: false, next: { from: new Date(T0 + 3 * 24 * HOUR).toISOString() } } };
+    expect((await buildCommandReply(1, 11, 'score', 'en', T0)).split('\n')).toEqual([COMMAND_TEXTS.en.noScoredEvent, 'Next: Ragnarök — in 3d']);
+  });
+
+  it('site: the address spaced out (never a link), and how to get a code while code requests are answered', async () => {
+    expect(await buildCommandReply(1, 11, 'site', 'en', T0)).toBe(COMMAND_TEXTS.en.siteUnknown);
+    getDb().prepare("UPDATE clans SET public_url = 'https://www.cwb.fyi' WHERE id = 1").run();
+    expect(await buildCommandReply(1, 11, 'site', 'en', T0)).toBe('TB Chest Counter, the clan tracker by taulen, is a website: open cwb . fyi in your browser.');
+    setInvitesEnabled(1, true, T0);
+    expect((await buildCommandReply(1, 11, 'site', 'en', T0)).split('\n')[1]).toBe(COMMAND_TEXTS.en.siteCode);
+    expect((await buildCommandReply(1, 11, 'site', 'en', T0, { inGroup: true })).split('\n')[1]).toBe(COMMAND_TEXTS.en.siteCodePrivate);
+    for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
+      expect(await buildCommandReply(1, 11, 'site', lang, T0), lang).not.toMatch(/http|www|[a-z0-9-]\.[a-z]{2,}/i);
+    }
+  });
+
+  it('inactive: leaders only; who has collected no chest in 3+ days, quiet the longest first — never a newcomer or our scanner', async () => {
+    expect(await buildCommandReply(1, 11, 'inactive', 'en', T0)).toBe(COMMAND_TEXTS.en.leadersOnly('inactive'));
+    // Alpha and Beta collected 2.7 days ago; Gamma never (joined long ago).
+    const delta = player(1, 14, 'Delta');
+    chest(delta, 100, T0 - 5 * 24 * HOUR - HOUR);
+    player(1, 15, 'Newbie', { joinedAtS: Math.floor((T0 - 24 * HOUR) / 1000) });
+    player(1, 16, 'D4DDYLiZ');
+    getDb().prepare("INSERT INTO clan_scan_accounts (clan_id, account, player_id, source, updated_at) VALUES (1, 'tb:1000', 16, 'scan', 'x')").run();
+    expect((await buildCommandReply(1, 12, 'inactive', 'en', T0, { countedAt: null })).split('\n')).toEqual([
+      'No chest in 3+ days: 2 of 5',
+      'Gamma 30d+',
+      'Delta 5d',
+    ]);
+    chest(delta, 100, T0 - HOUR);
+    chest(player(1, 17, 'Epsilon'), 0, T0 - 2 * HOUR);
+    getDb().prepare("UPDATE game_players SET in_clan = 0 WHERE player_id = 13").run();
+    invalidate('');
+    expect(await buildCommandReply(1, 12, 'inactive', 'en', T0, { countedAt: null })).toBe(COMMAND_TEXTS.en.inactiveNone(3));
+  });
+
   it('a player with no member row gets told so, not an empty reply', async () => {
     getDb().prepare("INSERT INTO game_players (clan_id, player_id, name, role, joined_at, in_clan, first_seen, last_seen) VALUES (1, 77, 'New', 4, 1, 1, 'x', 'x')").run();
     expect(await buildCommandReply(1, 77, 'me', 'en', T0)).toBe(COMMAND_TEXTS.en.notOnBoard);
@@ -508,7 +627,7 @@ describe('the replies', () => {
     setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 1000 }, '2026-11-15');
     invalidate('');
     for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
-      for (const command of ['me', 'points', 'chests', 'top', 'progress', 'events', 'help', 'missing'] as const) {
+      for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site', 'help', 'missing', 'inactive'] as const) {
         const text = await buildCommandReply(1, 12, command, lang, T0);
         expect(text.trim(), `${lang} ${command}`).not.toBe('');
         expect(fitsReply(text), `${lang} ${command}`).toBe(true);
@@ -732,7 +851,7 @@ describe('message length', () => {
       .map((k, i) => [k, { live: i < 3, next: { from: new Date(T0 + (i + 1) * 5 * HOUR).toISOString() }, endsAt: new Date(T0 + 30 * HOUR).toISOString() }]));
     for (const limit of [null, 300, 120]) {
       for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
-        for (const command of ['me', 'points', 'chests', 'top', 'progress', 'events', 'help', 'missing'] as const) {
+        for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site', 'help', 'missing', 'inactive'] as const) {
           const text = await buildCommandReply(1, 12, command, lang, T0, { channelMax: limit });
           expect(text.trim(), `${limit} ${lang} ${command}`).not.toBe('');
           expect(fitsReply(text, limit), `${limit} ${lang} ${command}: ${text.length} chars`).toBe(true);

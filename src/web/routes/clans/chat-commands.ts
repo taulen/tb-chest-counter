@@ -17,10 +17,12 @@ import {
   CLAN_MAX_PER_HOUR,
   COMMAND_REPLIES_PER_RUN,
   GROUP_MAX_PER_HOUR,
+  INACTIVE_DAYS,
   LEADER_COMMANDS,
   MEMBER_COMMANDS,
   PLAYER_MAX_PER_HOUR,
   REPEAT_WINDOW_MS,
+  SHARED_COMMANDS,
 } from '../../../scheduler/chat-commands.js';
 import { requireClanAdmin } from '../../middleware/auth.js';
 import { createClanSubRouter } from './_shared.js';
@@ -59,7 +61,10 @@ export function createChatCommandsRouter(): Router {
       scannerPlayer: scanner?.name ?? null,
       commands: MEMBER_COMMANDS,
       leaderCommands: LEADER_COMMANDS,
+      // Asked again by anyone in the group chat within the repeat window: nothing (the answer is above).
+      sharedCommands: SHARED_COMMANDS,
       limits: {
+        inactiveDays: INACTIVE_DAYS,
         perRun: COMMAND_REPLIES_PER_RUN,
         clanPerHour: CLAN_MAX_PER_HOUR,
         groupPerHour: GROUP_MAX_PER_HOUR,

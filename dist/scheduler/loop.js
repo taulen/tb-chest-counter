@@ -195,6 +195,8 @@ class ScanLoop {
             m.startChatPoller();
             m.setChatReplyScanTrigger((clanId) => this.scanForChatReply(clanId));
         }).catch(() => { });
+        // Chat command replies say when the clan's chests are counted next.
+        void import('./chat-commands.js').then((m) => m.setCommandNextScanLookup((clanId) => this.getNextScanAtForClan(clanId))).catch(() => { });
         // A running Rise of the Ancients is read again every ~10 min between scans,
         // on the game session each clan's scan leaves (never a login of its own).
         void import('./event-poller.js').then((m) => m.startEventPoller(this.pollGate())).catch(() => { });
@@ -883,6 +885,8 @@ class ScanLoop {
                 const { processChatCommands } = await import('./chat-commands.js');
                 const commandNote = await processChatCommands(clanId, {
                     scannerChatId: client.suid, chatToken: () => client.chatToken(), chatSession: chatSessionFor(clanId),
+                    // This scan's chests are recorded by now: the figures are "just counted".
+                    countedAt: Date.now(),
                 });
                 if (commandNote)
                     log.info(`Clan #${clanId} ${commandNote}`);

@@ -23,14 +23,25 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
 
 | Word | Answer |
 |---|---|
-| `me` | This week: rank, points, chests, today, the goal line, last week, Might / Guards / Gold Pass |
-| `points` (`crypt`) | This week's points, rank, today, the goal line |
-| `chests` | This week's chests, rank by chests, today |
+| `me` (`stats`) | This week: rank, points, chests, today, the goal line, last week, Might / Guards / Gold Pass |
+| `points` (`crypt`, `goal`) | This week's points, rank, today, the goal line — `me`'s first lines, the short one for the group chat |
+| `chests` | This week's chests and rank **by chests**, today, then **by source** — the board's own per-source breakdown (`getMemberSourceBreakdown`, the share page's hover card) in the FAQ's sections (Crypts & Citadels, Heroic Monsters, Epic Squads, …), most chests first, each with its points |
 | `top` (`leaderboard`, `ranking`) | The top 10 this week, points (chests), and where the asker stands below it |
 | `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal) and this week so far; weeks before the player joined say so |
+| `score` (`scores`) | The asker's points, place among the clan's players who scored, and the gap to the place above, in the **scored event running now** (Tin Man, Olympus, Ragnarök, Dark Omens — [event-scores.ts](../src/data/event-scores.ts), the game's own standings, with when they were read); none running: the one that ended within 7 days (`SCORE_RECENT_DAYS`); none of those: when the next one starts |
 | `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed |
-| `help` (`commands`) | The list; how to sign in when account invites are on ("code: your sign-in code for cwb . fyi" — the site spaced out, never a link; a welcome sends new members here); `missing` for leaders |
+| `site` (`website`, `web`, `link`) | Where the tracker is: "TB Chest Counter, the clan tracker by taulen, is a website: open cwb . fyi in your browser." — the invite messages' own spelling (`siteNameFor`: the host spaced out, never `https://`, never a link — the game blocks those), and while code requests are answered, to reply `code` (in the group chat: it comes privately) |
+| `help` (`commands`) | The list; how to sign in when account invites are on ("code: your sign-in code for cwb . fyi" — the site spaced out, never a link; a welcome sends new members here); the leaders' commands for leaders |
 | `missing` | **Leader / Superior only** (`rankRole`): who is behind pace this week, furthest behind first — the Members board's red |
+| `inactive` (`idle`) | **Leader / Superior only**: who on the roster has collected **no chest in 3+ days** (`INACTIVE_DAYS`), quiet the longest first ("Gamma 30d+" — never one in the 30-day lookback). Catches who `missing` can't: someone who reached the goal on Sunday and has done nothing since. Members on the roster under 3 days and our scanner accounts are left out; clan-reward chests (everyone gets them) don't count |
+
+**When the figures were counted.** `me`, `points`, `chests`, `top`, `missing`
+and `inactive` end with "Chests counted 12m ago · next count in 18m": the
+numbers only move when a scan collects the gifts, so a member who just
+collected 20 chests sees why they aren't there yet. The time is the clan's
+newest completed scan (or, for replies sent inside a scan, that scan:
+"just now"); the next is the scan loop's `getNextScanAtForClan`
+(`setCommandNextScanLookup`), left out unless more than a minute ahead.
 
 - **The whole message is one word**, any case, a leading `!` / `/` and
   trailing punctuation allowed. "what are my points" is not a command, and
@@ -90,7 +101,7 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
 
 - The **same command again within 10 min** (`REPEAT_WINDOW_MS`) gets nothing,
   `repeat`: the answer is in the chat. Per player and chat; in the group chat,
-  `top`, `events`, `help`, `missing` (`SHARED_COMMANDS`) repeat for **anyone**
+  `top`, `events`, `site`, `help`, `missing`, `inactive` (`SHARED_COMMANDS`) repeat for **anyone**
   — the answer is right above.
 - A player: **10 replies an hour** (`PLAYER_MAX_PER_HOUR`), then `player-limit`.
 - A run (each minute): **3 replies** (`COMMAND_REPLIES_PER_RUN`), 4–10 s apart

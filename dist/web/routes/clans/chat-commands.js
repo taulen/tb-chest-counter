@@ -43,7 +43,10 @@ function createChatCommandsRouter() {
             scannerPlayer: scanner?.name ?? null,
             commands: chat_commands_js_1.MEMBER_COMMANDS,
             leaderCommands: chat_commands_js_1.LEADER_COMMANDS,
+            // Asked again by anyone in the group chat within the repeat window: nothing (the answer is above).
+            sharedCommands: chat_commands_js_1.SHARED_COMMANDS,
             limits: {
+                inactiveDays: chat_commands_js_1.INACTIVE_DAYS,
                 perRun: chat_commands_js_1.COMMAND_REPLIES_PER_RUN,
                 clanPerHour: chat_commands_js_1.CLAN_MAX_PER_HOUR,
                 groupPerHour: chat_commands_js_1.GROUP_MAX_PER_HOUR,
