@@ -31,9 +31,10 @@ exports.sendWelcomeCodes = sendWelcomeCodes;
  * (chat-send.ts sendInviteMessage). A keyword written in the clan's digest
  * group chat — read only while chat commands answer there (chat-commands.ts)
  * — is answered in that player's private chat with the scanner (found, or
- * opened as a welcome code opens one), never in the group: whoever holds the
- * code becomes the player. The one unprompted message — the welcome
- * code for a player who joins, its own setting — is at the end of this file.
+ * opened as a welcome opens one), never in the group: whoever holds the
+ * code becomes the player. The one unprompted message — the welcome for a
+ * player who joins (no code since Nov 29 2026: it points to "help"), its own
+ * setting — is at the end of this file.
  * The checks for a reply:
  *   - invites are switched on for the clan (off by default), and the DM was
  *     sent after they were switched on and within MAX_REQUEST_AGE_MS;
@@ -195,17 +196,6 @@ const VALIDITY = [
     (h) => `in the next ${h} hours. It can be used once.`,
 ];
 const REPLY_OPENERS = ['', 'Hi! ', 'Here you go. ', 'Sure! '];
-const GREETINGS = [
-    (n) => `Welcome to ${n}!`,
-    (n) => `Hi, and welcome to ${n}!`,
-    (n) => `Welcome to ${n}, glad to have you!`,
-];
-const GREETINGS_NO_NAME = ['Welcome!', 'Hi, and welcome!'];
-const FRESH = [
-    'Reply "code" any time for a fresh one.',
-    'Need a new one? Reply "code".',
-    'Reply "code" whenever you need a new one.',
-];
 function whereToGo(site, rand) {
     const go = site ? pick(GO_TO, rand)(site) : pick(GO_NO_SITE, rand);
     return `${go} "${exports.JOIN_ENTRY_LABEL}" ${pick(SIGNED_IN, rand)}`;
@@ -335,7 +325,7 @@ function detectInviteRequests(clanId, scannerChatId, nowMs = Date.now()) {
 /**
  * The private chat between the scanner account and `otherChatId`, for a code
  * asked for in the group chat: a stored one holding exactly the two of them,
- * else one opened now (as a welcome code does) and stored. 'later' without a
+ * else one opened now (as a welcome does) and stored. 'later' without a
  * chat session to open one with (the next scan has one); null when opening
  * failed or what opened isn't that 1:1 chat.
  */
@@ -475,10 +465,14 @@ async function processInviteRequests(clanId, opts) {
         inFlight.delete(clanId);
     }
 }
-// ── Welcome codes: unprompted, once, for players who join ──────────────────
+// ── Welcomes: unprompted, once, for players who join ───────────────────────
 //
 // The second, separate exception (its own setting, off by default): the
-// scanner opens a private chat with a player and sends a code (72 h).
+// scanner opens a private chat with a player and says hello — what TB Chest
+// Counter is and to message it "help" (which says how to sign in: "code").
+// Since Nov 29 2026 a welcome carries NO code and NO site name: the scanner
+// account was muted for 24 hours one second after its 8th welcome code of the
+// evening, so the code and the site only ever go to a player who asked.
 //   - The first time the setting is switched on, every CURRENT member without
 //     a linked account is due (the backlog); switching it off stops it where
 //     it is.
@@ -487,32 +481,109 @@ async function processInviteRequests(clanId, opts) {
 // linked account, never someone who has left by the time of the send, never
 // one of our own scanner accounts (it would be "messaging" itself).
 //
-// ONE code a run, at least WELCOME_MIN_GAP_MS (20 min for a week after a
-// mute) after the scanner's last invite DM: runs come after each scan and,
-// between scans, from the minute chat poller while the scan's game session
-// is kept — a steady trickle, never a burst. (Nov 18 2026: 10 a scan, 2–4 s apart, and two manual scans sent 20
-// in three minutes; the game muted the scanner account for an hour.) A mute
-// pauses everything (chat-send-state-repo.ts) and the player stays due.
+// ONE a run, at most WELCOME_MAX_PER_DAY in any 24 hours, and at least
+// welcomeGapMs (an hour plus a jitter; twice that for a month after a mute)
+// after the scanner's last invite DM: runs come after each scan and, between
+// scans, from the minute chat poller while the scan's game session is kept.
+// A mute pauses everything (chat-send-state-repo.ts) and the player stays due.
 //
-// `dry-run` records and logs who would get one (never a code) and sends
-// nothing; those players are still due once it is switched on.
+// `dry-run` records and logs who would get one and sends nothing; those
+// players are still due once it is switched on.
 /** Anything a chat filter could read as a link: a scheme, www, or name.tld with no spaces. */
 exports.LINK_LIKE = /https?:|www|[a-z0-9-]\.[a-z]{2,}/i;
+// Each greeting names what it needs; one is picked from those whose names are usable.
+const W_GREETINGS = [
+    { clan: true, text: ({ clan }) => `Welcome to ${clan}!` },
+    { clan: true, player: true, text: ({ player, clan }) => `Welcome to ${clan}, ${player}!` },
+    { clan: true, player: true, text: ({ player, clan }) => `Hi ${player}, welcome to ${clan}!` },
+    { player: true, text: ({ player }) => `Hey ${player}, welcome aboard!` },
+    { player: true, text: ({ player }) => `Welcome aboard, ${player}!` },
+    { clan: true, player: true, text: ({ player, clan }) => `Hi ${player}! Good to have you in ${clan}.` },
+    { player: true, text: ({ player }) => `Hello ${player}, glad you joined us.` },
+    { clan: true, text: ({ clan }) => `Glad you made it to ${clan}!` },
+    { clan: true, text: ({ clan }) => `Good to see you in ${clan}.` },
+    { player: true, text: ({ player }) => `Hi ${player}, nice to have you here.` },
+    { text: () => 'Welcome!' },
+    { text: () => 'Hi, and welcome to the clan!' },
+    { text: () => 'Hey there, welcome!' },
+    { text: () => 'Hello and welcome to the clan.' },
+    { text: () => 'Welcome to the clan!' },
+];
+const W_WAVES = [' 👋', ' 🙂', ' :)'];
+const W_INTROS = [
+    'I run TB Chest Counter here, the clan tracker by taulen.',
+    'This account runs TB Chest Counter, the clan tracker by taulen.',
+    'We use TB Chest Counter, the clan tracker by taulen.',
+    'The clan keeps its chest counts on TB Chest Counter, made by taulen.',
+    "I'm the TB Chest Counter account, the clan tracker by taulen.",
+    'TB Chest Counter is the clan tracker taulen built for us.',
+    'Our chests and points are tracked with TB Chest Counter (by taulen).',
+    "I'm the clan's chest tracker: TB Chest Counter, by taulen.",
+];
+// Each starts with "It", so it follows an intro.
+const W_WHATS = [
+    'It counts the chests you collect and your weekly points.',
+    'It keeps your chests, points and rank for the week.',
+    'It shows the weekly ranking and your own numbers.',
+    'It tracks chests, points and the weekly goal.',
+    'It shows where you stand in the clan each week.',
+    'It adds up your chests after every scan.',
+];
+const W_ASKS = {
+    help: [
+        'Message me "help" to see what I can do, signing in included.',
+        'Write "help" here and I\'ll show you the commands and how to sign in.',
+        'Reply "help" for the commands and how to log in.',
+        'Send me "help" any time: it lists what I answer and how to get your login.',
+        'Type "help" in this chat to get started, it explains the login too.',
+        'Just answer "help" and I\'ll tell you how to sign in and what I can do.',
+        'Say "help" here for the list of commands and how to log in.',
+    ],
+    code: [
+        'Reply "code" when you want your sign-in code.',
+        'Write "code" here any time and I\'ll send your sign-in code.',
+        'Send me "code" to get your login code.',
+        'Just answer "code" when you want to sign in.',
+        'Say "code" here and you get a code to log in with.',
+    ],
+};
+const W_CLOSERS = ['Have fun!', 'Enjoy!', 'Good luck out there!', 'See you around!', 'Happy hunting!', '🙂', '👍'];
+/** A name usable in a welcome: no link-like text, nothing that breaks a line, not absurdly long. */
+function welcomeName(name) {
+    const n = name.replace(/\s+/g, ' ').trim();
+    return n && n.length <= 40 && !exports.LINK_LIKE.test(n) ? n : '';
+}
 /**
- * The welcome message: a greeting, the code and what it is for, where to
- * enter it, how long it lasts, and how to get a fresh one. No link — the
- * clan's name is left out if it looks like one, or if it makes the message
- * too long.
+ * The welcome message: a greeting, what TB Chest Counter is (by taulen), maybe
+ * what it does, the word to send ("help" — it explains signing in — or "code"
+ * where chat commands are off), maybe a closer. No code, no site, no link.
+ *
+ * Every part has several wordings, some parts come or go, the separator is a
+ * space or a line break, a greeting may lose its capital or the last sentence
+ * its full stop — so no two welcomes are alike, as a person's wouldn't be
+ * (user, Nov 29 2026: "make the message a lot more random from 1 time to
+ * another"). A name that looks like a link is never used.
  */
-function welcomeText(code, clanName, site, rand = Math.random) {
-    const name = clanName.trim();
-    const named = name && !exports.LINK_LIKE.test(name) ? name : '';
-    const build = (r, withName) => {
-        const greet = withName && named ? pick(GREETINGS, r)(named) : pick(GREETINGS_NO_NAME, r);
-        return `${greet} ${pick(CODE_LINES, r)((0, account_invite_repo_js_1.formatCode)(code))} ${whereToGo(site, r)} ${pick(VALIDITY, r)(hours())} ${pick(FRESH, r)}`;
-    };
-    const text = fitted((r) => build(r, true), rand);
-    return text.length <= chat_send_js_1.MAX_INVITE_REPLY_CHARS ? text : build(FIRST, false);
+function welcomeText(p, rand = Math.random) {
+    const names = { player: welcomeName(p.playerName ?? ''), clan: welcomeName(p.clanName) };
+    const chance = (x) => rand() < x;
+    const usable = W_GREETINGS.filter((g) => (!g.player || names.player) && (!g.clan || names.clan));
+    let greet = pick(usable, rand).text(names);
+    if (chance(0.2))
+        greet += pick(W_WAVES, rand);
+    if (chance(0.15))
+        greet = greet[0].toLowerCase() + greet.slice(1);
+    const parts = [greet, pick(W_INTROS, rand)];
+    if (chance(0.45))
+        parts.push(pick(W_WHATS, rand));
+    parts.push(pick(W_ASKS[p.replyWord], rand));
+    if (chance(0.35))
+        parts.push(pick(W_CLOSERS, rand));
+    const last = parts.length - 1;
+    if (chance(0.3) && parts[last].endsWith('.'))
+        parts[last] = parts[last].slice(0, -1);
+    const text = parts.join(chance(0.3) ? '\n' : ' ');
+    return text.length <= chat_send_js_1.MAX_INVITE_REPLY_CHARS ? text : `Welcome! ${W_INTROS[0]} ${W_ASKS[p.replyWord][0]}`;
 }
 /**
  * The new member's chat account: the one their own stored chat lines come
@@ -531,10 +602,10 @@ function findChatAccount(clanId, playerId, name, members) {
     return matches.length === 1 ? matches[0].userId : null;
 }
 const welcomeInFlight = new Set();
-/** When the minute poller last ran a clan's welcome codes (a run may read the clan chat's members). */
+/** When the minute poller last ran a clan's welcomes (a run may read the clan chat's members). */
 const lastPollerRun = new Map();
 /**
- * After a scan, and each minute between scans: send the next welcome code
+ * After a scan, and each minute between scans: send the next welcome
  * due (one, when the gap since the last invite DM allows), or in dry-run note
  * everyone due. Never throws; one run per clan at a time. Returns a note for
  * the log ('' when nothing happened).
@@ -547,7 +618,7 @@ async function sendWelcomeCodes(clanId, opts) {
         return await runWelcome(clanId, opts);
     }
     catch (err) {
-        log.warn({ noAlert: true }, `Clan #${clanId}: welcome codes failed (nothing else is affected): ${String(err)}`);
+        log.warn({ noAlert: true }, `Clan #${clanId}: welcomes failed (nothing else is affected): ${String(err)}`);
         return '';
     }
     finally {
@@ -562,14 +633,23 @@ async function runWelcome(clanId, opts) {
     const live = settings.welcomeMode === 'on';
     if (opts.betweenScans && !live)
         return '';
+    // The word the welcome points to must get an answer: "help" while chat
+    // commands answer, else "code" while code requests do. Neither: no welcome.
+    const replyWord = (0, chat_command_repo_js_1.getChatCommandSettings)(clanId).enabled ? 'help' : settings.enabled ? 'code' : null;
+    if (!replyWord) {
+        quietWarner.warn(`noword:${clanId}`, `Clan #${clanId}: welcomes wait — neither chat commands nor code requests are on, so a welcome would point nowhere`);
+        return '';
+    }
     if (live) {
         // Muted: every send would be refused, and trying only adds to it.
         if ((0, chat_send_state_repo_js_1.chatPausedUntil)(clanId, now()) !== null)
             return '';
-        // One at a time, well apart: the scanner account never bursts messages.
-        // (Twice as far apart for a week after a mute.)
+        // One at a time, well apart, never on the clock: the scanner account
+        // never bursts messages. (Twice as far apart for a month after a mute.)
         const state = (0, chat_send_state_repo_js_1.getChatSendState)(clanId);
-        if (state.lastSendAt !== null && now() - state.lastSendAt < (0, account_invite_repo_js_1.welcomeGapMs)(state.mutedAt, now()))
+        if (state.lastSendAt !== null && now() - state.lastSendAt < (0, account_invite_repo_js_1.welcomeGapMs)(state.mutedAt, now(), state.lastSendAt))
+            return '';
+        if ((0, account_invite_repo_js_1.welcomesSentSince)(clanId, now() - 24 * 3600_000) >= account_invite_repo_js_1.WELCOME_MAX_PER_DAY)
             return '';
         // Between scans a run that found no one to send to (their chat accounts
         // not seen yet) waits as long as a send would before reading again.
@@ -596,8 +676,8 @@ async function runWelcome(clanId, opts) {
         for (const c of candidates)
             (0, account_invite_repo_js_1.setWelcomeStatus)(clanId, c, 'dry-run', null);
         const names = candidates.slice(0, 5).map((c) => c.name).join(', ');
-        log.info(`Clan #${clanId}: welcome codes DRY RUN — ${candidates.length} would get one (${names}${candidates.length > 5 ? ', …' : ''}); nothing sent`);
-        return `welcome codes: ${candidates.length} dry run`;
+        log.info(`Clan #${clanId}: welcomes DRY RUN — ${candidates.length} would get one (${names}${candidates.length > 5 ? ', …' : ''}); nothing sent`);
+        return `welcomes: ${candidates.length} dry run`;
     }
     if ((0, chat_send_js_1.chatSendingDisabled)() || !opts.chatSession || !opts.scannerChatId)
         return '';
@@ -624,7 +704,7 @@ async function runWelcome(clanId, opts) {
                 members = channel ? await chatApi.listMembers(session, channel) : null;
             }
             catch (err) {
-                quietWarner.warn(`members:${clanId}`, `Clan #${clanId}: could not read the clan chat's members for welcome codes: ${String(err)}`);
+                quietWarner.warn(`members:${clanId}`, `Clan #${clanId}: could not read the clan chat's members for welcomes: ${String(err)}`);
             }
         }
         const chatId = findChatAccount(clanId, c.playerId, c.name, members);
@@ -653,7 +733,7 @@ async function runWelcome(clanId, opts) {
         }
         catch (err) {
             (0, account_invite_repo_js_1.setWelcomeStatus)(clanId, c, c.attempts + 1 >= 3 || waitedOut ? 'skipped' : 'waiting', 'open-chat-failed', { chatUserId: chatId, countAttempt: true });
-            quietWarner.warn(`open:${clanId}`, `Clan #${clanId}: could not open a private chat for a welcome code: ${String(err)}`);
+            quietWarner.warn(`open:${clanId}`, `Clan #${clanId}: could not open a private chat for a welcome: ${String(err)}`);
             continue;
         }
         try {
@@ -662,7 +742,7 @@ async function runWelcome(clanId, opts) {
         catch (err) {
             // Never send into a chat that isn't exactly the scanner and that player.
             (0, account_invite_repo_js_1.setWelcomeStatus)(clanId, c, 'skipped', 'channel', { chatUserId: chatId, channelUrl: channel.url });
-            alertWarner.warn(`channel:${clanId}`, `Clan #${clanId}: the private chat opened for a welcome code was not a 1:1 chat with that player — nothing sent (${err.message})`);
+            alertWarner.warn(`channel:${clanId}`, `Clan #${clanId}: the private chat opened for a welcome was not a 1:1 chat with that player — nothing sent (${err.message})`);
             continue;
         }
         let token;
@@ -670,30 +750,29 @@ async function runWelcome(clanId, opts) {
             token = await opts.chatToken();
         }
         catch (err) {
-            quietWarner.warn(`token:${clanId}`, `Clan #${clanId}: no chat token for welcome codes (the next scan tries again): ${String(err)}`);
+            quietWarner.warn(`token:${clanId}`, `Clan #${clanId}: no chat token for welcomes (the next scan tries again): ${String(err)}`);
             break;
         }
         if (!token)
             break;
-        const reserved = (0, account_invite_repo_js_1.reserveWelcomeSend)(clanId, c, chatId, channel.url, now());
-        if (!reserved)
+        if (!(0, account_invite_repo_js_1.reserveWelcomeSend)(clanId, c, chatId, channel.url, now()))
             continue;
         (0, chat_send_state_repo_js_1.noteChatSendAttempt)(clanId, now());
-        const outcome = await (0, chat_send_js_1.sendInviteMessage)({ userId: opts.scannerChatId, token, channel, recipientUserId: chatId, text: welcomeText(reserved.code, clan.name, siteNameFor(clanId)) }, opts.send);
+        const outcome = await (0, chat_send_js_1.sendInviteMessage)({ userId: opts.scannerChatId, token, channel, recipientUserId: chatId, text: welcomeText({ clanName: clan.name, playerName: c.name, replyWord }) }, opts.send);
         const readMute = chatApi.muteInfo ? () => chatApi.muteInfo(session, channel.url) : undefined;
         const muted = await noteSendOutcome(clanId, outcome, now(), readMute);
-        (0, account_invite_repo_js_1.finishWelcomeSend)(clanId, c, reserved.codeId, outcome, undefined, { muted });
+        (0, account_invite_repo_js_1.finishWelcomeSend)(clanId, c, outcome, new Date(now()).toISOString(), { muted });
         if (muted)
             return '';
         if (outcome.status === 'sent') {
-            log.info(`Clan #${clanId}: welcome code sent to ${c.name} (player ${c.playerId}, message ${outcome.messageId})`);
-            return 'welcome codes: 1 sent';
+            log.info(`Clan #${clanId}: welcome sent to ${c.name} (player ${c.playerId}, message ${outcome.messageId})`);
+            return 'welcomes: 1 sent';
         }
         if (outcome.status === 'unknown') {
-            quietWarner.warn(`wunknown:${clanId}`, `Clan #${clanId}: a welcome code may or may not have gone out (${outcome.error}) — it is not resent`);
+            quietWarner.warn(`wunknown:${clanId}`, `Clan #${clanId}: a welcome may or may not have gone out (${outcome.error}) — it is not resent`);
         }
         else {
-            quietWarner.warn(`wrefused:${clanId}`, `Clan #${clanId}: a welcome code was refused (${outcome.error}); it is tried again`);
+            quietWarner.warn(`wrefused:${clanId}`, `Clan #${clanId}: a welcome was refused (${outcome.error}); it is tried again`);
         }
         // One message a run, whatever came of it.
         return '';

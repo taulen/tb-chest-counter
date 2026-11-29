@@ -26,26 +26,38 @@ admins or the superadmin; the third is always there for them:
    commands also answer in the clan's digest group chat
    ([chat-commands.md](chat-commands.md)), the word written **there** works
    too — and the code still goes to the player's **private** chat with the
-   scanner (the stored 1:1 chat, else one opened like a welcome code's; it
+   scanner (the stored 1:1 chat, else one opened like a welcome's; it
    must hold exactly the two of them), never the group: whoever holds the
    code becomes the player. The chat is
    read every minute; the answer goes out within a minute when the clan's last
    scan left a game session for a chat token, else with the clan's next scan.
-   Code: 72 hours (the same as a welcome code).
-2. **Sent to members** (welcome codes; mode off / dry run / on) — the scanner
-   account opens a private chat and sends a code. The **first time** it is
-   switched on, every current member without an account is due one (the
-   backlog); after that, every player who joins. **One at a time**: one code
-   a run, at least **10 minutes** after the scanner's last invite DM (a reply
-   counts too) — **20 minutes** for a week after a mute. Runs come after each
-   scan and, between scans, every minute from the chat poller while the
-   scan's game session is kept (a run that found no one to send to waits 10
-   minutes before reading the clan chat's members again). Switching it off
-   stops it where it is (switching it on again carries on, it doesn't start
-   over). It used to be 10 a scan, 2–4 s apart: on Nov 18 2026 two manual
-   scans sent 20 in three minutes and the game muted the scanner account for
-   an hour (see [When the game mutes the scanner account](#when-the-game-mutes-the-scanner-account)). Progress shows in the settings: "Codes sent: 34
-   of 98". Code: **72 hours** (a new member may not read the chat for a while).
+   Code: 72 hours.
+2. **Welcomes** (mode off / dry run / on) — the scanner account opens a
+   private chat and says hello: what TB Chest Counter is and to message it
+   **`help`** — whose reply ([chat-commands.md](chat-commands.md)) says how to
+   sign in ("code: your sign-in code for cwb . fyi"). **A welcome carries no
+   code and no site name** (since Nov 29 2026): the code and the site only go
+   to a player who asked. Where chat commands are off it points to `code`
+   instead; with neither on, nothing goes (a welcome would point nowhere). The
+   **first time** it is switched on, every current member without an account
+   is due one (the backlog); after that, every player who joins. **Slow and
+   never on a clock**: one a run, at most **3 in any 24 hours**
+   (`WELCOME_MAX_PER_DAY`), at least **an hour plus a jitter of up to 40
+   minutes** after the scanner's last invite DM (a reply counts too; the
+   jitter is fixed by that send's time, so every run until the next send sees
+   the same gap) — **twice the hour** for a month after a mute
+   (`welcomeGapMs`). Runs come after each scan and, between scans, every
+   minute from the chat poller while the scan's game session is kept (a run
+   that found no one to send to waits an hour before reading the clan chat's
+   members again). Switching it off stops it where it is (switching it on
+   again carries on, it doesn't start over). Progress shows in the settings:
+   "Welcomes sent: 34 of 98".
+   History: 10 codes a scan, 2–4 s apart, until Nov 18 2026, when two manual
+   scans sent 20 in three minutes (muted an hour); then one code every 10
+   minutes, until Nov 28 2026, when the 8th welcome code of the evening
+   (19:48:19, 19:58:30, 20:08:41, 20:18:51 … 22:24:58 UTC) was followed one
+   second later by a **24-hour mute** — see
+   [When the game mutes the scanner account](#when-the-game-mutes-the-scanner-account).
    **Once per player per clan, ever** (`chat_invite_welcomes`): a rejoin never
    resends. **Never our own scanner account** — any clan's scanner player
    (`clan_scan_accounts.player_id`, noted by every scan), and before a scan
@@ -53,8 +65,9 @@ admins or the superadmin; the third is always there for them:
    sends the codes. (Nov 19 2026: CWB's scanner player D4DDYLiZ was queued;
    the chat "opened" with itself failed the 1:1 check. v133 dropped that row;
    the list and the counts leave scanner players out.) The section's first
-   line names the scanner account's player. **Dry run** only lists and logs who would get a code (never the
-   code) and sends nothing — those players are still due once it is on.
+   line names the scanner account's player. **Dry run** only lists and logs
+   who would get a welcome and sends nothing — those players are still due
+   once it is on.
 
 3. **Made by hand** (v132, Nov 2026) — for when the scanner account can't
    send one (muted, or the player doesn't read the chat). Under the same
@@ -87,20 +100,26 @@ code? Join here"" — from the public address (the clan's own domain, else
 sign-in page has the **Have a code? Join here** button (keep its English in
 step with `JOIN_ENTRY_LABEL`), which leads to `/join`.
 
-The messages (English, one line, at most 400 characters — `MAX_INVITE_REPLY_CHARS`;
+The messages are English, at most 400 characters (`MAX_INVITE_REPLY_CHARS`;
 the chat takes 1000). **The wording varies** from message to message (user,
 Nov 18 2026): the scanner account sends many alike, and a spam filter reads
-repeats. Each part has a few versions picked at random — the opener or
-greeting, the code line, "Go to / Open / On / Visit", the signed-in door,
-the validity, the "fresh one" line — but every version says the same things:
-the code, **TB Chest Counter, the clan tracker by taulen** (user, Nov 18
-2026), the site, both door labels word for word, 72 hours, single use. When
-a random pick would run long, the first (shortest) versions are used; a
-welcome then drops the clan name. Two of the versions:
+repeats.
 
-- Reply: `Your TB Chest Counter code (the clan tracker by taulen): ABCD-EFGH. Go to cwb . fyi and pick "Have a code? Join here" (signed in: "Add a clan with a code" in your account menu) within 72 hours. It works once.`
-- Welcome: `Hi, and welcome to <clan>! TB Chest Counter is the clan tracker by taulen. Your code: ABCD-EFGH. Open cwb . fyi and choose "Have a code? Join here" (already signed in? "Add a clan with a code" in your account menu) in the next 72 hours. It can be used once. Need a new one? Reply "code".`
-  (The clan name is left out when it looks like a link.)
+- **The code reply** (asked for): each part has a few versions picked at
+  random — the opener, the code line, "Go to / Open / On / Visit", the
+  signed-in door, the validity — but every version says the same things: the
+  code, **TB Chest Counter, the clan tracker by taulen** (user, Nov 18 2026),
+  the site, both door labels word for word, 72 hours, single use. E.g.
+  `Your TB Chest Counter code (the clan tracker by taulen): ABCD-EFGH. Go to cwb . fyi and pick "Have a code? Join here" (signed in: "Add a clan with a code" in your account menu) within 72 hours. It works once.`
+- **The welcome** (unasked) is built to be **different every time** (user,
+  Nov 29 2026, "a lot more random"): a greeting out of 15 (with the player's
+  name, the clan's, both or neither), sometimes a wave, sometimes a lower-case
+  start; one of 8 lines on TB Chest Counter (always the name and "taulen");
+  sometimes one of 6 on what it does; one of 7 asks for `"help"` (5 for
+  `"code"`); sometimes a closer; a space or a line break between them;
+  sometimes no final full stop. Thousands of shapes, ~100–250 characters
+  (players' own DMs average 68; ours averaged 126). A name that looks like a
+  link is never used. E.g. `Hi Kael, welcome to CWB! We use TB Chest Counter, the clan tracker by taulen. Reply "help" for the commands and how to log in.`
 
 ## Who gets an answer (the safety rules)
 
@@ -127,10 +146,12 @@ exceptions, each narrowly scoped:
 - **One code per player per 10 minutes**, one open request per player.
 - **Every keyword DM is recorded once** (`chat_invite_requests`), answered or
   not, so nothing is answered twice.
-- **Outcomes like the digest:** `sent`; `refused` (nothing went out) → the code
-  is withdrawn and it is tried again, up to three times; `unknown` (no answer)
-  → never resent. A refusal **"You are muted."** is not the player's: see below. A reserved send is marked `sending` with the code's hash in
-  one transaction first, so a crash never sends twice.
+- **Outcomes like the digest:** `sent`; `refused` (nothing went out) → a
+  reply's code is withdrawn and it is tried again, up to three times;
+  `unknown` (no answer) → never resent. A refusal **"You are muted."** is
+  OUR scanner account muted, never the player: see below. A reserved send is
+  marked `sending` (a reply with its code's hash) in one transaction first,
+  so a crash never sends twice.
 - **`CHAT_SEND_DISABLED=1`** stops every send (and requests are recorded as
   ignored).
 - **No code is ever logged or stored in plain text** — only its sha256.
@@ -140,12 +161,14 @@ exceptions, each narrowly scoped:
 Too many messages and the game mutes the **scanner account** — ours, not the
 players: every send to anyone comes back `EROR` "You are muted." until it
 runs out (Nov 18 2026: about an hour, after 20 welcome codes in three
-minutes; the game shows the countdown in its own chat). Then
+minutes; **Nov 28 2026: 24 hours**, starting one second after the 8th
+welcome code of the evening, ten minutes apart — the game escalates; the
+game shows the countdown in its own chat). Then
 ([chat-send-state-repo.ts](../src/data/repositories/chat-send-state-repo.ts),
 `chat_send_state` v131, per clan):
 
-- **Everything stops at once** — code replies, welcome codes and the daily
-  digest ([chat-digest.md](chat-digest.md)) — and nothing is tried again
+- **Everything stops at once** — code replies, welcomes, command replies,
+  level-ups and the daily digest ([chat-digest.md](chat-digest.md)) — and nothing is tried again
   before the pause is over: trying while muted only adds to it. No scan is
   triggered for a waiting request meanwhile.
 - **How long:** the app asks the chat service for the account's own mute in
@@ -158,13 +181,22 @@ minutes; the game shows the countdown in its own chat). Then
   mute's log line (System page) keeps the refusal frame and the mute info as
   the chat service gave them — read it to learn which applied.
 - **The player stays due:** the welcome goes back to `waiting` (reason
-  `muted`) and a reply's request to `pending`, the code withdrawn and the try
+  `muted`) and a reply's request to `pending` (its code withdrawn), the try
   **not counted** — before this, three muted tries marked 10 players
   `skipped` for good (v131 put them back to waiting and started CWB's pause
   75 min after the last refusal).
-- **Slower afterwards:** for a week after a mute, welcome codes go 20 minutes
-  apart instead of 10 (`welcomeGapMs`) — the game may be stricter with an
-  account it has flagged.
+- **Slower afterwards:** for a month after a mute, welcomes go at least two
+  hours apart instead of one (`welcomeGapMs`) — the game may be stricter with
+  an account it has flagged.
+- **Like a person, not a script** (every send, chat-send.ts, Nov 29 2026):
+  the message goes after a typing pause for its length (`typingPauseMs`,
+  2–12 s) — it used to leave milliseconds after the chat login, a
+  300-character welcome 0.3 s after its chat was opened — and the socket
+  stays connected 5–14 s after the echo instead of hanging up at once.
+  What the frame says was already the client's own: `custom_type: user`,
+  empty `data`, the same sender metadata as players'. NOT done yet: one chat
+  connection for a whole run (each message still logs in anew, with a fresh
+  token) — undocumented whether a token can be reused.
 - The Clans → Account invites section says so while it lasts: "The game
   muted the scanner account's chat at … Nothing is sent until …".
 
@@ -244,11 +276,11 @@ accounts show "Not linked (old account)" and are never removed automatically.
 
 ## Untested live (Nov 2026)
 
-- **Opening a private chat** for a welcome code (`openPrivateChat`: Sendbird
+- **Opening a private chat** for a welcome (`openPrivateChat`: Sendbird
   `POST /v3/group_channels`, `is_distinct`, `custom_type: whisper`, the two
   chat accounts) and **the clan chat's member list** with metadata were not
-  captured from the game client: run the welcome codes in **dry run** first,
-  then switch on and watch the first sends (System log).
+  captured from the game client. They have worked live since Nov 18 2026
+  (dozens of welcomes); the code-less welcome (Nov 29 2026) is new.
 - **The reply path** uses the same socket send as the digest, into a chat the
   player opened; the first live reply is also the first real test of it.
 

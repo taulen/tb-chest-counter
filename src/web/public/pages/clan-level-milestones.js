@@ -1,7 +1,7 @@
 // Clans → "Level-ups in chat": when a member reaches a new G/M/S/E tier, a new
 // crypt level or takes their Dragon past an evolution (D100 → D101), the
 // clan's scanner account says so in one group chat — everything new in one
-// message, at most one an hour (scheduler/level-milestones.ts,
+// message, at most one every 3 hours (scheduler/level-milestones.ts,
 // docs/level-milestones.md). Off by default; loaded when its tab (Clans →
 // In-game) is shown. Built like "Chat commands" (its styles): one line on
 // what it is, the switch as a row that saves on change, the chat and the

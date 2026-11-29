@@ -14,7 +14,7 @@
  * The rules, as for every message the scanner posts (clans mute spammers):
  *   - each member's milestone is posted ONCE, ever (level_milestones is
  *     unique per member, kind and level);
- *   - at most one message an hour (MIN_POST_GAP_MS); whatever comes up
+ *   - at most one message every 3 hours (MIN_POST_GAP_MS); whatever comes up
  *     meanwhile waits for the next one; one message, never split — what
  *     doesn't fit waits too;
  *   - only level-ups seen after the switch went on, and none older than
@@ -62,8 +62,13 @@ import { noteSendOutcome } from './chat-invites.js';
 const log = childLogger('level-milestones');
 
 const HOUR = 3_600_000;
-/** At most one level-up message an hour per clan; what comes up meanwhile goes in the next. */
-export const MIN_POST_GAP_MS = HOUR;
+/**
+ * At most one level-up message every three hours per clan; what comes up
+ * meanwhile goes in the next. (An hour until Nov 29 2026: the scanner account
+ * was muted for 24 hours the night before, so every message it sends was made
+ * rarer — user's call: "every 2-3 hours MAX".)
+ */
+export const MIN_POST_GAP_MS = 3 * HOUR;
 /** A level-up not posted within a day of being seen is dropped, never posted late. */
 export const MAX_AGE_MS = 24 * HOUR;
 /** How far back Clans → Level-ups in chat lists them. */

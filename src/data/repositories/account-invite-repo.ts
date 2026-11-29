@@ -293,20 +293,37 @@ export function finishInviteSend(
 
 // ── Welcome codes (unprompted, for players who join) ───────────────────────
 
-/** A welcome code lasts longer: a new member may not read their chat for a while. */
-export const WELCOME_CODE_TTL_MS = CODE_TTL_MS;
 /**
- * Welcome codes go ONE at a time, at least this long after the scanner's last
- * invite DM (a reply counts too). On Nov 18 2026, 20 in three minutes got the
- * scanner account muted for an hour; one every 10 min is 6 an hour.
+ * Welcomes go ONE at a time, at least this long after the scanner's last
+ * invite DM (a reply counts too), plus a jitter so they never tick like a
+ * clock. History: Nov 18 2026, 20 codes in three minutes → muted an hour;
+ * Nov 28 2026, 8 welcome codes 10 minutes apart (19:48:19, 19:58:30,
+ * 20:08:41, 20:18:51 …) → muted 24 hours, one second after the 8th.
  */
-export const WELCOME_MIN_GAP_MS = 10 * 60_000;
-/** For a week after a mute the game may be stricter: the gap doubles. */
-export const WELCOME_GAP_AFTER_MUTE_MS = 20 * 60_000;
-export const MUTE_CAUTION_MS = 7 * 24 * 3600_000;
-/** The gap before the next welcome code: doubled while a mute is less than a week old. */
-export function welcomeGapMs(mutedAt: number | null, nowMs: number): number {
-  return mutedAt !== null && nowMs - mutedAt < MUTE_CAUTION_MS ? WELCOME_GAP_AFTER_MUTE_MS : WELCOME_MIN_GAP_MS;
+export const WELCOME_MIN_GAP_MS = 60 * 60_000;
+/** Up to this much on top of the gap, different every time (welcomeGapMs). */
+export const WELCOME_JITTER_MS = 40 * 60_000;
+/** For a month after a mute the gap doubles. */
+export const WELCOME_GAP_AFTER_MUTE_MS = 2 * WELCOME_MIN_GAP_MS;
+export const MUTE_CAUTION_MS = 30 * 24 * 3600_000;
+/** At most this many welcomes in any 24 hours, per clan (user, Nov 29 2026). */
+export const WELCOME_MAX_PER_DAY = 3;
+/**
+ * The gap before the next welcome: the base (doubled while a mute is less
+ * than a month old) plus a jitter fixed by the last send's time — the same
+ * for every run until the next send, so the poller can't nibble it down.
+ */
+export function welcomeGapMs(mutedAt: number | null, nowMs: number, lastSendAt: number | null = null): number {
+  const base = mutedAt !== null && nowMs - mutedAt < MUTE_CAUTION_MS ? WELCOME_GAP_AFTER_MUTE_MS : WELCOME_MIN_GAP_MS;
+  if (lastSendAt === null) return base;
+  const frac = Math.abs((Math.sin(lastSendAt) * 10_000) % 1);
+  return base + Math.round(frac * WELCOME_JITTER_MS);
+}
+/** Welcomes that went out (or may have) in the clan since `sinceMs`. */
+export function welcomesSentSince(clanId: number, sinceMs: number): number {
+  return (getDb().prepare(
+    "SELECT COUNT(*) AS n FROM chat_invite_welcomes WHERE clan_id = ? AND status IN ('sending', 'sent', 'unknown') AND updated_at >= ?",
+  ).get(clanId, new Date(sinceMs).toISOString()) as { n: number }).n;
 }
 /** A run looks this far down the queue for the one player it can send to (the first may have no chat account yet). */
 export const WELCOME_CANDIDATES_PER_RUN = 10;
@@ -467,9 +484,9 @@ export function memberIdsByPlayer(clanId: number | null): Map<string, number> {
 }
 
 /**
- * Reserve a welcome send, like reserveInviteSend: in one transaction the row
- * goes to `sending` and the code's hash is stored (72 h, single use, bound to
- * the clan and the player). Null when the row is already past `waiting`.
+ * Reserve a welcome send, like reserveInviteSend: the row goes to `sending`.
+ * A welcome carries no code since Nov 29 2026 (it points to "help"; the code
+ * comes when the player asks). False when the row is already past `waiting`.
  */
 export function reserveWelcomeSend(
   clanId: number,
@@ -477,35 +494,25 @@ export function reserveWelcomeSend(
   chatUserId: string,
   channelUrl: string,
   nowMs = Date.now(),
-): { code: string; codeId: number } | null {
+): boolean {
   const db = getDb();
   return db.transaction(() => {
     const row = db.prepare('SELECT status FROM chat_invite_welcomes WHERE clan_id = ? AND player_id = ?').get(clanId, c.playerId) as { status: string } | undefined;
     // Only a join still waiting, or one a dry run listed, may be sent — never twice.
-    if (row && row.status !== 'waiting' && row.status !== 'dry-run') return null;
-    const now = new Date(nowMs).toISOString();
-    setWelcomeStatus(clanId, c, 'sending', null, { chatUserId, channelUrl, countAttempt: true }, now);
-    for (let tries = 0; tries < 5; tries++) {
-      const code = generateCode();
-      const inserted = db.prepare(
-        `INSERT OR IGNORE INTO account_invite_codes (clan_id, player_id, chat_user_id, kind, request_id, code_hash, created_at, expires_at)
-         VALUES (?, ?, ?, 'welcome', NULL, ?, ?, ?)`,
-      ).run(clanId, c.playerId, chatUserId, hashCode(code), now, new Date(nowMs + WELCOME_CODE_TTL_MS).toISOString());
-      if (inserted.changes > 0) return { code, codeId: Number(inserted.lastInsertRowid) };
-    }
-    throw new Error('could not generate a unique code');
+    if (row && row.status !== 'waiting' && row.status !== 'dry-run') return false;
+    setWelcomeStatus(clanId, c, 'sending', null, { chatUserId, channelUrl, countAttempt: true }, new Date(nowMs).toISOString());
+    return true;
   })();
 }
 
 /**
- * The welcome send's outcome: refused → the code is withdrawn and the join
- * waits (three tries); unknown → never resent; `muted` (the scanner account
- * is muted) → withdrawn and waiting, the try not counted.
+ * The welcome send's outcome: refused → the join waits (three tries);
+ * unknown → never resent; `muted` (OUR scanner account is muted) → waiting,
+ * the try not counted.
  */
 export function finishWelcomeSend(
   clanId: number,
   c: { playerId: number; name: string; joinedAt: number },
-  codeId: number,
   outcome: { status: 'sent'; messageId: number } | { status: 'refused'; error: string } | { status: 'unknown'; error: string },
   now = new Date().toISOString(),
   opts: { muted?: boolean } = {},
@@ -515,11 +522,9 @@ export function finishWelcomeSend(
     if (outcome.status === 'sent') {
       setWelcomeStatus(clanId, c, 'sent', null, { messageId: outcome.messageId }, now);
     } else if (outcome.status === 'refused' && opts.muted) {
-      db.prepare('DELETE FROM account_invite_codes WHERE id = ? AND used_at IS NULL').run(codeId);
       setWelcomeStatus(clanId, c, 'waiting', 'muted', {}, now);
       db.prepare('UPDATE chat_invite_welcomes SET attempts = MAX(attempts - 1, 0) WHERE clan_id = ? AND player_id = ?').run(clanId, c.playerId);
     } else if (outcome.status === 'refused') {
-      db.prepare('DELETE FROM account_invite_codes WHERE id = ? AND used_at IS NULL').run(codeId);
       const attempts = (db.prepare('SELECT attempts FROM chat_invite_welcomes WHERE clan_id = ? AND player_id = ?')
         .get(clanId, c.playerId) as { attempts: number } | undefined)?.attempts ?? 0;
       setWelcomeStatus(clanId, c, attempts >= 3 ? 'skipped' : 'waiting', outcome.error.slice(0, 300), {}, now);

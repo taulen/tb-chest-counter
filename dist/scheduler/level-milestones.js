@@ -24,8 +24,13 @@ const chat_digest_js_1 = require("./chat-digest.js");
 const chat_invites_js_1 = require("./chat-invites.js");
 const log = (0, logger_js_1.childLogger)('level-milestones');
 const HOUR = 3_600_000;
-/** At most one level-up message an hour per clan; what comes up meanwhile goes in the next. */
-exports.MIN_POST_GAP_MS = HOUR;
+/**
+ * At most one level-up message every three hours per clan; what comes up
+ * meanwhile goes in the next. (An hour until Nov 29 2026: the scanner account
+ * was muted for 24 hours the night before, so every message it sends was made
+ * rarer — user's call: "every 2-3 hours MAX".)
+ */
+exports.MIN_POST_GAP_MS = 3 * HOUR;
 /** A level-up not posted within a day of being seen is dropped, never posted late. */
 exports.MAX_AGE_MS = 24 * HOUR;
 /** How far back Clans → Level-ups in chat lists them. */

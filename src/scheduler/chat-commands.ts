@@ -95,7 +95,7 @@ import {
   type SocketSender,
 } from '../game-protocol/chat-send.js';
 import { COMMAND_TEXTS, pluralWord, type CommandTexts, type Forms, type ReplyLanguage } from './chat-command-texts.js';
-import { channelFor, chatAccountMismatch, isInviteKeyword, noteSendOutcome } from './chat-invites.js';
+import { channelFor, chatAccountMismatch, isInviteKeyword, noteSendOutcome, siteNameFor } from './chat-invites.js';
 import { childLogger } from '../utils/logger.js';
 import { createCoalescedWarner } from '../utils/log-throttle.js';
 import type { LeaderboardEntry } from '../models/types.js';
@@ -117,8 +117,9 @@ export const REPEAT_WINDOW_MS = 10 * 60_000;
 export const PLAYER_MAX_PER_HOUR = 10;
 /** Replies a run (the chat is read every minute) — the rest wait for the next one. */
 export const COMMAND_REPLIES_PER_RUN = 3;
-/** Between two replies in one run. */
+/** Between two replies in one run, plus up to COMMAND_SEND_JITTER_MS: never on a clock. */
 export const COMMAND_SEND_GAP_MS = 4_000;
+export const COMMAND_SEND_JITTER_MS = 6_000;
 /** Replies the whole clan can get in an hour; past it they wait. */
 export const CLAN_MAX_PER_HOUR = 30;
 /**
@@ -589,7 +590,8 @@ function helpReply(c: Ctx): string {
     c.tx.helpHead,
     MEMBER_COMMANDS.join(' · '),
     // In the group chat the code still works, but it comes privately.
-    getInviteSettings(c.clan.id).enabled ? (c.inGroup ? c.tx.helpCodePrivate : c.tx.helpCode) : null,
+    // How to sign in: the code (asked for here) and where to use it (the site, spaced out — never a link).
+    getInviteSettings(c.clan.id).enabled ? (c.inGroup ? c.tx.helpCodePrivate : c.tx.helpCode)(siteNameFor(c.clan.id)) : null,
     isLeader(c.clan.id, c.playerId) ? c.tx.helpLeaders : null,
   ].filter((l): l is string => !!l).join('\n');
 }
@@ -722,7 +724,7 @@ export async function answerChatCommands(clanId: number, opts: CommandRunOptions
       return sent;
     }
     if (!token) return sent;
-    if (tried > 0) await sleep(COMMAND_SEND_GAP_MS);
+    if (tried > 0) await sleep(COMMAND_SEND_GAP_MS + Math.round(Math.random() * COMMAND_SEND_JITTER_MS));
     if (!reserveCommandSend(req.id, now())) continue;
     tried++;
     answered.add(req.playerId!);

@@ -149,7 +149,8 @@ describe('level-ups — posting', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('sends at most one message an hour; what came up meanwhile goes in the next', async () => {
+  it('sends at most one message every MIN_POST_GAP_MS (3 hours); what came up meanwhile goes in the next', async () => {
+    expect(MIN_POST_GAP_MS).toBe(3 * 3_600_000);
     const taulen = addMember(10, 'taulen');
     const jass = addMember(11, 'jass');
     setTier(taulen, 'guardsmen', 5, 6, T0 - 5 * MIN);

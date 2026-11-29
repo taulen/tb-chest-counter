@@ -58,6 +58,7 @@ import {
   sendCommandReply,
   sendGroupCommandReply,
   sendInviteMessage,
+  typingPauseMs,
   type SendOutcome,
 } from '../../src/game-protocol/chat-send.js';
 import { invalidate } from '../../src/utils/ttl-cache.js';
@@ -465,7 +466,7 @@ describe('the replies', () => {
     expect(member).not.toContain('code:');
     setInvitesEnabled(1, true, T0);
     const leader = await buildCommandReply(1, 12, 'help', 'en', T0);
-    expect(leader).toContain('code: your code for the site');
+    expect(leader).toContain('code: your sign-in code for the site');
     expect(leader).toContain('Leaders: missing');
   });
 
@@ -690,8 +691,11 @@ describe('the digest group chat', () => {
       await processInviteRequests(1, inviteOpts(s));
       expect(s.sent).toHaveLength(0);
       expect(inviteRows()).toEqual([]);
-      expect(await buildCommandReply(1, 11, 'help', 'en', T0, { inGroup: true })).toContain('code: your code for the site, sent to you privately');
-      expect((await buildCommandReply(1, 11, 'help', 'en', T0)).split('\n')).toContain('code: your code for the site');
+      expect(await buildCommandReply(1, 11, 'help', 'en', T0, { inGroup: true })).toContain('code: your sign-in code for the site, sent to you privately');
+      expect((await buildCommandReply(1, 11, 'help', 'en', T0)).split('\n')).toContain('code: your sign-in code for the site');
+      // With a public address, help names it — spaced out, never a link: a welcome sends players here to learn how to sign in.
+      getDb().prepare("UPDATE clans SET public_url = 'https://cwb.fyi' WHERE id = 1").run();
+      expect((await buildCommandReply(1, 11, 'help', 'en', T0)).split('\n')).toContain('code: your sign-in code for cwb . fyi');
     });
   });
 
@@ -776,6 +780,19 @@ describe('the send', () => {
     }
     expect((await sendCommandReply({ userId: SCANNER, token: 't', channel: ok, recipientUserId: 'tb:11', text: 'x'.repeat(900) }, s.fn)).status).toBe('refused');
     expect(s.sent).toHaveLength(1);
+  });
+
+  it('a message goes after a person’s typing time: 2–12 s, longer for longer text, never the same twice', () => {
+    // Nov 28 2026: a 300-character welcome left 0.3 s after its chat was opened; muted 24 h that night.
+    for (const text of ['me', 'x'.repeat(60), 'x'.repeat(300), 'x'.repeat(900)]) {
+      for (const r of [() => 0, () => 0.5, () => 0.999]) {
+        const ms = typingPauseMs(text, r);
+        expect(ms).toBeGreaterThanOrEqual(2_000);
+        expect(ms).toBeLessThanOrEqual(12_000);
+      }
+    }
+    expect(typingPauseMs('x'.repeat(200), () => 0.5)).toBeGreaterThan(typingPauseMs('me', () => 0.5));
+    expect(new Set(Array.from({ length: 20 }, () => typingPauseMs('x'.repeat(100)))).size).toBeGreaterThan(10);
   });
 
   it('durations read like the game: days and hours, else hours and minutes', () => {

@@ -56,6 +56,8 @@ function createAccountInvitesRouter() {
             scannerPlayer: scanner?.name ?? null,
             linkedAccounts: (0, account_invite_repo_js_1.linksForClan)(id).filter((l) => l.onRoster).length,
             welcomeProgress: (0, account_invite_repo_js_1.welcomeProgress)(id),
+            // Welcomes: at most this many a day, at least this far apart (plus a jitter).
+            welcomeLimits: { perDay: account_invite_repo_js_1.WELCOME_MAX_PER_DAY, gapMinutes: account_invite_repo_js_1.WELCOME_MIN_GAP_MS / 60_000 },
             // Who asked and what happened — never a code (only its hash is kept).
             recent: (0, account_invite_repo_js_1.recentInviteRequests)(id, 15).map((r) => ({
                 requestedAt: r.requestedAt,
@@ -64,10 +66,10 @@ function createAccountInvitesRouter() {
                 status: r.status,
                 reason: r.reason,
             })),
-            // Every code sent so far (a few hundred at most), newest first: a list of
-            // only the latest 15 hid most of a scan's batch.
+            // Every welcome sent so far (a few hundred at most), newest first: a list
+            // of only the latest 15 hid most of a scan's batch.
             welcomes: (0, account_invite_repo_js_1.recentWelcomes)(id, 1000),
-            // Dry run: everyone switching "Send members a code" on would message now,
+            // Dry run: everyone switching "Send members a welcome" on would message now,
             // shown at once (no scan needed). Live mode lists its sends above instead.
             wouldGetCode: (0, account_invite_repo_js_1.getInviteSettings)(id).welcomeMode === 'dry-run'
                 ? (0, account_invite_repo_js_1.welcomeCandidates)(id, 0, { backlog: true, live: true, limit: account_invite_repo_js_1.WELCOME_DRY_RUN_LIMIT })

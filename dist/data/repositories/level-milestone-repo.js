@@ -111,7 +111,7 @@ function reserveMilestonePost(p, nowMs = Date.now()) {
     return db.transaction(() => {
         const last = lastMilestonePostAt(p.clanId);
         if (last !== null && nowMs - last < p.minGapMs)
-            return { blocked: 'a level-up message went out less than an hour ago' };
+            return { blocked: `a level-up message went out less than ${Math.round(p.minGapMs / 60_000)} minutes ago` };
         const ids = p.milestoneIds;
         if (!ids.length)
             return { blocked: 'nothing to post' };

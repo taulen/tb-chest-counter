@@ -1,6 +1,6 @@
 /**
  * Account invites in the game chat (scheduler/chat-invites.ts): who gets an
- * answer, in which chat, how often — and the welcome codes for new members.
+ * answer, in which chat, how often — and the welcomes for new members.
  * Every send goes through a mock; nothing here talks to the chat service.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,11 +19,14 @@ import {
   recentWelcomes,
   setInvitesEnabled,
   setWelcomeMode,
+  welcomeGapMs,
   welcomeProgress,
-  WELCOME_CODE_TTL_MS,
   WELCOME_GAP_AFTER_MUTE_MS,
+  WELCOME_JITTER_MS,
+  WELCOME_MAX_PER_DAY,
   WELCOME_MIN_GAP_MS,
 } from '../../src/data/repositories/account-invite-repo.js';
+import { setChatCommandsEnabled } from '../../src/data/repositories/chat-command-repo.js';
 import { chatPausedUntil, getChatSendState, MUTE_BACKOFF_MS, MUTE_END_MARGIN_MS } from '../../src/data/repositories/chat-send-state-repo.js';
 import {
   answerInviteRequests,
@@ -219,7 +222,7 @@ describe('answering a request', () => {
   });
 });
 
-describe('welcome codes for new members', () => {
+describe('welcomes for new members', () => {
   const session: ChatSession = { appId: 'x', userId: SCANNER, key: 'k' };
   const T0s = Math.floor(T0 / 1000);
   function api(members: ChatMember[], channel?: (other: string) => ChatChannel) {
@@ -236,12 +239,15 @@ describe('welcome codes for new members', () => {
   const wopts = (s: ReturnType<typeof sender>, a: ReturnType<typeof api>, extra: { betweenScans?: boolean } = {}) =>
     ({ scannerChatId: SCANNER, chatSession: session, chatToken: async () => 'tok', send: s.fn, chatApi: a, now, ...extra });
   const welcomes = () => getDb().prepare('SELECT player_id, status, reason FROM chat_invite_welcomes ORDER BY player_id').all();
-  /** The next run's turn: the gap after the scanner's last invite DM has passed. */
-  const later = () => { nowMs += WELCOME_MIN_GAP_MS; };
+  const codes = () => (getDb().prepare('SELECT COUNT(*) AS n FROM account_invite_codes').get() as { n: number }).n;
+  /** The next run's turn: past the longest gap (an hour plus the jitter) after the scanner's last invite DM. */
+  const later = () => { nowMs += WELCOME_MIN_GAP_MS + WELCOME_JITTER_MS; };
   const MUTED: SendOutcome = { status: 'refused', error: 'chat refused the message: You are muted.' };
 
   beforeEach(() => {
     getDb().prepare("INSERT INTO chat_channels (clan_id, channel_url, custom_type, first_seen, last_seen) VALUES (1, 'triumph_clan_channel_1', 'clanGroup', 'x', 'x')").run();
+    // A welcome points to "help": chat commands answer it.
+    setChatCommandsEnabled(1, true, T0 - 60_000);
   });
 
   it('off by default: nothing happens', async () => {
@@ -275,24 +281,28 @@ describe('welcome codes for new members', () => {
     expect(s.sent.map((x) => x.channelUrl).sort()).toEqual(['dm-tb:20', 'dm-tb:21']);
   });
 
-  it('on: one 72-hour code each in a 1:1 chat — the first switch-on includes current members (the backlog) — once, ever', async () => {
+  it('on: one welcome each in a 1:1 chat, pointing to "help" — never a code, never the site; current members too; once, ever', async () => {
+    getDb().prepare("UPDATE clans SET public_url = 'https://cwb.fyi' WHERE id = 1").run();
     setWelcomeMode(1, 'on', T0);
     gamePlayer(1, 20, 'OldTimer', 4, 1, T0s - 3600);
     gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
     const s = sender();
     const a = api([member(20, 'OldTimer'), member(21, 'New')]);
-    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('welcome codes: 1 sent');
+    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('welcomes: 1 sent');
     // The new arrival first; the backlog member a run later.
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21']);
     later();
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21', 'dm-tb:20']);
-    expect(s.sent[0].text).toMatch(/72 hours/);
-    expect(s.sent[0].text).toMatch(/Reply "code"/);
-    const code = codeIn(s.sent[0].text);
-    expect(lookupCode(code, T0 + WELCOME_CODE_TTL_MS - 60_000)?.playerId).toBe(21);
-    expect(lookupCode(code, T0 + WELCOME_CODE_TTL_MS + 60_000)).toBeNull();
-    expect(logged.join('\n')).not.toContain(code);
+    // Nov 28 2026: muted 24 h one second after the 8th welcome CODE. The code
+    // and the site now only go to a player who asks.
+    for (const { text } of s.sent) {
+      expect(text, text).toContain('"help"');
+      expect(text, text).toContain('TB Chest Counter');
+      expect(codeIn(text), text).toBe('');
+      expect(text, text).not.toMatch(/cwb|fyi|72 hours/i);
+    }
+    expect(codes()).toBe(0);
     expect(welcomeProgress(1)).toMatchObject({ sent: 2, due: 0, total: 2 });
 
     // A rejoin never resends.
@@ -303,9 +313,27 @@ describe('welcome codes for new members', () => {
     expect(s.sent).toHaveLength(2);
   });
 
-  it('one code a run, at least 10 minutes after the last; switching it off stops it where it is', async () => {
+  it('points to "code" where chat commands are off; with neither on, a welcome would point nowhere and nothing goes', async () => {
+    setChatCommandsEnabled(1, false, T0);
+    setWelcomeMode(1, 'on', T0);
+    gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
+    const s = sender();
+    const a = api([member(21, 'New')]);
+    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('');
+    expect(s.sent).toHaveLength(0);
+    expect(a.openPrivateChat).not.toHaveBeenCalled();
+    setInvitesEnabled(1, true, T0);
+    await sendWelcomeCodes(1, wopts(s, a));
+    expect(s.sent).toHaveLength(1);
+    expect(s.sent[0].text).toContain('"code"');
+    expect(s.sent[0].text).not.toContain('"help"');
+    expect(codeIn(s.sent[0].text)).toBe('');
+    expect(codes()).toBe(0);
+  });
+
+  it('one a run, an hour or more apart and never on a clock, at most WELCOME_MAX_PER_DAY a day; switching it off stops it where it is', async () => {
     const ms: ChatMember[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       gamePlayer(1, 300 + i, `M${i}`, 4, 1, T0s - 86400 * (i + 1));
       ms.push(member(300 + i, `M${i}`));
     }
@@ -314,24 +342,34 @@ describe('welcome codes for new members', () => {
     const a = api(ms);
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(1);
-    // A manual scan straight after sends nothing: too soon (Nov 18 2026, two
-    // scans three minutes apart sent 20 and the game muted the scanner).
-    nowMs += WELCOME_MIN_GAP_MS - 1000;
+    // The gap: an hour plus a jitter fixed by the last send — the same for
+    // every run until the next send, so the minute poller can't nibble it down.
+    const sentAt = getChatSendState(1).lastSendAt!;
+    const gap = welcomeGapMs(null, nowMs, sentAt);
+    expect(gap).toBeGreaterThanOrEqual(WELCOME_MIN_GAP_MS);
+    expect(gap).toBeLessThanOrEqual(WELCOME_MIN_GAP_MS + WELCOME_JITTER_MS);
+    nowMs = sentAt + gap - 1000;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(1);
-    nowMs += 1000;
+    nowMs = sentAt + gap;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(2);
-    expect(welcomeProgress(1)).toMatchObject({ sent: 2, due: 3, total: 5 });
+    // Not a clock (Nov 28 2026 went 19:48:19, 19:58:30, 20:08:41, 20:18:51): the jitter differs send to send.
+    expect(new Set(Array.from({ length: 20 }, (_, i) => welcomeGapMs(null, T0, T0 + i * 61_337))).size).toBeGreaterThan(10);
 
     // Two runs at once (a scan and the poller): one goes, the other does nothing.
     later();
     await Promise.all([sendWelcomeCodes(1, wopts(s, a)), sendWelcomeCodes(1, wopts(s, a))]);
     expect(s.sent).toHaveLength(3);
+    // Three in 24 hours: the next waits for the day to roll on, however long the gap.
+    later();
+    await sendWelcomeCodes(1, wopts(s, a));
+    expect(s.sent).toHaveLength(WELCOME_MAX_PER_DAY);
+    expect(welcomeProgress(1)).toMatchObject({ sent: 3, due: 3, total: 6 });
 
     // Off: it stops there.
+    nowMs += 24 * 3600_000;
     setWelcomeMode(1, 'off', nowMs);
-    later();
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(3);
 
@@ -341,9 +379,9 @@ describe('welcome codes for new members', () => {
       later();
       await sendWelcomeCodes(1, wopts(s, a));
     }
-    expect(s.sent).toHaveLength(5);
-    expect(new Set(s.sent.map((x) => x.channelUrl)).size).toBe(5);
-    expect(welcomeProgress(1)).toMatchObject({ sent: 5, due: 0, total: 5 });
+    expect(s.sent).toHaveLength(6);
+    expect(new Set(s.sent.map((x) => x.channelUrl)).size).toBe(6);
+    expect(welcomeProgress(1)).toMatchObject({ sent: 6, due: 0, total: 6 });
   });
 
   it('a player whose chat account is not seen yet waits; the run sends to the next one', async () => {
@@ -359,7 +397,7 @@ describe('welcome codes for new members', () => {
     ]);
   });
 
-  it('"You are muted." is OUR account muted: everything stops for 75 min and the player stays due, the try not counted', async () => {
+  it('"You are muted." is OUR account muted: everything stops and the player stays due, the try not counted; for a month the gap doubles', async () => {
     setWelcomeMode(1, 'on', T0);
     setInvitesEnabled(1, true, T0);
     gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
@@ -371,11 +409,11 @@ describe('welcome codes for new members', () => {
     expect(s.sent).toHaveLength(1);
     expect(welcomes()).toEqual([{ player_id: 21, status: 'waiting', reason: 'muted' }]);
     expect(getDb().prepare('SELECT attempts FROM chat_invite_welcomes WHERE player_id = 21').get()).toEqual({ attempts: 0 });
-    expect(getDb().prepare('SELECT COUNT(*) AS n FROM account_invite_codes').get()).toEqual({ n: 0 });
+    expect(codes()).toBe(0);
     expect(chatPausedUntil(1, nowMs)).toBe(T0 + MUTE_BACKOFF_MS[0]);
     expect(logged.some((l) => l.includes('the game muted the scanner account'))).toBe(true);
 
-    // While muted nothing is tried: no welcome code, no reply to a player who
+    // While muted nothing is tried: no welcome, no reply to a player who
     // asks, and no scan is asked for to answer them.
     gamePlayer(1, 11, 'Asker', 4, 1, T0s - 7200);
     dm(1, 'tb:11', 11, 'code', T0 + 60_000);
@@ -386,23 +424,23 @@ describe('welcome codes for new members', () => {
     expect(requests()).toEqual([{ status: 'pending', reason: null, player_id: 11 }]);
     expect(hasWaitingInviteRequests(1, nowMs)).toBe(false);
 
-    // After the pause: the player who asked is answered, then the welcome
-    // codes go on, one at a time, 10 minutes after that reply.
+    // After the pause: the player who asked is answered first; the welcomes
+    // go on after it — twice as far apart while the mute is under a month old.
     nowMs = T0 + MUTE_BACKOFF_MS[0] + 1;
     expect(hasWaitingInviteRequests(1, nowMs)).toBe(true);
     await processInviteRequests(1, opts(s));
     expect(s.sent).toHaveLength(2);
     expect(requests()[0].status).toBe('sent');
+    const reply = getChatSendState(1);
+    const gap = welcomeGapMs(reply.mutedAt, nowMs, reply.lastSendAt);
+    expect(gap).toBeGreaterThanOrEqual(WELCOME_GAP_AFTER_MUTE_MS);
+    nowMs = reply.lastSendAt! + WELCOME_MIN_GAP_MS + WELCOME_JITTER_MS;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(2);
-    // For a week after a mute they go twice as far apart.
-    later();
-    await sendWelcomeCodes(1, wopts(s, a));
-    expect(s.sent).toHaveLength(2);
-    nowMs += WELCOME_GAP_AFTER_MUTE_MS - WELCOME_MIN_GAP_MS;
+    nowMs = reply.lastSendAt! + gap;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21', 'sendbird_group_channel_tb11', 'dm-tb:21']);
-    nowMs += MUTE_BACKOFF_MS[0] + 7 * 24 * 3600_000;
+    nowMs = T0 + 31 * 24 * 3600_000;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(4);
     expect(welcomes()).toContainEqual({ player_id: 21, status: 'sent', reason: null });
@@ -430,7 +468,7 @@ describe('welcome codes for new members', () => {
     const b = { ...api([member(21, 'New'), member(22, 'Other')]), muteInfo: vi.fn(async () => { throw new Error('HTTP 403'); }) };
     gamePlayer(1, 22, 'Other', 4, 1, T0s + 30);
     const s2 = sender([MUTED]);
-    nowMs += WELCOME_GAP_AFTER_MUTE_MS;
+    nowMs += WELCOME_GAP_AFTER_MUTE_MS + WELCOME_JITTER_MS;
     await sendWelcomeCodes(1, wopts(s2, b));
     expect(s2.sent).toHaveLength(1);
     expect(chatPausedUntil(1, nowMs)).toBe(nowMs + MUTE_BACKOFF_MS[0]);
@@ -455,7 +493,8 @@ describe('welcome codes for new members', () => {
     const s = sender([MUTED, MUTED]);
     const a = api([member(21, 'New'), member(22, 'Other')]);
     await sendWelcomeCodes(1, wopts(s, a));
-    nowMs = T0 + MUTE_BACKOFF_MS[0] + 1;
+    // Past the pause AND the (doubled) welcome gap.
+    nowMs = T0 + Math.max(MUTE_BACKOFF_MS[0], WELCOME_GAP_AFTER_MUTE_MS + WELCOME_JITTER_MS) + 1;
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(2);
     expect(chatPausedUntil(1, nowMs)).toBe(nowMs + MUTE_BACKOFF_MS[1]);
@@ -467,7 +506,7 @@ describe('welcome codes for new members', () => {
     expect(getChatSendState(1).muteCount).toBe(0);
   });
 
-  it('between scans (the minute poller): live sends only, and a run that found no one waits 10 minutes before reading again', async () => {
+  it('between scans (the minute poller): live sends only, and a run that found no one waits as long as a send would before reading again', async () => {
     setWelcomeMode(1, 'dry-run', T0);
     gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
     const s = sender();
@@ -484,7 +523,7 @@ describe('welcome codes for new members', () => {
     expect(a.listMembers).toHaveBeenCalledTimes(1);
     later();
     a.listMembers.mockResolvedValue([member(21, 'New')]);
-    expect(await sendWelcomeCodes(1, wopts(s, a, { betweenScans: true }))).toBe('welcome codes: 1 sent');
+    expect(await sendWelcomeCodes(1, wopts(s, a, { betweenScans: true }))).toBe('welcomes: 1 sent');
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21']);
   });
 
@@ -499,7 +538,7 @@ describe('welcome codes for new members', () => {
     expect(s.sent).toHaveLength(0);
   });
 
-  it('never our own scanner account: it sends the codes (Nov 19 2026: CWB queued its own scanner player)', async () => {
+  it('never our own scanner account: it sends the welcomes (Nov 19 2026: CWB queued its own scanner player)', async () => {
     setWelcomeMode(1, 'on', T0);
     gamePlayer(1, 30, 'D4DDYLiZ', 4, 1, T0s + 120);
     gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
@@ -507,7 +546,7 @@ describe('welcome codes for new members', () => {
     expect(welcomeProgress(1)).toMatchObject({ due: 1, total: 1 });
     const s = sender();
     const a = api([member(30, 'D4DDYLiZ', SCANNER), member(21, 'New')]);
-    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('welcome codes: 1 sent');
+    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('welcomes: 1 sent');
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21']);
     later();
     await sendWelcomeCodes(1, wopts(s, a));
@@ -548,7 +587,7 @@ describe('welcome codes for new members', () => {
     await sendWelcomeCodes(1, wopts(s, a));
     expect(s.sent).toHaveLength(0);
     expect(welcomes()).toEqual([{ player_id: 21, status: 'skipped', reason: 'channel' }]);
-    expect(getDb().prepare('SELECT COUNT(*) AS n FROM account_invite_codes').get()).toEqual({ n: 0 });
+    expect(codes()).toBe(0);
   });
 
   it('an unknown outcome is never resent; CHAT_SEND_DISABLED sends nothing', async () => {
@@ -574,43 +613,48 @@ describe('welcome codes for new members', () => {
     ]);
   });
 
-  it('no message ever carries a link: no http, no www, no unspaced domain — the site is spaced out', async () => {
+  it('no message ever carries a link; a welcome carries no code and no site, and is worded differently every time', async () => {
     getDb().prepare("UPDATE clans SET public_url = 'https://www.cwb.fyi', name = 'cwb.fyi' WHERE id = 1").run();
     expect(siteNameFor(1)).toBe('cwb . fyi');
     // The settings box is pre-filled with this; saving it unchanged keeps following the address.
     expect(defaultSiteNameFor(1)).toBe('cwb . fyi');
     expect(spacedSiteName('https://Chests.Taul1.com:8443/join?x=1')).toBe('chests . taul1 . com');
     const linky = /http|www|[a-z0-9-]\.[a-z]{2,}/i;
-    // Every wording (the extremes, and a spread of random ones) says the same
-    // things: the code, the tracker and its maker, both doors, the hours.
     const rands = [() => 0, () => 0.999, () => 0.5, ...Array.from({ length: 200 }, () => Math.random)];
-    const texts: string[] = [];
     for (const r of rands) {
-      texts.push(
-        inviteReplyText('ABCDEFGH', siteNameFor(1), r),
-        inviteReplyText('ABCDEFGH', null, r),
-        welcomeText('ABCDEFGH', 'cwb.fyi', siteNameFor(1), r),
-        welcomeText('ABCDEFGH', 'Normal Clan', null, r),
-        welcomeText('ABCDEFGH', 'A Very Long Clan Name Indeed Of The Realm', 'chests . taul1 . com', r),
-      );
-    }
-    for (const text of texts) {
-      expect(text, text).not.toMatch(linky);
-      expect(text.length, text).toBeLessThanOrEqual(400);
-      expect(text, text).toContain('ABCD-EFGH');
-      expect(text, text).toContain('TB Chest Counter');
-      expect(text, text).toContain('clan tracker by taulen');
-      expect(text, text).toContain('"Have a code? Join here"');
-      // Signed-in players never see the sign-in page: their door is named too.
-      expect(text, text).toContain('"Add a clan with a code" in your account menu');
-      expect(text, text).toContain('72 hours');
+      // The code reply (asked for): the code, the tracker and its maker, both doors, the hours.
+      for (const text of [inviteReplyText('ABCDEFGH', siteNameFor(1), r), inviteReplyText('ABCDEFGH', null, r)]) {
+        expect(text, text).not.toMatch(linky);
+        expect(text.length, text).toBeLessThanOrEqual(400);
+        expect(text, text).toContain('ABCD-EFGH');
+        expect(text, text).toContain('TB Chest Counter');
+        expect(text, text).toContain('clan tracker by taulen');
+        expect(text, text).toContain('"Have a code? Join here"');
+        // Signed-in players never see the sign-in page: their door is named too.
+        expect(text, text).toContain('"Add a clan with a code" in your account menu');
+        expect(text, text).toContain('72 hours');
+      }
+      // The welcome (unasked): what it is and the word to send — no code, no
+      // site, and never a name that looks like a link.
+      for (const [clanName, playerName, replyWord] of [
+        ['cwb.fyi', 'New', 'help'],
+        ['Normal Clan', 'www.spam.com', 'code'],
+        ['A Very Long Clan Name Indeed Of The Realm', 'Ж'.repeat(30), 'help'],
+      ] as const) {
+        const text = welcomeText({ clanName, playerName, replyWord }, r);
+        expect(text, text).not.toMatch(linky);
+        expect(text.length, text).toBeLessThanOrEqual(400);
+        expect(text, text).toContain('TB Chest Counter');
+        expect(text, text).toContain('taulen');
+        expect(text, text).toContain(`"${replyWord}"`);
+        expect(codeIn(text), text).toBe('');
+        expect(text, text).not.toMatch(/cwb|spam|72 hours/i);
+      }
     }
     expect(inviteReplyText('ABCDEFGH', siteNameFor(1), () => 0)).toContain('Go to cwb . fyi');
-    // The clan name is dropped when it looks like a link.
-    expect(welcomeText('ABCDEFGH', 'cwb.fyi', siteNameFor(1), () => 0).startsWith('Welcome! ')).toBe(true);
-    // The wording varies: not one message shape for everyone.
-    const shapes = new Set(Array.from({ length: 50 }, () => welcomeText('ABCDEFGH', 'Normal Clan', siteNameFor(1))));
-    expect(shapes.size).toBeGreaterThan(5);
+    // Practically never the same welcome twice (user, Nov 29 2026).
+    const shapes = new Set(Array.from({ length: 200 }, () => welcomeText({ clanName: 'Normal Clan', playerName: 'New', replyWord: 'help' })));
+    expect(shapes.size).toBeGreaterThan(150);
 
     // And what actually goes out.
     setWelcomeMode(1, 'on', T0);

@@ -100,6 +100,10 @@ As the game client sends: a chat token from the game session (message 414),
 the Sendbird socket opened with it, one `MESG` frame
 `{channel_url, message, data: "", custom_type: "user", mention_type: "users",
 req_id}`; the server echoes the message with its `msg_id` (sent) or answers
-`EROR` (refused). The account that posts is the clan's scanner account (CWB:
+`EROR` (refused). Since Nov 29 2026 (the scanner account's 24-hour mute) the
+`MESG` goes after a typing pause for the text's length (`typingPauseMs`,
+2–12 s) instead of milliseconds after the login, and the socket stays open
+5–14 s after the echo — every send (digest, level-ups, replies, welcomes).
+The account that posts is the clan's scanner account (CWB:
 D4DDYLiZ); it must be a member of the chosen chat — when it isn't, the
 settings say so and nothing is sent.

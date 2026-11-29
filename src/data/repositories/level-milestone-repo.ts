@@ -179,7 +179,7 @@ export function reserveMilestonePost(
   const now = new Date(nowMs).toISOString();
   return db.transaction((): { id: number } | { blocked: string } => {
     const last = lastMilestonePostAt(p.clanId);
-    if (last !== null && nowMs - last < p.minGapMs) return { blocked: 'a level-up message went out less than an hour ago' };
+    if (last !== null && nowMs - last < p.minGapMs) return { blocked: `a level-up message went out less than ${Math.round(p.minGapMs / 60_000)} minutes ago` };
     const ids = p.milestoneIds;
     if (!ids.length) return { blocked: 'nothing to post' };
     const waiting = db.prepare(

@@ -29,7 +29,7 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
 | `top` (`leaderboard`, `ranking`) | The top 10 this week, points (chests), and where the asker stands below it |
 | `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal) and this week so far; weeks before the player joined say so |
 | `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed |
-| `help` (`commands`) | The list; `code` when account invites are on; `missing` for leaders |
+| `help` (`commands`) | The list; how to sign in when account invites are on ("code: your sign-in code for cwb . fyi" — the site spaced out, never a link; a welcome sends new members here); `missing` for leaders |
 | `missing` | **Leader / Superior only** (`rankRole`): who is behind pace this week, furthest behind first — the Members board's red |
 
 - **The whole message is one word**, any case, a leading `!` / `/` and
@@ -93,7 +93,9 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
   `top`, `events`, `help`, `missing` (`SHARED_COMMANDS`) repeat for **anyone**
   — the answer is right above.
 - A player: **10 replies an hour** (`PLAYER_MAX_PER_HOUR`), then `player-limit`.
-- A run (each minute): **3 replies** (`COMMAND_REPLIES_PER_RUN`), 4 s apart,
+- A run (each minute): **3 replies** (`COMMAND_REPLIES_PER_RUN`), 4–10 s apart
+  (`COMMAND_SEND_GAP_MS` + a random `COMMAND_SEND_JITTER_MS`), each after a
+  typing pause for its length (chat-send.ts `typingPauseMs`, 2–12 s),
   one per player; the rest wait for the next minute.
 - The clan: **30 replies an hour** (`CLAN_MAX_PER_HOUR`); the group chat:
   **one a run, 12 an hour** (`GROUP_MAX_PER_HOUR`). Over a budget, commands

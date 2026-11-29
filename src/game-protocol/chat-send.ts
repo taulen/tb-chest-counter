@@ -268,8 +268,30 @@ export async function sendGroupCommandReply(
 }
 
 /**
+ * How long a person would take to write `text` before it goes: a moment to
+ * start, then 25–45 ms a character, between 2 and 12 seconds — never the same
+ * twice. Before Nov 29 2026 the MESG left milliseconds after the login: a
+ * 300-character welcome in a chat opened 0.3 s earlier, which no person does
+ * (the scanner account was muted for 24 hours that night).
+ */
+export function typingPauseMs(text: string, rand: () => number = Math.random): number {
+  const perChar = 25 + rand() * 20;
+  return Math.max(2_000, Math.min(12_000, Math.round(1_500 + rand() * 2_000 + [...text].length * perChar)));
+}
+
+/**
+ * After the echo the socket stays open this long (random in the range), as a
+ * client stays connected — not hung up at once. Under the chat's usual 15 s
+ * keep-alive interval: we send no PING (no captured client frame to copy),
+ * so we don't stay long enough for one to be due.
+ */
+export const LINGER_MIN_MS = 5_000;
+export const LINGER_MAX_MS = 14_000;
+
+/**
  * The chat socket, as chat.ts's chatLogin opens it, kept open for one `MESG`:
- * LOGI → MESG{…req_id} → the echoed MESG (its msg_id) or EROR → close.
+ * LOGI → (typingPauseMs) → MESG{…req_id} → the echoed MESG (its msg_id) or
+ * EROR → the outcome at once, the socket closed after a linger.
  */
 export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }) => {
   const appId = SENDBIRD_APP_ID;
@@ -284,23 +306,48 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
   });
   const protocol = new URLSearchParams({ x: JSON.stringify({ token }).replace(':"', ': "') }).toString().slice(2);
   const reqId = randomUUID().toUpperCase();
+  const pauseMs = typingPauseMs(text);
   return new Promise<SendOutcome>((resolve) => {
     let sent = false;
     let settled = false;
+    let typing: NodeJS.Timeout | null = null;
     const ws = new WebSocket(`wss://ws-${lower}.sendbird.com/?${params}`, [protocol], { origin: 'https://totalbattle.com' });
     const finish = (outcome: SendOutcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (typing) clearTimeout(typing);
       ws.removeAllListeners();
       ws.on('error', () => {});
-      ws.close();
+      // Sent: stay connected a little while, as a client does; anything else closes now.
+      const linger = outcome.status === 'sent' ? LINGER_MIN_MS + Math.round(Math.random() * (LINGER_MAX_MS - LINGER_MIN_MS)) : 0;
+      if (linger) setTimeout(() => ws.close(), linger).unref();
+      else ws.close();
       resolve(outcome);
     };
     // Before the MESG went out nothing was posted (refused); after, silence
     // means it may have been (unknown — never resend).
     const fail = (error: string) => finish(sent ? { status: 'unknown', error } : { status: 'refused', error });
-    const timer = setTimeout(() => fail('chat socket timed out'), TIMEOUT_MS);
+    const timer = setTimeout(() => fail('chat socket timed out'), TIMEOUT_MS + pauseMs);
+    const sendMesg = () => {
+      typing = null;
+      if (settled) return;
+      const mesg = {
+        channel_url: channelUrl, message: text, data: '', custom_type: 'user', mention_type: 'users',
+        mentioned_user_ids: [], req_id: reqId, request_id: reqId,
+      };
+      // From the moment the frame is handed to the socket, the message may
+      // be out: every later failure is `unknown`, never a resend.
+      try {
+        sent = true;
+        ws.send(`MESG${JSON.stringify(mesg)}\n`, (err) => {
+          if (err) finish({ status: 'unknown', error: `chat socket send: ${err.message}` });
+        });
+      } catch (err) {
+        sent = false;
+        finish({ status: 'refused', error: `chat socket send: ${(err as Error).message}` });
+      }
+    };
     ws.on('message', (raw) => {
       const frame = raw.toString();
       const cmd = frame.slice(0, 4);
@@ -308,21 +355,8 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
       try { body = JSON.parse(frame.slice(4)) as Record<string, unknown>; } catch { /* not JSON */ }
       if (cmd === 'LOGI') {
         if (!body.key) return finish({ status: 'refused', error: `chat login refused: ${String(body.message ?? 'no session key')}` });
-        const mesg = {
-          channel_url: channelUrl, message: text, data: '', custom_type: 'user', mention_type: 'users',
-          mentioned_user_ids: [], req_id: reqId, request_id: reqId,
-        };
-        // From the moment the frame is handed to the socket, the message may
-        // be out: every later failure is `unknown`, never a resend.
-        try {
-          sent = true;
-          ws.send(`MESG${JSON.stringify(mesg)}\n`, (err) => {
-            if (err) finish({ status: 'unknown', error: `chat socket send: ${err.message}` });
-          });
-        } catch (err) {
-          sent = false;
-          finish({ status: 'refused', error: `chat socket send: ${(err as Error).message}` });
-        }
+        // Written, not pasted: the message goes after a person's typing time.
+        if (!sent && !typing) typing = setTimeout(sendMesg, pauseMs);
         return;
       }
       const echoed = body.req_id === reqId || body.request_id === reqId;

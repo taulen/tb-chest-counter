@@ -97,7 +97,7 @@ function renderAccountInvites(root, box, clanId, data) {
     data.sendingDisabled ? t('Chat sending is switched off on this server (CHAT_SEND_DISABLED): nothing is answered.') : '',
     !data.scannerKnown ? t("The scanner account isn't known yet; it is read at the clan's next scan.") : '',
     // Our account is muted (the game's anti-spam), not the players: nothing goes out until then.
-    data.chatPause ? t('The game muted the scanner account’s chat at {at}. Nothing is sent until {until}; codes wait and go out after that.', {
+    data.chatPause ? t('The game muted the scanner account’s chat at {at}. Nothing is sent until {until}; messages wait and go out after that.', {
       at: data.chatPause.mutedAt ? formatDate(new Date(data.chatPause.mutedAt).toISOString()) : '—',
       until: formatDate(new Date(data.chatPause.until).toISOString()),
     }) : '',
@@ -116,11 +116,12 @@ function renderAccountInvites(root, box, clanId, data) {
   });
 
   const progress = welcomeProgressText(data.welcomeProgress, s);
+  const perDay = data.welcomeLimits?.perDay ?? 3;
   const welcomeRow = settingRow({
-    title: `<span id="${welcomeLabelId}">${t('Send members a code')}</span>`,
-    desc: t('The scanner account messages each member without an account once, then everyone who joins. One message every 10 minutes at most.'),
+    title: `<span id="${welcomeLabelId}">${t('Send members a welcome')}</span>`,
+    desc: t('The scanner account greets each member without an account once, then everyone who joins, and tells them to message it “help” — never a code: that comes only when they ask. At most {n} a day, an hour or more apart.', { n: perDay }),
     state: progress ? escapeHtml(progress) : '',
-    note: s.welcomeMode === 'on' ? '' : `⚠ ${t('Not tried live yet. Dry run lists who would get a code and sends nothing.')}`,
+    note: s.welcomeMode === 'on' ? '' : `⚠ ${t('Dry run lists who would get a welcome and sends nothing.')}`,
     control: `<div class="invite-segmented" role="radiogroup" aria-labelledby="${welcomeLabelId}">
         ${WELCOME_MODES.map((m) => `<button type="button" role="radio" class="invite-segmented-btn${s.welcomeMode === m ? ' is-active' : ''}" aria-checked="${s.welcomeMode === m}" data-welcome-mode="${m}">${welcomeModeLabel(m)}</button>`).join('')}
       </div>`,
@@ -147,6 +148,7 @@ function renderAccountInvites(root, box, clanId, data) {
         <li>${t('Words that ask for a code: {words}', { words: keywords })}</li>
         <li>${t('Only members on the roster get a code. It lasts 72 hours, works once, and a player gets at most one every 10 minutes.')}</li>
         <li>${t('The scanner account sends the codes, so its own player never gets one.')}</li>
+        <li>${t('A welcome never carries a code or the site: it says what TB Chest Counter is and to message “help”, which explains how to sign in. Its wording is different every time.')}</li>
         <li>${t('On the Join page the code creates their account linked to their player, sets a new password, or adds this clan to their account.')}</li>
         <li>${t('Roles follow the game: the {leader} and {superior} ranks are admins here, everyone else a member. Someone who leaves the clan in the game loses access until they are back.', { leader: escapeHtml(gameRankName(1)), superior: escapeHtml(gameRankName(2)) })}</li>
         <li>${t('The game blocks links, so messages spell the site out and tell players to pick “{label}”.', { label: escapeHtml(t('Have a code? Join here')) })}</li>
@@ -157,8 +159,8 @@ function renderAccountInvites(root, box, clanId, data) {
   const would = s.welcomeMode === 'dry-run' ? (data.wouldGetCode || []) : [];
   const wouldTable = s.welcomeMode === 'dry-run' ? `
     <details class="invite-how" data-section-key="clan-invites-would">
-    <summary>${escapeHtml(tn(would.length, '{n} member would get a code', '{n} members would get a code', { n: would.length }))}</summary>
-    <p class="ui-sub">${t('Dry run: nothing is sent. Switch to On to send these, one every 10 minutes.')}</p>
+    <summary>${escapeHtml(tn(would.length, '{n} member would get a welcome', '{n} members would get a welcome', { n: would.length }))}</summary>
+    <p class="ui-sub">${escapeHtml(t('Dry run: nothing is sent. Switch to On to send these, at most {n} a day.', { n: perDay }))}</p>
     ${would.length ? `<div class="table-wrap invite-would">
       <table class="data-table account-invite-would">
         <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Joined')}</th></tr></thead>
@@ -171,7 +173,7 @@ function renderAccountInvites(root, box, clanId, data) {
 
   const welcomesTable = s.welcomeMode !== 'dry-run' && (data.welcomes || []).length ? `
     <details class="invite-how" data-section-key="clan-invites-welcomes">
-    <summary>${t('Codes for members')} · ${data.welcomes.length}</summary>
+    <summary>${t('Welcomes sent')} · ${data.welcomes.length}</summary>
     <div class="table-wrap invite-would">
       <table class="data-table account-invite-welcomes">
         <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Joined')}</th><th scope="col">${t('Sent')}</th><th scope="col">${t('Status')}</th><th scope="col">${t('Account')}</th></tr></thead>
@@ -237,8 +239,8 @@ function renderAccountInvites(root, box, clanId, data) {
       const due = (s.welcomeBacklogAt ? p?.due : p?.backlogDue) ?? 0;
       if (mode === 'on' && due > 0) {
         const ok = await confirmDialog(
-          tn(due, 'The scanner account will message {n} member a code, one every 10 minutes.', 'The scanner account will message {n} members a code, one every 10 minutes.', { n: due }),
-          { title: t('Send members a code'), confirmLabel: t('Switch on') },
+          tn(due, 'The scanner account will greet {n} member, at most {perDay} a day.', 'The scanner account will greet {n} members, at most {perDay} a day.', { n: due, perDay: data.welcomeLimits?.perDay ?? 3 }),
+          { title: t('Send members a welcome'), confirmLabel: t('Switch on') },
         );
         if (!ok) return;
       }
@@ -433,7 +435,7 @@ function welcomeProgressText(p, s) {
   if (!s.welcomeBacklogAt) {
     return tn(p.backlogDue, '{n} current member without an account would get one first.', '{n} current members without an account would get one first.', { n: p.backlogDue });
   }
-  const sent = t('Codes sent: {sent} of {total}', { sent: p.sent, total: p.total });
+  const sent = t('Welcomes sent: {sent} of {total}', { sent: p.sent, total: p.total });
   const skipped = p.skipped ? ` · ${tn(p.skipped, '{n} could not be sent', '{n} could not be sent', { n: p.skipped })}` : '';
   const paused = s.welcomeMode !== 'on' && p.due ? ` · ${t('paused')}` : '';
   return `${sent}${skipped}${paused}`;
@@ -450,16 +452,18 @@ function welcomeAccountHtml(w) {
     return `<span class="invite-on invite-account"${when}>✓ ${memberLink(w.memberId, w.account)}</span>`;
   }
   if (w.status !== 'sent') return '';
-  const expired = w.codeExpiresAt && Date.parse(w.codeExpiresAt) < Date.now();
+  // A welcome since Nov 29 2026 carries no code: nothing to expire, just no account yet.
+  if (!w.codeExpiresAt) return `<span class="muted-copy">– ${escapeHtml(t('No account yet'))}</span>`;
+  const expired = Date.parse(w.codeExpiresAt) < Date.now();
   return expired
     ? `<span class="muted-copy">○ ${escapeHtml(t('Code expired'))}</span>`
     : `<span class="muted-copy">– ${escapeHtml(t('Not used yet'))}</span>`;
 }
 
-/** A welcome code's outcome, glyph + words. */
+/** A welcome's outcome, glyph + words. */
 function welcomeStatusText(status, reason) {
-  if (status === 'sent') return `✓ ${t('Code sent')}`;
-  if (status === 'dry-run') return `○ ${t('Would get a code (dry run)')}`;
+  if (status === 'sent') return `✓ ${t('Sent')}`;
+  if (status === 'dry-run') return `○ ${t('Would get a welcome (dry run)')}`;
   if (status === 'waiting' || status === 'sending') return `◐ ${t('Waiting to send')}`;
   if (status === 'unknown') return `? ${t('May have been sent (not resent)')}`;
   const why = {

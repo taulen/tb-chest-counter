@@ -20,6 +20,8 @@ import {
   welcomeCandidates,
   withdrawManualCode,
   WELCOME_DRY_RUN_LIMIT,
+  WELCOME_MAX_PER_DAY,
+  WELCOME_MIN_GAP_MS,
   type ManualCodeBlocker,
 } from '../../../data/repositories/account-invite-repo.js';
 import { getUserById, logAction } from '../../../data/repositories/user-repo.js';
@@ -78,6 +80,8 @@ export function createAccountInvitesRouter(): Router {
       scannerPlayer: scanner?.name ?? null,
       linkedAccounts: linksForClan(id).filter((l) => l.onRoster).length,
       welcomeProgress: welcomeProgress(id),
+      // Welcomes: at most this many a day, at least this far apart (plus a jitter).
+      welcomeLimits: { perDay: WELCOME_MAX_PER_DAY, gapMinutes: WELCOME_MIN_GAP_MS / 60_000 },
       // Who asked and what happened — never a code (only its hash is kept).
       recent: recentInviteRequests(id, 15).map((r) => ({
         requestedAt: r.requestedAt,
@@ -86,10 +90,10 @@ export function createAccountInvitesRouter(): Router {
         status: r.status,
         reason: r.reason,
       })),
-      // Every code sent so far (a few hundred at most), newest first: a list of
-      // only the latest 15 hid most of a scan's batch.
+      // Every welcome sent so far (a few hundred at most), newest first: a list
+      // of only the latest 15 hid most of a scan's batch.
       welcomes: recentWelcomes(id, 1000),
-      // Dry run: everyone switching "Send members a code" on would message now,
+      // Dry run: everyone switching "Send members a welcome" on would message now,
       // shown at once (no scan needed). Live mode lists its sends above instead.
       wouldGetCode: getInviteSettings(id).welcomeMode === 'dry-run'
         ? welcomeCandidates(id, 0, { backlog: true, live: true, limit: WELCOME_DRY_RUN_LIMIT })

@@ -53,7 +53,8 @@ after it; a Dragon evolution may only show at the next daily read.
 
 - **Each member's milestone is posted once, ever**: `level_milestones` is
   unique per (clan, player, kind, level).
-- **At most one message an hour** (`MIN_POST_GAP_MS`). What comes up
+- **At most one message every 3 hours** (`MIN_POST_GAP_MS`; an hour until
+  Nov 29 2026, made rarer after the scanner's 24-hour mute). What comes up
   meanwhile waits and goes in the next one.
 - **One message, never split**: the digest's ceiling (898 characters /
   1,114 bytes). Members that don't fit wait for the next message.
