@@ -40,6 +40,7 @@ import {
   defaultSiteNameFor,
   siteNameFor,
   spacedSiteName,
+  welcomeLeaderName,
   welcomeText,
 } from '../../src/scheduler/chat-invites.js';
 import { assertInviteChannel, sendInviteMessage, type SendOutcome } from '../../src/game-protocol/chat-send.js';
@@ -296,11 +297,15 @@ describe('welcomes for new members', () => {
     expect(s.sent.map((x) => x.channelUrl)).toEqual(['dm-tb:21', 'dm-tb:20']);
     // Nov 28 2026: muted 24 h one second after the 8th welcome CODE. The code
     // and the site now only go to a player who asks.
-    for (const { text } of s.sent) {
+    for (const [i, { text }] of s.sent.entries()) {
       expect(text, text).toContain('"help"');
       expect(text, text).toContain('TB Chest Counter');
       expect(codeIn(text), text).toBe('');
       expect(text, text).not.toMatch(/cwb|fyi|72 hours/i);
+      // Personal (their name) and open about being a bot: questions go to the Leader or a Superior.
+      expect(text, text).toContain(i === 0 ? 'New' : 'OldTimer');
+      expect(text, text).toMatch(/automat|bot/i);
+      expect(text, text).toMatch(/Leader[\s\S]*Superior/);
     }
     expect(codes()).toBe(0);
     expect(welcomeProgress(1)).toMatchObject({ sent: 2, due: 0, total: 2 });
@@ -636,19 +641,25 @@ describe('welcomes for new members', () => {
       }
       // The welcome (unasked): what it is and the word to send — no code, no
       // site, and never a name that looks like a link.
-      for (const [clanName, playerName, replyWord] of [
-        ['cwb.fyi', 'New', 'help'],
-        ['Normal Clan', 'www.spam.com', 'code'],
-        ['A Very Long Clan Name Indeed Of The Realm', 'Ж'.repeat(30), 'help'],
+      for (const [clanName, playerName, leaderName, replyWord] of [
+        ['cwb.fyi', 'New', 'LizDidntDoIt', 'help'],
+        ['Normal Clan', 'www.spam.com', 'www.boss.com', 'code'],
+        ['A Very Long Clan Name Indeed Of The Realm', 'Ж'.repeat(40), 'Щ'.repeat(40), 'help'],
+        ['Normal Clan', 'New', null, 'help'],
       ] as const) {
-        const text = welcomeText({ clanName, playerName, replyWord }, r);
+        const text = welcomeText({ clanName, playerName, leaderName, replyWord }, r);
         expect(text, text).not.toMatch(linky);
         expect(text.length, text).toBeLessThanOrEqual(400);
         expect(text, text).toContain('TB Chest Counter');
         expect(text, text).toContain('taulen');
         expect(text, text).toContain(`"${replyWord}"`);
         expect(codeIn(text), text).toBe('');
-        expect(text, text).not.toMatch(/cwb|spam|72 hours/i);
+        expect(text, text).not.toMatch(/cwb|spam|boss|72 hours/i);
+        // Always: it is automated, questions go to the Leader (by name when usable) or a Superior.
+        expect(text, text).toMatch(/automat|bot/i);
+        expect(text, text).toMatch(/Leader[\s\S]*Superior/);
+        if (playerName === 'New') expect(text, text).toContain('New');
+        if (leaderName === 'LizDidntDoIt') expect(text, text).toContain('LizDidntDoIt');
       }
     }
     expect(inviteReplyText('ABCDEFGH', siteNameFor(1), () => 0)).toContain('Go to cwb . fyi');
@@ -662,6 +673,20 @@ describe('welcomes for new members', () => {
     const s = sender();
     await sendWelcomeCodes(1, wopts(s, api([member(21, 'New')])));
     expect(s.sent[0].text).not.toMatch(linky);
+  });
+
+  it('names the clan’s Leader — never our own scanner account, never to the Leader themselves, never a guess between two', () => {
+    gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
+    expect(welcomeLeaderName(1, 21)).toBeNull();
+    gamePlayer(1, 40, 'Chief', 1, 1, T0s - 86400);
+    expect(welcomeLeaderName(1, 21)).toBe('Chief');
+    // The board's name wins (a hand rename).
+    getDb().prepare("INSERT INTO members (clan_id, name, normalized_name, first_seen, last_seen, is_active, game_player_id) VALUES (1, 'Chief Renamed', 'chief renamed', 'x', 'x', 1, 40)").run();
+    expect(welcomeLeaderName(1, 21)).toBe('Chief Renamed');
+    expect(welcomeLeaderName(1, 40)).toBeNull();
+    expect(welcomeText({ clanName: 'Normal Clan', playerName: 'New', leaderName: 'Chief Renamed', replyWord: 'help' })).toContain('Chief Renamed');
+    getDb().prepare("INSERT INTO clan_scan_accounts (clan_id, account, player_id, source, updated_at) VALUES (1, ?, 40, 'scan', 'x')").run(SCANNER);
+    expect(welcomeLeaderName(1, 21)).toBeNull();
   });
 
   it('finds the chat account from the player’s own lines first, else a member whose id AND name match', () => {

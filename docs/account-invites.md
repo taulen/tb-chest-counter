@@ -112,14 +112,23 @@ repeats.
   the site, both door labels word for word, 72 hours, single use. E.g.
   `Your TB Chest Counter code (the clan tracker by taulen): ABCD-EFGH. Go to cwb . fyi and pick "Have a code? Join here" (signed in: "Add a clan with a code" in your account menu) within 72 hours. It works once.`
 - **The welcome** (unasked) is built to be **different every time** (user,
-  Nov 29 2026, "a lot more random"): a greeting out of 15 (with the player's
-  name, the clan's, both or neither), sometimes a wave, sometimes a lower-case
-  start; one of 8 lines on TB Chest Counter (always the name and "taulen");
-  sometimes one of 6 on what it does; one of 7 asks for `"help"` (5 for
-  `"code"`); sometimes a closer; a space or a line break between them;
-  sometimes no final full stop. Thousands of shapes, ~100–250 characters
-  (players' own DMs average 68; ours averaged 126). A name that looks like a
-  link is never used. E.g. `Hi Kael, welcome to CWB! We use TB Chest Counter, the clan tracker by taulen. Reply "help" for the commands and how to log in.`
+  Nov 29 2026, "a lot more random"): a greeting **with the player's name**
+  (11 of them, some with the clan's name too; the 5 name-less ones only when
+  the name can't be used), sometimes a wave, sometimes a lower-case start; one
+  of 8 lines on TB Chest Counter (always the name and "taulen"); sometimes one
+  of 6 on what it does; one of 7 asks for `"help"` (5 for `"code"`);
+  sometimes a closer; and **always last, one of 7 notes that it is
+  automated**: questions go to **the Leader, by name** ("our Leader
+  LizDidntDoIt" / "LizDidntDoIt (our Leader)"), or a Superior — the bot only
+  answers commands, and a question would otherwise never get a reply (user:
+  "might backfire, but good to be open about it"). The Leader is the roster's
+  one rank-1 player by the board's name (`welcomeLeaderName`); not named when
+  there are several, when it is one of our scanner accounts, or when the
+  welcome goes to the Leader. A space or a line break between the parts,
+  sometimes no final full stop; 236–387 characters (median ~300). Too long
+  (long names): the optional parts go first, then the clan's name, then the
+  player's. A name that looks like a link is never used. E.g.
+  `Hi Fibur, nice to have you here. We use TB Chest Counter, the clan tracker by taulen. Write "help" here and I'll show you the commands and how to sign in. Enjoy! This message is automated: for questions, ask LizDidntDoIt (our Leader) or one of the Superiors. I only answer commands.`
 
 ## Who gets an answer (the safety rules)
 

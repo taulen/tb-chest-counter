@@ -17,6 +17,7 @@ exports.hasWaitingInviteRequests = hasWaitingInviteRequests;
 exports.answerInviteRequests = answerInviteRequests;
 exports.processInviteRequests = processInviteRequests;
 exports.welcomeText = welcomeText;
+exports.welcomeLeaderName = welcomeLeaderName;
 exports.findChatAccount = findChatAccount;
 exports.sendWelcomeCodes = sendWelcomeCodes;
 /**
@@ -491,23 +492,27 @@ async function processInviteRequests(clanId, opts) {
 // players are still due once it is switched on.
 /** Anything a chat filter could read as a link: a scheme, www, or name.tld with no spaces. */
 exports.LINK_LIKE = /https?:|www|[a-z0-9-]\.[a-z]{2,}/i;
-// Each greeting names what it needs; one is picked from those whose names are usable.
+// Each greeting names what it needs. The player's name is in every one that
+// can have it (user, Nov 29 2026: "more personal"); the name-less ones are only
+// for a name that can't be used (it looks like a link, or is absurdly long).
+// None starts with the name, so a lower-case start never lowers the name.
 const W_GREETINGS = [
-    { clan: true, text: ({ clan }) => `Welcome to ${clan}!` },
-    { clan: true, player: true, text: ({ player, clan }) => `Welcome to ${clan}, ${player}!` },
-    { clan: true, player: true, text: ({ player, clan }) => `Hi ${player}, welcome to ${clan}!` },
+    { player: true, clan: true, text: ({ player, clan }) => `Hi ${player}, welcome to ${clan}!` },
+    { player: true, clan: true, text: ({ player, clan }) => `Welcome to ${clan}, ${player}!` },
+    { player: true, clan: true, text: ({ player, clan }) => `Hi ${player}! Good to have you in ${clan}.` },
+    { player: true, clan: true, text: ({ player, clan }) => `Hey ${player}! Glad you made it to ${clan}.` },
+    { player: true, clan: true, text: ({ player, clan }) => `Hello ${player}, and welcome to ${clan}.` },
+    { player: true, text: ({ player }) => `Welcome, ${player}!` },
     { player: true, text: ({ player }) => `Hey ${player}, welcome aboard!` },
     { player: true, text: ({ player }) => `Welcome aboard, ${player}!` },
-    { clan: true, player: true, text: ({ player, clan }) => `Hi ${player}! Good to have you in ${clan}.` },
     { player: true, text: ({ player }) => `Hello ${player}, glad you joined us.` },
-    { clan: true, text: ({ clan }) => `Glad you made it to ${clan}!` },
-    { clan: true, text: ({ clan }) => `Good to see you in ${clan}.` },
     { player: true, text: ({ player }) => `Hi ${player}, nice to have you here.` },
+    { player: true, text: ({ player }) => `Good to see you, ${player}!` },
+    { clan: true, text: ({ clan }) => `Welcome to ${clan}!` },
+    { clan: true, text: ({ clan }) => `Glad you made it to ${clan}!` },
     { text: () => 'Welcome!' },
     { text: () => 'Hi, and welcome to the clan!' },
     { text: () => 'Hey there, welcome!' },
-    { text: () => 'Hello and welcome to the clan.' },
-    { text: () => 'Welcome to the clan!' },
 ];
 const W_WAVES = [' 👋', ' 🙂', ' :)'];
 const W_INTROS = [
@@ -548,42 +553,107 @@ const W_ASKS = {
     ],
 };
 const W_CLOSERS = ['Have fun!', 'Enjoy!', 'Good luck out there!', 'See you around!', 'Happy hunting!', '🙂', '👍'];
+/**
+ * The last line, always: the message is automated, and questions go to the
+ * clan's Leader — by name when known — or a Superior (the game's own rank
+ * names): the bot only answers commands, so a question to it would never get a
+ * reply (user, Nov 29 2026: "might backfire, but good to be open about it";
+ * "maybe also include the actual name of the leader").
+ */
+const W_NOTES = [
+    (l) => `This message is automated: for questions, ask ${l} or one of the Superiors. I only answer commands.`,
+    (l) => `(Automated message. Questions? Ask ${l} or a Superior: I only reply to commands.)`,
+    (l) => `I'm a bot, so I can't answer questions: ask ${l} or a Superior instead.`,
+    (l) => `Heads-up: this account is automated. For anything else, ask ${l} or one of the Superiors.`,
+    (l) => `This was sent automatically. If you have questions, ${l} and the Superiors can help; I only understand commands.`,
+    (l) => `Sent automatically. Questions go to ${l} or a Superior, not to me: I only reply to commands.`,
+    (l) => `Just so you know, I'm automated: for anything else, please ask ${l} or a Superior.`,
+];
+/** How the note names the Leader: never at the start of a sentence, so always lower-case "our"/"the". */
+const W_LEADS = [(n) => `our Leader ${n}`, (n) => `${n} (our Leader)`];
+const NO_LEAD = 'the Leader';
 /** A name usable in a welcome: no link-like text, nothing that breaks a line, not absurdly long. */
 function welcomeName(name) {
     const n = name.replace(/\s+/g, ' ').trim();
     return n && n.length <= 40 && !exports.LINK_LIKE.test(n) ? n : '';
 }
 /**
- * The welcome message: a greeting, what TB Chest Counter is (by taulen), maybe
- * what it does, the word to send ("help" — it explains signing in — or "code"
- * where chat commands are off), maybe a closer. No code, no site, no link.
+ * The welcome message: a greeting with the player's name, what TB Chest
+ * Counter is (by taulen), maybe what it does, the word to send ("help" — it
+ * explains signing in — or "code" where chat commands are off), maybe a
+ * closer, and always last that it is automated and questions go to the Leader
+ * or a Superior. No code, no site, no link.
  *
  * Every part has several wordings, some parts come or go, the separator is a
  * space or a line break, a greeting may lose its capital or the last sentence
  * its full stop — so no two welcomes are alike, as a person's wouldn't be
  * (user, Nov 29 2026: "make the message a lot more random from 1 time to
- * another"). A name that looks like a link is never used.
+ * another"). A name that looks like a link is never used. Too long (long
+ * names): the optional parts go first, then the clan's name, then the
+ * player's.
  */
 function welcomeText(p, rand = Math.random) {
     const names = { player: welcomeName(p.playerName ?? ''), clan: welcomeName(p.clanName) };
+    const leader = welcomeName(p.leaderName ?? '');
     const chance = (x) => rand() < x;
-    const usable = W_GREETINGS.filter((g) => (!g.player || names.player) && (!g.clan || names.clan));
-    let greet = pick(usable, rand).text(names);
-    if (chance(0.2))
-        greet += pick(W_WAVES, rand);
-    if (chance(0.15))
-        greet = greet[0].toLowerCase() + greet.slice(1);
-    const parts = [greet, pick(W_INTROS, rand)];
-    if (chance(0.45))
-        parts.push(pick(W_WHATS, rand));
-    parts.push(pick(W_ASKS[p.replyWord], rand));
-    if (chance(0.35))
-        parts.push(pick(W_CLOSERS, rand));
-    const last = parts.length - 1;
-    if (chance(0.3) && parts[last].endsWith('.'))
-        parts[last] = parts[last].slice(0, -1);
-    const text = parts.join(chance(0.3) ? '\n' : ' ');
-    return text.length <= chat_send_js_1.MAX_INVITE_REPLY_CHARS ? text : `Welcome! ${W_INTROS[0]} ${W_ASKS[p.replyWord][0]}`;
+    const greetings = W_GREETINGS.filter((g) => (names.player ? g.player : !g.player) && (!g.clan || names.clan));
+    const choice = {
+        greet: pick(greetings, rand),
+        wave: chance(0.2) ? pick(W_WAVES, rand) : '',
+        lower: chance(0.15),
+        intro: pick(W_INTROS, rand),
+        what: chance(0.45) ? pick(W_WHATS, rand) : '',
+        ask: pick(W_ASKS[p.replyWord], rand),
+        closer: chance(0.35) ? pick(W_CLOSERS, rand) : '',
+        note: pick(W_NOTES, rand)(leader ? pick(W_LEADS, rand)(leader) : NO_LEAD),
+        dropStop: chance(0.3),
+        sep: chance(0.3) ? '\n' : ' ',
+        noteOwnLine: chance(0.5),
+    };
+    const build = (c) => {
+        let greet = c.greet.text(names) + c.wave;
+        if (c.lower)
+            greet = greet[0].toLowerCase() + greet.slice(1);
+        const body = [greet, c.intro, c.what, c.ask, c.closer].filter(Boolean).join(c.sep);
+        const note = c.dropStop && c.note.endsWith('.') ? c.note.slice(0, -1) : c.note;
+        return `${body}${c.sep === '\n' || c.noteOwnLine ? '\n' : ' '}${note}`;
+    };
+    const fits = (t) => t.length <= chat_send_js_1.MAX_INVITE_REPLY_CHARS;
+    const full = build(choice);
+    if (fits(full))
+        return full;
+    const lean = { ...choice, what: '', closer: '', wave: '' };
+    const fallbacks = [
+        lean.greet,
+        names.player ? W_GREETINGS.find((g) => g.player && !g.clan) : undefined,
+        W_GREETINGS.find((g) => !g.player && !g.clan),
+    ];
+    for (const greet of fallbacks) {
+        if (!greet)
+            continue;
+        const text = build({ ...lean, greet });
+        if (fits(text))
+            return text;
+    }
+    return `Welcome! ${W_INTROS[0]} ${W_ASKS[p.replyWord][0]} ${W_NOTES[0](NO_LEAD)}`;
+}
+/**
+ * The clan's Leader to name in a welcome: the roster's one rank-1 player (by
+ * the board's name — a hand rename wins), or null — none or several on the
+ * roster, the Leader is one of our own scanner accounts (the bot would say
+ * "ask me"), or the welcome goes to the Leader.
+ */
+function welcomeLeaderName(clanId, recipientPlayerId) {
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT gp.player_id AS playerId,
+            COALESCE((SELECT m.name FROM members m WHERE m.clan_id = gp.clan_id AND m.game_player_id = gp.player_id
+                       ORDER BY m.is_active DESC, m.id DESC LIMIT 1), gp.name) AS name
+       FROM game_players gp
+      WHERE gp.clan_id = ? AND gp.in_clan = 1 AND gp.role = 1
+        AND NOT EXISTS (SELECT 1 FROM clan_scan_accounts sa WHERE sa.player_id = gp.player_id)
+      LIMIT 2`).all(clanId);
+    if (rows.length !== 1 || rows[0].playerId === recipientPlayerId)
+        return null;
+    return rows[0].name || null;
 }
 /**
  * The new member's chat account: the one their own stored chat lines come
@@ -758,7 +828,7 @@ async function runWelcome(clanId, opts) {
         if (!(0, account_invite_repo_js_1.reserveWelcomeSend)(clanId, c, chatId, channel.url, now()))
             continue;
         (0, chat_send_state_repo_js_1.noteChatSendAttempt)(clanId, now());
-        const outcome = await (0, chat_send_js_1.sendInviteMessage)({ userId: opts.scannerChatId, token, channel, recipientUserId: chatId, text: welcomeText({ clanName: clan.name, playerName: c.name, replyWord }) }, opts.send);
+        const outcome = await (0, chat_send_js_1.sendInviteMessage)({ userId: opts.scannerChatId, token, channel, recipientUserId: chatId, text: welcomeText({ clanName: clan.name, playerName: c.name, leaderName: welcomeLeaderName(clanId, c.playerId), replyWord }) }, opts.send);
         const readMute = chatApi.muteInfo ? () => chatApi.muteInfo(session, channel.url) : undefined;
         const muted = await noteSendOutcome(clanId, outcome, now(), readMute);
         (0, account_invite_repo_js_1.finishWelcomeSend)(clanId, c, outcome, new Date(now()).toISOString(), { muted });
