@@ -25,6 +25,7 @@ import { attachAccountInvites, accountInvitesSectionHtml } from './clan-account-
 import { attachChatCommands, chatCommandsSectionHtml } from './clan-chat-commands.js';
 import { attachDragonCoins, dragonCoinsSectionHtml } from './clan-dragon-coins.js';
 import { attachBattleReports, battleReportsSectionHtml } from './clan-battle-reports.js';
+import { attachLevelMilestones, levelMilestonesSectionHtml } from './clan-level-milestones.js';
 import {
   computeGameWindowDates, customWeekStart, CUSTOM_WEEK_MAX_DAYS, CUSTOM_WEEK_MIN_DAYS, formatPeriodLabel,
   isCustomWeek, isTinmanWeek, parseCustomWeek, weekdayName, weekLengthDays,
@@ -749,6 +750,7 @@ export async function renderClans(el, refreshClanIndicator, requested) {
 
   // The in-game chat digest section loads when opened (fresh element per render).
   for (const clan of clans) attachChatDigest(el, clan.id);
+  for (const clan of clans) attachLevelMilestones(el, clan.id);
   for (const clan of clans) attachAccountInvites(el, clan.id);
   for (const clan of clans) attachChatCommands(el, clan.id);
   for (const clan of clans) attachDragonCoins(el, clan.id);
@@ -1285,6 +1287,7 @@ function renderClanCard(clan, isSuperAdmin, defaultScanIntervalMinutes, defaultP
         </div>
         <div class="clan-tab-panel" data-clan-panel="game"${tab === 'game' ? '' : ' hidden'}>
 ${chatDigestSectionHtml(clan.id)}
+${levelMilestonesSectionHtml(clan.id)}
 ${chatCommandsSectionHtml(clan.id)}
 ${accountInvitesSectionHtml(clan.id)}
 ${dragonCoinsSectionHtml(clan.id)}

@@ -3015,6 +3015,57 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // v146 — Level-ups in chat (docs/level-milestones.md): a member's new
+    // G/M/S/E tier, crypt level or Dragon evolution, posted into one group
+    // chat the admins pick, several in one message.
+    //   level_milestone_settings  per clan: on/off (and since when — nothing
+    //                             seen before is posted), the chat, the language;
+    //   level_milestones          one row per member per milestone EVER
+    //                             (unique), so a level-up is posted once;
+    //   level_milestone_posts     every message, reserved as `sending` before
+    //                             it goes out (an `unknown` one is never resent).
+    version: 146,
+    sql: `
+      CREATE TABLE IF NOT EXISTS level_milestone_settings (
+        clan_id INTEGER PRIMARY KEY REFERENCES clans(id),
+        enabled INTEGER NOT NULL DEFAULT 0,
+        enabled_at TEXT,
+        channel_url TEXT,
+        channel_name TEXT NOT NULL DEFAULT '',
+        language TEXT NOT NULL DEFAULT 'en',
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS level_milestone_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        channel_url TEXT NOT NULL,
+        channel_name TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        message_id INTEGER,
+        text TEXT NOT NULL,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_level_milestone_posts_clan ON level_milestone_posts(clan_id, created_at);
+      CREATE TABLE IF NOT EXISTS level_milestones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        player_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        from_level INTEGER,
+        to_level INTEGER NOT NULL,
+        seen_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        post_id INTEGER,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (clan_id, player_id, kind, to_level)
+      );
+      CREATE INDEX IF NOT EXISTS idx_level_milestones_status ON level_milestones(clan_id, status, seen_at);
+    `,
+  },
 ];
 
 /**

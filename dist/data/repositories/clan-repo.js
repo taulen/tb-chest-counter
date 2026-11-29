@@ -680,6 +680,10 @@ function deleteClan(id) {
         // Dragon Coins back to members (v140).
         db.prepare('DELETE FROM dragon_coin_returns WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM dragon_coin_return_settings WHERE clan_id = ?').run(id);
+        // Level-ups in chat (v146).
+        db.prepare('DELETE FROM level_milestones WHERE clan_id = ?').run(id);
+        db.prepare('DELETE FROM level_milestone_posts WHERE clan_id = ?').run(id);
+        db.prepare('DELETE FROM level_milestone_settings WHERE clan_id = ?').run(id);
         // Battle reports shared in the clan's chats (v143). The reports themselves
         // (battle_reports) belong to no clan: another clan may have seen the same one.
         db.prepare('DELETE FROM battle_report_shares WHERE clan_id = ?').run(id);

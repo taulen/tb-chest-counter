@@ -11,6 +11,7 @@ import { createAccountInvitesRouter } from './clans/account-invites.js';
 import { createChatCommandsRouter } from './clans/chat-commands.js';
 import { createDragonCoinReturnsRouter } from './clans/dragon-coin-returns.js';
 import { createBattleReportsRouter } from './clans/battle-reports.js';
+import { createLevelMilestonesRouter } from './clans/level-milestones.js';
 
 /**
  * `/api/clans` is split into sub-routers, composed here. Each
@@ -33,6 +34,7 @@ export function createClansRouter(scanLoop?: ScanLoop): Router {
   router.use(createChatCommandsRouter());
   router.use(createDragonCoinReturnsRouter());
   router.use(createBattleReportsRouter());
+  router.use(createLevelMilestonesRouter());
 
   return router;
 }

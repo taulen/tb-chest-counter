@@ -13,6 +13,7 @@ const account_invites_js_1 = require("./clans/account-invites.js");
 const chat_commands_js_1 = require("./clans/chat-commands.js");
 const dragon_coin_returns_js_1 = require("./clans/dragon-coin-returns.js");
 const battle_reports_js_1 = require("./clans/battle-reports.js");
+const level_milestones_js_1 = require("./clans/level-milestones.js");
 /**
  * `/api/clans` is split into sub-routers, composed here. Each
  * sub-router owns its own concerns and installs its own `:clanId`
@@ -33,6 +34,7 @@ function createClansRouter(scanLoop) {
     router.use((0, chat_commands_js_1.createChatCommandsRouter)());
     router.use((0, dragon_coin_returns_js_1.createDragonCoinReturnsRouter)());
     router.use((0, battle_reports_js_1.createBattleReportsRouter)());
+    router.use((0, level_milestones_js_1.createLevelMilestonesRouter)());
     return router;
 }
 //# sourceMappingURL=clans.js.map

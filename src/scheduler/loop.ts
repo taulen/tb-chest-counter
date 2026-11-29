@@ -900,6 +900,17 @@ export class ScanLoop {
       const { runChatDigest } = await import('./chat-digest.js');
       const digestNote = await runChatDigest(clanId, { client: capture.data.client, rolloverUtcHour: this.config.gameDayRolloverUtcHour });
       if (digestNote) log.info(`Clan #${clanId} ${digestNote}`);
+      // Members' new G/M/S/E tiers, crypt levels and Dragon evolutions, into
+      // the clan's chosen group chat (opt-in; after the city pass above; at
+      // most one message an hour — level-milestones.ts). Never throws.
+      {
+        const { getLevelMilestoneSettings } = await import('../data/repositories/level-milestone-repo.js');
+        if (getLevelMilestoneSettings(clanId).enabled) {
+          const { runLevelMilestones } = await import('./level-milestones.js');
+          const levelNote = await runLevelMilestones(clanId, { client: capture.data.client });
+          if (levelNote) log.info(`Clan #${clanId} ${levelNote}`);
+        }
+      }
       // Account invites: answer keyword DMs to the scanner account with a
       // join code, on this scan's game session (opt-in per clan; replies only
       // to the player who asked, in their private chat — chat-invites.ts).

@@ -152,6 +152,10 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'game_players.clan_id',
     'game_raw_snapshots.clan_id',
     'game_scan_comparisons.clan_id',
+    // Level-ups in chat (v146).
+    'level_milestone_posts.clan_id',
+    'level_milestone_settings.clan_id',
+    'level_milestones.clan_id',
     'member_guards_reports.clan_id',
     'member_level_reports.clan_id',
     'members.clan_id',
@@ -396,6 +400,16 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
   db.prepare(
     `INSERT INTO chat_digest_posts (clan_id, game_date, sent_game_date, channel_url, status, text, created_at, updated_at) VALUES (?, '2026-11-15', '2026-11-16', 'sendbird_group_channel_1', 'sent', 'x', ?, ?)`,
   ).run(clanId, now, now);
+  // Level-ups in chat (v146).
+  db.prepare(
+    `INSERT INTO level_milestone_settings (clan_id, enabled, enabled_at, channel_url, channel_name, updated_at) VALUES (?, 1, ?, 'sendbird_group_channel_1', 'CWB • Carter', ?)`,
+  ).run(clanId, now, now);
+  const levelPost = db.prepare(
+    `INSERT INTO level_milestone_posts (clan_id, channel_url, status, text, created_at, updated_at) VALUES (?, 'sendbird_group_channel_1', 'sent', 'x', ?, ?) RETURNING id`,
+  ).get(clanId, now, now) as { id: number };
+  db.prepare(
+    `INSERT INTO level_milestones (clan_id, player_id, kind, from_level, to_level, seen_at, status, post_id, created_at) VALUES (?, 1, 'guardsmen', 5, 6, ?, 'posted', ?, ?)`,
+  ).run(clanId, now, levelPost.id, now);
   db.prepare(
     `INSERT INTO game_player_captains (clan_id, player_id, captain_id, level, stars, xp, slot, first_seen, last_seen) VALUES (?, 1, 28, 164, 4, 198223137312, 2, ?, ?)`,
   ).run(clanId, now, now);

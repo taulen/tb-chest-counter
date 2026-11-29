@@ -259,7 +259,7 @@ export function digestRows(clanId: number, dayStartMs: number, dayEndMs: number)
 }
 
 /** The group chat a clan's settings point at, among the chats its scanner account is in. */
-export function resolveTargetChannel(settings: ChatDigestSettings, channels: PostableChannel[]): PostableChannel | null {
+export function resolveTargetChannel(settings: Pick<ChatDigestSettings, 'channelUrl' | 'channelName'>, channels: PostableChannel[]): PostableChannel | null {
   if (settings.channelUrl) return channels.find((c) => c.url === settings.channelUrl) ?? null;
   const name = settings.channelName.trim();
   return name ? channels.find((c) => c.name.trim() === name) ?? null : null;
