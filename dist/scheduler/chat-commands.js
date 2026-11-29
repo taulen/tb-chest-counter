@@ -893,6 +893,11 @@ async function answerChatCommands(clanId, opts) {
             return sent;
         if (tried > 0)
             await sleep(exports.COMMAND_SEND_GAP_MS + Math.round(Math.random() * exports.COMMAND_SEND_JITTER_MS));
+        // Muted (the game's text box would be disabled): nothing goes, the command waits.
+        const session = opts.chatSession;
+        const readMute = session ? () => (opts.muteInfo ?? chat_js_1.myMuteInfo)(session, channel.url) : undefined;
+        if (await (0, chat_invites_js_1.mutedBeforeSend)(clanId, readMute, now()))
+            return sent;
         if (!(0, chat_command_repo_js_1.reserveCommandSend)(req.id, now()))
             continue;
         tried++;
@@ -902,8 +907,6 @@ async function answerChatCommands(clanId, opts) {
         const outcome = inGroup
             ? await (0, chat_send_js_1.sendGroupCommandReply)({ userId: opts.scannerChatId, token, channel, allowedUrl: (0, chat_command_repo_js_1.commandGroupChannel)(clanId), text }, opts.send)
             : await (0, chat_send_js_1.sendCommandReply)({ userId: opts.scannerChatId, token, channel, recipientUserId: req.senderChatId, text }, opts.send);
-        const session = opts.chatSession;
-        const readMute = session ? () => (opts.muteInfo ?? chat_js_1.myMuteInfo)(session, channel.url) : undefined;
         const muted = await (0, chat_invites_js_1.noteSendOutcome)(clanId, outcome, now(), readMute);
         (0, chat_command_repo_js_1.finishCommandSend)(req.id, outcome, { muted });
         if (muted)

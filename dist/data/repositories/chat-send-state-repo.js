@@ -7,10 +7,15 @@ exports.noteChatSendAttempt = noteChatSendAttempt;
 exports.noteChatSent = noteChatSent;
 exports.noteChatMuted = noteChatMuted;
 exports.noteMuteEnd = noteMuteEnd;
+exports.noteMuteSeen = noteMuteSeen;
 /**
  * The scanner account's own messages, per clan (v131): when it last sent an
- * invite DM (welcome codes keep WELCOME_MIN_GAP_MS apart), and a pause after
- * the game muted it.
+ * invite DM (welcomes keep their gap from it), and a pause after the game
+ * muted it. A pause holds for every clan scanned through the same account
+ * (chatPausedUntil): the game mutes an account, not a clan. Every sender asks
+ * the chat service before each message too (chat-invites.ts mutedBeforeSend),
+ * so a mute is normally seen before anything is tried, as the game client
+ * sees it.
  *
  * The game mutes an account that sends too many messages — on Nov 18 2026,
  * CWB's scanner after 20 welcome codes in three minutes, for about an hour.
@@ -41,9 +46,17 @@ function save(clanId, s, nowMs) {
      ON CONFLICT (clan_id) DO UPDATE SET last_send_at = excluded.last_send_at, paused_until = excluded.paused_until,
        muted_at = excluded.muted_at, mute_count = excluded.mute_count, last_error = excluded.last_error, updated_at = excluded.updated_at`).run(clanId, s.lastSendAt, s.pausedUntil, s.mutedAt, s.muteCount, s.lastError, new Date(nowMs).toISOString());
 }
-/** When the clan's sending may start again, while a mute's pause runs; null when nothing is paused. */
+/**
+ * When the clan's sending may start again, while a mute's pause runs; null
+ * when nothing is paused. The game mutes an ACCOUNT, not a clan: a pause noted
+ * for any clan scanned through the same account (clan_scan_accounts.account,
+ * the chat user) pauses this one too — every clan on a muted account stops.
+ */
 function chatPausedUntil(clanId, nowMs = Date.now()) {
-    const until = getChatSendState(clanId).pausedUntil;
+    const r = (0, database_js_1.getDb)().prepare(`SELECT MAX(paused_until) AS until FROM chat_send_state
+      WHERE clan_id = ?
+         OR clan_id IN (SELECT b.clan_id FROM clan_scan_accounts a JOIN clan_scan_accounts b ON b.account = a.account WHERE a.clan_id = ?)`).get(clanId, clanId);
+    const until = r?.until ?? null;
     return until !== null && until > nowMs ? until : null;
 }
 /** An invite DM is about to go out (stamped before the send, whatever comes of it). */
@@ -80,6 +93,28 @@ function noteMuteEnd(clanId, endsAt, nowMs = Date.now()) {
         return s.pausedUntil ?? nowMs;
     const pausedUntil = endsAt + exports.MUTE_END_MARGIN_MS;
     save(clanId, { ...s, pausedUntil }, nowMs);
+    return pausedUntil;
+}
+/**
+ * The chat service says the account is muted, asked BEFORE a send (nothing
+ * was tried): pause to the mute's end plus the margin, or — no end given —
+ * the backoff's guess. A mute already paused for keeps its start and count.
+ * Returns when sending may start again.
+ */
+function noteMuteSeen(clanId, endAt, nowMs = Date.now()) {
+    const s = getChatSendState(clanId);
+    const already = s.pausedUntil !== null && s.pausedUntil > nowMs;
+    const until = endAt !== null && endAt > nowMs
+        ? endAt + exports.MUTE_END_MARGIN_MS
+        : nowMs + exports.MUTE_BACKOFF_MS[Math.min(s.muteCount, exports.MUTE_BACKOFF_MS.length - 1)];
+    const pausedUntil = Math.max(until, s.pausedUntil ?? 0);
+    save(clanId, {
+        ...s,
+        pausedUntil,
+        mutedAt: already ? s.mutedAt : nowMs,
+        muteCount: already ? s.muteCount : s.muteCount + 1,
+        lastError: 'muted (seen before sending — nothing tried)',
+    }, nowMs);
     return pausedUntil;
 }
 //# sourceMappingURL=chat-send-state-repo.js.map

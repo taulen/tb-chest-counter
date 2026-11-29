@@ -108,7 +108,7 @@ import {
   type SocketSender,
 } from '../game-protocol/chat-send.js';
 import { COMMAND_TEXTS, pluralWord, type CommandTexts, type Forms, type ReplyLanguage } from './chat-command-texts.js';
-import { channelFor, chatAccountMismatch, isInviteKeyword, noteSendOutcome, siteNameFor } from './chat-invites.js';
+import { channelFor, chatAccountMismatch, isInviteKeyword, mutedBeforeSend, noteSendOutcome, siteNameFor } from './chat-invites.js';
 import { childLogger } from '../utils/logger.js';
 import { createCoalescedWarner } from '../utils/log-throttle.js';
 import type { LeaderboardEntry } from '../models/types.js';
@@ -949,6 +949,10 @@ export async function answerChatCommands(clanId: number, opts: CommandRunOptions
     }
     if (!token) return sent;
     if (tried > 0) await sleep(COMMAND_SEND_GAP_MS + Math.round(Math.random() * COMMAND_SEND_JITTER_MS));
+    // Muted (the game's text box would be disabled): nothing goes, the command waits.
+    const session = opts.chatSession;
+    const readMute = session ? () => (opts.muteInfo ?? myMuteInfo)(session, channel.url) : undefined;
+    if (await mutedBeforeSend(clanId, readMute, now())) return sent;
     if (!reserveCommandSend(req.id, now())) continue;
     tried++;
     answered.add(req.playerId!);
@@ -956,8 +960,6 @@ export async function answerChatCommands(clanId: number, opts: CommandRunOptions
     const outcome = inGroup
       ? await sendGroupCommandReply({ userId: opts.scannerChatId, token, channel, allowedUrl: commandGroupChannel(clanId), text }, opts.send)
       : await sendCommandReply({ userId: opts.scannerChatId, token, channel, recipientUserId: req.senderChatId, text }, opts.send);
-    const session = opts.chatSession;
-    const readMute = session ? () => (opts.muteInfo ?? myMuteInfo)(session, channel.url) : undefined;
     const muted = await noteSendOutcome(clanId, outcome, now(), readMute);
     finishCommandSend(req.id, outcome, { muted });
     if (muted) return sent;

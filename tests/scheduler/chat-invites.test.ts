@@ -451,32 +451,49 @@ describe('welcomes for new members', () => {
     expect(welcomes()).toContainEqual({ player_id: 21, status: 'sent', reason: null });
   });
 
-  it('when the chat service says when the mute ends, nothing is tried before then (plus a margin), however long', async () => {
+  it('asks before every send, as the game shows it: muted → nothing is even tried, and sending pauses to the mute’s end plus a margin', async () => {
     setWelcomeMode(1, 'on', T0);
     gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
-    const s = sender([MUTED]);
+    const s = sender();
     const ends = T0 + 5 * 3600_000;
-    const a = { ...api([member(21, 'New')]), muteInfo: vi.fn(async () => ({ muted: true, endAt: ends, raw: '{"is_muted":true}' })) };
-    await sendWelcomeCodes(1, wopts(s, a));
+    // The chat service's own mute info for that chat (what the game client sees: its text box is disabled).
+    const a = { ...api([member(21, 'New')]), muteInfo: vi.fn(async () => (nowMs < ends ? { muted: true, endAt: ends, raw: '{"is_muted":true}' } : { muted: false, endAt: null, raw: '{"is_muted":false}' })) };
+    expect(await sendWelcomeCodes(1, wopts(s, a))).toBe('');
     expect(a.muteInfo).toHaveBeenCalledWith(session, 'dm-tb:21');
+    // Nothing tried: a refused "You are muted." send is something only a bot produces.
+    expect(s.sent).toHaveLength(0);
+    expect(welcomes()).toEqual([]);
     expect(chatPausedUntil(1, nowMs)).toBe(ends + MUTE_END_MARGIN_MS);
+    expect(logged.some((l) => l.includes('seen before sending, nothing was tried'))).toBe(true);
+    // Paused: not even asked again until it is over.
     nowMs = ends;
     await sendWelcomeCodes(1, wopts(s, a));
-    expect(s.sent).toHaveLength(1);
-    // The refusal and what the chat service said are kept in the log.
-    expect(logged.some((l) => l.includes("mute's own end"))).toBe(true);
+    expect(a.muteInfo).toHaveBeenCalledTimes(1);
+    expect(s.sent).toHaveLength(0);
     nowMs = ends + MUTE_END_MARGIN_MS + 1;
     await sendWelcomeCodes(1, wopts(s, a));
-    expect(s.sent).toHaveLength(2);
+    expect(s.sent).toHaveLength(1);
+  });
 
-    // It says "not muted" (the game mutes outside it) or can't be read: the set pause.
-    const b = { ...api([member(21, 'New'), member(22, 'Other')]), muteInfo: vi.fn(async () => { throw new Error('HTTP 403'); }) };
-    gamePlayer(1, 22, 'Other', 4, 1, T0s + 30);
+  it('can’t ask the chat service: nothing is sent this time; a send refused anyway still pauses, to the end it gives', async () => {
+    setWelcomeMode(1, 'on', T0);
+    gamePlayer(1, 21, 'New', 4, 1, T0s + 60);
+    const s = sender();
+    const down = { ...api([member(21, 'New')]), muteInfo: vi.fn(async () => { throw new Error('HTTP 503'); }) };
+    expect(await sendWelcomeCodes(1, wopts(s, down))).toBe('');
+    expect(s.sent).toHaveLength(0);
+    expect(chatPausedUntil(1, nowMs)).toBeNull();
+    expect(logged.some((l) => l.includes('could not ask the chat service whether the scanner account is muted'))).toBe(true);
+
+    // Muted between the question and the send (it happens): the refusal pauses as before.
+    const ends = T0 + 5 * 3600_000;
+    let asked = 0;
+    const racy = { ...api([member(21, 'New')]), muteInfo: vi.fn(async () => (asked++ === 0 ? { muted: false, endAt: null, raw: '{}' } : { muted: true, endAt: ends, raw: '{"is_muted":true}' })) };
     const s2 = sender([MUTED]);
-    nowMs += WELCOME_GAP_AFTER_MUTE_MS + WELCOME_JITTER_MS;
-    await sendWelcomeCodes(1, wopts(s2, b));
+    await sendWelcomeCodes(1, wopts(s2, racy));
     expect(s2.sent).toHaveLength(1);
-    expect(chatPausedUntil(1, nowMs)).toBe(nowMs + MUTE_BACKOFF_MS[0]);
+    expect(chatPausedUntil(1, nowMs)).toBe(ends + MUTE_END_MARGIN_MS);
+    expect(welcomes()).toEqual([{ player_id: 21, status: 'waiting', reason: 'muted' }]);
   });
 
   it('a reply muted is held the same way: back to waiting, the try not counted', async () => {

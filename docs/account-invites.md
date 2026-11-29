@@ -176,6 +176,20 @@ game shows the countdown in its own chat). Then
 ([chat-send-state-repo.ts](../src/data/repositories/chat-send-state-repo.ts),
 `chat_send_state` v131, per clan):
 
+- **Seen before sending, as the game client sees it** (Nov 29 2026): the
+  game shows a muted player the mute and disables the chat's text box, so a
+  person can never even try to send — a refused "You are muted." send is
+  something only a bot produces. So right before EVERY message (replies,
+  welcomes, commands, level-ups, the digest) the sender asks the chat service
+  whether the account is muted in that chat (`mutedBeforeSend` →
+  `myMuteInfo`). Muted → nothing is tried and the pause runs to the mute's own
+  end + 2 min (`noteMuteSeen`); it can't be read → nothing is sent this time,
+  the next run asks again; no chat session to ask with → the send goes, as
+  before. A refusal can then only come from a mute that starts between the
+  question and the send — handled as below.
+- **Every clan on the account stops**: the game mutes an account, not a clan,
+  so `chatPausedUntil` holds a pause noted for any clan scanned through the
+  same account (`clan_scan_accounts.account`).
 - **Everything stops at once** — code replies, welcomes, command replies,
   level-ups and the daily digest ([chat-digest.md](chat-digest.md)) — and nothing is tried again
   before the pause is over: trying while muted only adds to it. No scan is
@@ -186,9 +200,9 @@ game shows the countdown in its own chat). Then
   runs to exactly then **plus 2 minutes**. If it says not muted (the game may
   mute outside the chat service's channel mutes) or can't be read, a set
   pause: **75 min**, then **3 h**, **12 h**, **24 h** for mutes in a row; a
-  message that gets through starts that over. UNCONFIRMED LIVE: the first
-  mute's log line (System page) keeps the refusal frame and the mute info as
-  the chat service gave them — read it to learn which applied.
+  message that gets through starts that over. CONFIRMED LIVE Nov 28 2026:
+  the chat service gave the 24-hour mute's end (CWB's pause ran to exactly
+  end_at + 2 min).
 - **The player stays due:** the welcome goes back to `waiting` (reason
   `muted`) and a reply's request to `pending` (its code withdrawn), the try
   **not counted** — before this, three muted tries marked 10 players

@@ -44,7 +44,7 @@ import {
 } from '../data/repositories/chat-digest-repo.js';
 import { getDb } from '../data/database.js';
 import { chatPausedUntil } from '../data/repositories/chat-send-state-repo.js';
-import { noteSendOutcome } from './chat-invites.js';
+import { mutedBeforeSend, noteSendOutcome } from './chat-invites.js';
 import { gameDateFor } from '../utils/game-day.js';
 import { resolveEntries } from '../utils/log-buffer.js';
 import { childLogger } from '../utils/logger.js';
@@ -374,6 +374,12 @@ async function runChatDigestInner(clanId: number, opts: ChatDigestRunOptions): P
   const { text, shown } = formatChatDigest(rows, sch.gameDate, settings.entries, settings.language);
   if (!shown) return test ? done('chat digest test not sent: nothing collected that day') : '';
 
+  // Muted (the game's text box would be disabled): nothing goes; a later scan posts it.
+  const muteSession = chatSessionFor(clanId);
+  const readMute = muteSession ? () => myMuteInfo(muteSession, target.url) : undefined;
+  if (await mutedBeforeSend(clanId, readMute, now)) {
+    return test ? done('chat digest test not sent: the game has the scanner account\'s chat muted') : '';
+  }
   const reserved = reserveDigestPost({
     clanId, gameDate: sch.gameDate, sentGameDate: sch.sentGameDate, channelUrl: target.url, channelName: target.name,
     text, trigger: test ? 'test' : 'scheduled',
@@ -390,8 +396,7 @@ async function runChatDigestInner(clanId: number, opts: ChatDigestRunOptions): P
     return done('chat digest failed: no chat token');
   }
   const outcome = await postToGroupChat({ userId: opts.client.suid, token, channel: target, text }, opts.send);
-  const muteSession = chatSessionFor(clanId);
-  await noteSendOutcome(clanId, outcome, now, muteSession ? () => myMuteInfo(muteSession, target.url) : undefined);
+  await noteSendOutcome(clanId, outcome, now, readMute);
   if (outcome.status === 'sent') {
     finishDigestPost(reserved.id, outcome);
     resolveEntries(digestWarningKey(clanId));

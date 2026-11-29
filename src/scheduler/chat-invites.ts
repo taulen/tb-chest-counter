@@ -64,7 +64,7 @@ import { commandGroupChannel, getChatCommandSettings } from '../data/repositorie
 import { listChannelMembers, myMuteInfo, openPrivateChat, type ChatChannel, type ChatMember, type ChatSession, type MuteInfo } from '../game-protocol/chat.js';
 import { chatSenderPlayerId } from '../game-protocol/chat-text.js';
 import { MAX_INVITE_REPLY_CHARS, assertCommandGroupChannel, assertInviteChannel, chatSendingDisabled, isMutedRefusal, sendInviteMessage, type SendOutcome, type SocketSender } from '../game-protocol/chat-send.js';
-import { chatPausedUntil, getChatSendState, noteChatMuted, noteChatSendAttempt, noteChatSent, noteMuteEnd } from '../data/repositories/chat-send-state-repo.js';
+import { chatPausedUntil, getChatSendState, noteChatMuted, noteChatSendAttempt, noteChatSent, noteMuteEnd, noteMuteSeen } from '../data/repositories/chat-send-state-repo.js';
 import { loadConfig } from '../config/index.js';
 import { readEnvValue } from '../config/persistent-env.js';
 import { resolveEntries } from '../utils/log-buffer.js';
@@ -121,6 +121,43 @@ export async function noteSendOutcome(
     `Clan #${clanId}: the game muted the scanner account's chat (${outcome.error}) — nothing is sent until ${new Date(until).toISOString()}`
       + ` (${known ? "the mute's own end, plus 2 min" : 'its end unknown: a set pause'}); codes and the digest wait and go out after.`
       + ` Refusal: ${outcome.status === 'refused' && outcome.detail ? outcome.detail : '–'}; mute info: ${said || '–'}`,
+  );
+  return true;
+}
+
+/**
+ * Asked right BEFORE every message (replies, welcomes, commands, the digest,
+ * level-ups): is OUR scanner account muted in that chat? The game client
+ * knows — its chat shows the mute and the text box is disabled — so a person
+ * can never even try to send while muted; a refused "You are muted." send is
+ * something only a bot produces (user, Nov 29 2026). The chat service's own
+ * mute info (`myMuteInfo`) reported the Nov 28 2026 mute with its exact end,
+ * so it is asked first:
+ *   - muted → nothing is sent, and the clan's sending (every clan on that
+ *     account — chatPausedUntil) pauses to the mute's end plus a margin;
+ *   - it can't be read → nothing is sent this time; the next run asks again;
+ *   - no way to ask (no chat session) → the send goes, as before.
+ * Returns true when the send must NOT go.
+ */
+export async function mutedBeforeSend(
+  clanId: number,
+  readMute: (() => Promise<MuteInfo>) | undefined,
+  nowMs: number,
+): Promise<boolean> {
+  if (!readMute) return false;
+  let info: MuteInfo;
+  try {
+    info = await readMute();
+  } catch (err) {
+    quietWarner.warn(`mutecheck:${clanId}`, `Clan #${clanId}: could not ask the chat service whether the scanner account is muted — nothing sent this time, the next run asks again: ${String(err)}`);
+    return true;
+  }
+  if (!info.muted) return false;
+  const until = noteMuteSeen(clanId, info.endAt, nowMs);
+  log.warn(
+    { noAlert: true, resolveKey: chatMutedWarningKey(clanId) },
+    `Clan #${clanId}: the game has the scanner account's chat muted — seen before sending, nothing was tried; nothing is sent until ${new Date(until).toISOString()}`
+      + ` (${info.endAt !== null ? "the mute's own end, plus 2 min" : 'its end unknown: a set pause'}). Mute info: ${info.raw}`,
   );
   return true;
 }
@@ -474,6 +511,11 @@ export async function answerInviteRequests(clanId: number, opts: InviteRunOption
       return sent;
     }
     if (!token) return sent;
+    // Muted (the game's text box would be disabled): nothing goes, the request waits.
+    const session = opts.chatSession;
+    const target = channel;
+    const readMute = session ? () => (opts.muteInfo ?? myMuteInfo)(session, target.url) : undefined;
+    if (await mutedBeforeSend(clanId, readMute, now())) return sent;
     const reserved = reserveInviteSend(req.id, now());
     if (!reserved) continue;
     noteChatSendAttempt(clanId, now());
@@ -481,8 +523,6 @@ export async function answerInviteRequests(clanId: number, opts: InviteRunOption
       { userId: opts.scannerChatId, token, channel, recipientUserId: req.senderChatId, text: inviteReplyText(reserved.code, siteNameFor(clanId)) },
       opts.send,
     );
-    const session = opts.chatSession;
-    const readMute = session ? () => (opts.muteInfo ?? myMuteInfo)(session, channel.url) : undefined;
     const muted = await noteSendOutcome(clanId, outcome, now(), readMute);
     finishInviteSend(req.id, reserved.codeId, outcome, undefined, { muted });
     if (muted) return sent;
@@ -898,13 +938,15 @@ async function runWelcome(clanId: number, opts: WelcomeRunOptions): Promise<stri
       break;
     }
     if (!token) break;
+    // Muted (the game's text box would be disabled): nothing goes, the player stays due.
+    const readMute = chatApi.muteInfo ? () => chatApi.muteInfo!(session, channel.url) : undefined;
+    if (await mutedBeforeSend(clanId, readMute, now())) return '';
     if (!reserveWelcomeSend(clanId, c, chatId, channel.url, now())) continue;
     noteChatSendAttempt(clanId, now());
     const outcome = await sendInviteMessage(
       { userId: opts.scannerChatId, token, channel, recipientUserId: chatId, text: welcomeText({ clanName: clan.name, playerName: c.name, leaderName: welcomeLeaderName(clanId, c.playerId), replyWord }) },
       opts.send,
     );
-    const readMute = chatApi.muteInfo ? () => chatApi.muteInfo!(session, channel.url) : undefined;
     const muted = await noteSendOutcome(clanId, outcome, now(), readMute);
     finishWelcomeSend(clanId, c, outcome, new Date(now()).toISOString(), { muted });
     if (muted) return '';

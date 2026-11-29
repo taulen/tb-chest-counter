@@ -186,10 +186,12 @@ export interface MuteInfo {
 /**
  * The session user's own mute in `channelUrl` — the chat service's "my muted
  * info" (`GET /group_channels/<url>/mute/<user>`: is_muted, end_at,
- * remaining_duration). Read after a send is refused "You are muted." to learn
- * when the mute ends. UNCONFIRMED LIVE (Nov 18 2026): the game may mute
- * outside the chat service's own channel mutes, in which case this says
- * `muted: false` and the caller falls back to its own pause.
+ * remaining_duration). Asked BEFORE every send (chat-invites.ts
+ * mutedBeforeSend — the game client knows it is muted and disables its text
+ * box, so we never try a send it couldn't), and after a send is refused
+ * "You are muted." to learn when the mute ends. CONFIRMED LIVE Nov 28 2026:
+ * it reported the game's 24-hour mute of CWB's scanner with its end (the pause
+ * ran to exactly end_at + 2 min).
  */
 export async function myMuteInfo(s: ChatSession, channelUrl: string): Promise<MuteInfo> {
   const r = await api<{ is_muted?: boolean; end_at?: number; remaining_duration?: number; start_at?: number; description?: string }>(

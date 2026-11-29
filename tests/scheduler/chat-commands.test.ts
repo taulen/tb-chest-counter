@@ -215,6 +215,36 @@ describe('answering', () => {
     setChatCommandsEnabled(1, true, T0 - 60_000);
   });
 
+  it('asks the chat service before every reply: muted (as the game shows it) → nothing tried, the command waits', async () => {
+    dm(1, 'tb:11', 11, 'me', T0);
+    const s = sender();
+    const ends = T0 + 2 * HOUR;
+    const muteInfo = vi.fn(async () => ({ muted: true, endAt: ends as number | null, raw: '{"is_muted":true}' }));
+    const chatSession = { appId: 'x', userId: SCANNER, key: 'k' };
+    await processChatCommands(1, { ...opts(s), chatSession, muteInfo });
+    expect(muteInfo).toHaveBeenCalledTimes(1);
+    expect(s.sent).toHaveLength(0);
+    expect(requests()).toEqual([{ command: 'me', status: 'pending', reason: null, player_id: 11 }]);
+    expect(chatPausedUntil(1, nowMs)).toBe(ends + 2 * 60_000);
+    // Paused: nothing asked or tried again until it is over.
+    await processChatCommands(1, { ...opts(s), chatSession, muteInfo });
+    expect(muteInfo).toHaveBeenCalledTimes(1);
+    nowMs = ends + 2 * 60_000 + 1;
+    muteInfo.mockResolvedValue({ muted: false, endAt: null, raw: '{"is_muted":false}' });
+    await processChatCommands(1, { ...opts(s), chatSession, muteInfo });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('the game mutes an account, not a clan: a pause stops every clan scanned through the same account', async () => {
+    getDb().prepare("INSERT INTO clan_scan_accounts (clan_id, account, player_id, source, updated_at) VALUES (1, 'tb:acct', 99, 'scan', 'x'), (2, 'tb:acct', 99, 'scan', 'x')").run();
+    expect(chatPausedUntil(2, T0)).toBeNull();
+    const until = noteChatMuted(1, 'chat refused the message: You are muted.', T0);
+    expect(chatPausedUntil(2, T0)).toBe(until);
+    getDb().prepare("UPDATE clan_scan_accounts SET account = 'tb:other' WHERE clan_id = 2").run();
+    expect(chatPausedUntil(2, T0)).toBeNull();
+    expect(chatPausedUntil(1, T0)).toBe(until);
+  });
+
   it('a roster member asking in their 1:1 chat gets their week back there, once', async () => {
     const url = dm(1, 'tb:11', 11, 'me', T0);
     const s = sender();
@@ -755,7 +785,8 @@ describe('the digest group chat', () => {
 
   describe('"code" asked in the group chat', () => {
     const session = { key: 'k', userId: SCANNER } as never;
-    const inviteOpts = (s: ReturnType<typeof sender>, openChat = vi.fn()) => ({ scannerChatId: SCANNER, chatToken: async () => 'tok', send: s.fn, now, chatSession: session, openChat });
+    const inviteOpts = (s: ReturnType<typeof sender>, openChat = vi.fn()) => ({ scannerChatId: SCANNER, chatToken: async () => 'tok', send: s.fn, now, chatSession: session, openChat,
+      muteInfo: async () => ({ muted: false, endAt: null, raw: '{"is_muted":false}' }) });
     const inviteRows = () => getDb().prepare('SELECT status, reason FROM chat_invite_requests ORDER BY id').all();
     beforeEach(() => {
       setInvitesEnabled(1, true, T0 - HOUR);

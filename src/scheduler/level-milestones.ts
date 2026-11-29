@@ -57,7 +57,7 @@ import { resolveEntries } from '../utils/log-buffer.js';
 import { childLogger } from '../utils/logger.js';
 import { chatSessionFor } from './chat-capture.js';
 import { resolveTargetChannel } from './chat-digest.js';
-import { noteSendOutcome } from './chat-invites.js';
+import { mutedBeforeSend, noteSendOutcome } from './chat-invites.js';
 
 const log = childLogger('level-milestones');
 
@@ -322,6 +322,10 @@ async function runInner(clanId: number, opts: LevelMilestoneRunOptions): Promise
     settings.language,
   );
   if (!ids.length) return note('nothing fits in one message');
+  // Muted (the game's text box would be disabled): nothing goes; they wait for the next message.
+  const muteSession = chatSessionFor(clanId);
+  const readMute = muteSession ? () => myMuteInfo(muteSession, target.url) : undefined;
+  if (await mutedBeforeSend(clanId, readMute, now)) return note("the game has the scanner account's chat muted");
   const reserved = reserveMilestonePost({ clanId, channelUrl: target.url, channelName: target.name, text, milestoneIds: ids, minGapMs: MIN_POST_GAP_MS }, now);
   if ('blocked' in reserved) return note(reserved.blocked);
 
@@ -334,8 +338,7 @@ async function runInner(clanId: number, opts: LevelMilestoneRunOptions): Promise
     return note('no chat token');
   }
   const outcome = await postToGroupChat({ userId: opts.client.suid, token, channel: target, text }, opts.send);
-  const muteSession = chatSessionFor(clanId);
-  await noteSendOutcome(clanId, outcome, now, muteSession ? () => myMuteInfo(muteSession, target.url) : undefined);
+  await noteSendOutcome(clanId, outcome, now, readMute);
   if (outcome.status === 'sent') {
     finishMilestonePost(reserved.id, outcome);
     resolveEntries(milestonesWarningKey(clanId));
