@@ -3,7 +3,7 @@
 // actions.
 
 import { api, apiPost, apiPut, apiDelete, mustOk } from '../lib/api.js';
-import { $, esc, formatDate, formatRelativeTime, notify, confirmDialog, selectDialog, contentModal, memberHash } from '../lib/ui.js';
+import { $, esc, formatDate, formatDateShort, formatRelativeTime, notify, confirmDialog, selectDialog, contentModal, memberHash } from '../lib/ui.js';
 import { getCurrentUser } from '../lib/state.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { avatarHtml } from '../lib/avatar.js';
@@ -769,11 +769,17 @@ export async function renderUsers(el) {
   const people = users.filter((u) => u.role !== 'superadmin');
   const linkedCount = people.filter((u) => gameLinkFor(u)).length;
   const adminCount = people.filter((u) => u.role === 'admin').length;
-  const stat = (n, label) => `<div class="ui-tile span-3 users-stat"><div class="ui-big">${Number(n).toLocaleString()}</div><div class="ui-stat-label">${esc(label)}</div></div>`;
+  // Inactive (the server's isAccountBlocked): every player of theirs left the
+  // clan in the game, so the account can't sign in until one is back. Listed
+  // last, with the status where the role would be — nothing to delete.
+  const inactiveCount = people.filter((u) => u.inactive).length;
+  const rows = [...users.filter((u) => !u.inactive), ...users.filter((u) => u.inactive)];
+  const inactiveWhy = t('Inactive accounts can no longer sign in: their player left the clan in the game. They work again by themselves if the player rejoins, so there is no need to delete them.');
+  const stat = (n, label, sub = '') => `<div class="ui-tile span-3 users-stat"><div class="ui-big">${Number(n).toLocaleString()}</div><div class="ui-stat-label">${esc(label)}</div>${sub ? `<div class="ui-sub">${esc(sub)}</div>` : ''}</div>`;
 
   el.innerHTML = `
     <div class="ui-grid users-stats">
-      ${stat(people.length, t('Accounts'))}
+      ${stat(people.length, t('Accounts'), inactiveCount ? tn(inactiveCount, '{n} inactive', '{n} inactive') : '')}
       ${stat(linkedCount, t('Linked to a player'))}
       ${stat(people.length - linkedCount, t('Not linked'))}
       ${stat(adminCount, t('Admins'))}
@@ -781,7 +787,8 @@ export async function renderUsers(el) {
     <p class="ui-copy users-intro">${isSuperAdmin
       ? t("Create, modify, and remove user accounts. Roles control which pages a user can access.")
       : t("Manage user accounts for your clan. You can grant the User and Admin roles; only superadmins manage instance-wide accounts.")}
-      ${t('Players get their account with a code from the game chat (Clans → Account invites via chat): it is linked to their player, and its role follows their rank — the {leader} and {superior} ranks are admins.', { leader: esc(gameRankName(1)), superior: esc(gameRankName(2)) })}</p>
+      ${t('Players get their account with a code from the game chat (Clans → Account invites via chat): it is linked to their player, and its role follows their rank — the {leader} and {superior} ranks are admins.', { leader: esc(gameRankName(1)), superior: esc(gameRankName(2)) })}
+      ${inactiveCount ? esc(inactiveWhy) : ''}</p>
 
     ${isSuperAdmin ? `<details class="card card-collapsible" data-section-key="users-create" id="usersCreate">
       <summary class="card-header"><h2>${t('Create User')}</h2></summary>
@@ -819,7 +826,7 @@ export async function renderUsers(el) {
           </colgroup>
           <thead><tr><th>${t('Username')}</th><th>${t('Role')}</th><th>${t('Clan')}</th><th>${t('Created')}</th><th>${t('Last Login')}</th><th>${t('Last Visited')}</th><th>${t('Actions')}</th></tr></thead>
           <tbody>
-            ${users.map((u) => {
+            ${rows.map((u) => {
               const isOrphan = u.role !== 'superadmin' && u.clanId === null;
               const isGuest = u.membership === 'guest';
               const isSelf = u.id === currentUser.id;
@@ -861,16 +868,20 @@ export async function renderUsers(el) {
               const removePhoto = !isSelf && u.avatar?.kind === 'photo'
                 ? `<button type="button" class="user-photo-remove" data-action="remove-user-avatar" data-user-id="${u.id}" data-username="${esc(u.username)}">${t('Remove photo')}</button>`
                 : '';
-              return `<tr${isOrphan ? ' class="user-row-orphan"' : ''}>
-              <td data-label="${t('Username')}" data-role="primary"><span class="user-cell">${avatarHtml(u)}<span class="user-cell-text"><span class="mrow-name">${esc(u.username)}${isSelf ? ` <span class="muted-copy">${t('(you)')}</span>` : ''}</span>${gameLinkLine(u)}${removePhoto}</span></span></td>
-              <td data-label="${t('Role')}">
-                <select class="input user-role-select" data-user-id="${u.id}" data-username="${esc(u.username)}" data-current-role="${esc(u.role)}"${isGuest ? ` data-guest-clan-id="${u.clanId}"` : ''} ${roleLocked ? 'disabled' : ''}${link ? ` title="${esc(t('Follows the in-game rank'))}"` : ''}>
+              // An inactive account has no role to speak of until its player is
+              // back (the rank decides it then), so its status stands there instead.
+              const roleCell = u.inactive
+                ? `<span class="user-inactive"><span class="badge-inactive" title="${esc(inactiveWhy)}">${t('Inactive')}</span>${u.inactiveSince ? `<span class="user-inactive-since">${t('since {date}', { date: formatDateShort(u.inactiveSince) })}</span>` : ''}</span>`
+                : `<select class="input user-role-select" data-user-id="${u.id}" data-username="${esc(u.username)}" data-current-role="${esc(u.role)}"${isGuest ? ` data-guest-clan-id="${u.clanId}"` : ''} ${roleLocked ? 'disabled' : ''}${link ? ` title="${esc(t('Follows the in-game rank'))}"` : ''}>
                   ${rowRoles.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
-                </select>
-              </td>
+                </select>`;
+              const rowClass = [isOrphan ? 'user-row-orphan' : '', u.inactive ? 'user-row-inactive' : ''].filter(Boolean).join(' ');
+              return `<tr${rowClass ? ` class="${rowClass}"` : ''}>
+              <td data-label="${t('Username')}" data-role="primary"><span class="user-cell">${avatarHtml(u)}<span class="user-cell-text"><span class="mrow-name">${esc(u.username)}${isSelf ? ` <span class="muted-copy">${t('(you)')}</span>` : ''}</span>${gameLinkLine(u)}${removePhoto}</span></span></td>
+              <td data-label="${t('Role')}"${u.inactive ? ' data-role="metric"' : ''}>${roleCell}</td>
               <td data-label="${t('Clan')}">${clanCell}</td>
               <td data-label="${t('Created')}">${formatDate(u.createdAt)}</td>
-              <td data-label="${t('Last Login')}" data-role="metric">${relativeWithTooltip(u.lastLogin)}</td>
+              <td data-label="${t('Last Login')}"${u.inactive ? '' : ' data-role="metric"'}>${relativeWithTooltip(u.lastLogin)}</td>
               <td data-label="${t('Last Visited')}">${relativeWithTooltip(u.lastVisited)}</td>
               <td class="col-actions">${actionButtons}</td>
             </tr>`;

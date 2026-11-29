@@ -294,7 +294,13 @@ answer the same.
 On the Users page a linked account shows its player under the name ("In game:
 Name · Rank"), its role can't be changed by hand there (409: unlink first),
 and the superadmin can **Unlink** (the account keeps its access as a plain
-grant). Creating accounts by hand is **superadmin-only**; old password
+grant). A paused account (above: every player of theirs left its home clan,
+no other clan took over) is listed **Inactive** — last in the table, the
+status and "since <day>" (the newest `account.left_in_game` for it) in place
+of the role select, counted under the Accounts tile. Nothing is stored for
+it: `inactiveAccounts()` reads the same rule as `isAccountBlocked`, so the
+status ends by itself when a player is back, and an admin never has to delete
+the account to take its access away. Creating accounts by hand is **superadmin-only**; old password
 accounts show "Not linked (old account)" and are never removed automatically.
 
 ## Untested live (Nov 2026)

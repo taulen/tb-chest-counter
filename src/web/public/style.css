@@ -4228,6 +4228,38 @@ details > table {
   border: 1px solid var(--border);
 }
 
+/* Inactive account (every player of theirs left the clan in the game, so it
+   can't sign in until one is back): the status stands where the role select
+   would, with the day it began beneath; the row's name and picture recede. */
+.users-table .user-inactive {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.badge-inactive {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: var(--accent-warn-bg);
+  color: var(--accent-warn-text);
+}
+.users-table .user-inactive-since {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Phone: the status is the row's headline (its metric slot, right-aligned). */
+@media (max-width: 640px) {
+  .users-table td[data-role="metric"] .user-inactive { align-items: flex-end; }
+}
+.users-table tr.user-row-inactive .mrow-name { color: var(--text-muted); }
+.users-table tr.user-row-inactive .user-cell > .avatar { filter: grayscale(1); opacity: 0.6; }
+
 /* Extra-clans editor (Users → Clans): one row per clan, name + role select. */
 .user-clans-editor {
   display: flex;

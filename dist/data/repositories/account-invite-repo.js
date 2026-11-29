@@ -51,6 +51,7 @@ exports.accountForPlayer = accountForPlayer;
 exports.pinnedChatUserFor = pinnedChatUserFor;
 exports.linkedClanRole = linkedClanRole;
 exports.isAccountBlocked = isAccountBlocked;
+exports.inactiveAccounts = inactiveAccounts;
 exports.ensureHomeOnRoster = ensureHomeOnRoster;
 exports.syncLinkedAccounts = syncLinkedAccounts;
 exports.unlinkGameAccount = unlinkGameAccount;
@@ -637,6 +638,26 @@ function isAccountBlocked(userId) {
     return !!(0, database_js_1.getDb)().prepare(`SELECT 1 FROM users u JOIN user_game_links l ON l.user_id = u.id AND l.clan_id = u.clan_id
       WHERE u.id = ? AND u.role <> 'superadmin'
       GROUP BY u.id HAVING SUM(l.on_roster) = 0`).get(userId);
+}
+/**
+ * Every account isAccountBlocked pauses — the Users page lists them as
+ * Inactive — with when it happened: the newest `account.left_in_game` for it
+ * in its home clan (null when the audit holds none). Nothing is stored for
+ * the state itself; it ends by itself when a player of theirs is back.
+ */
+function inactiveAccounts() {
+    const db = (0, database_js_1.getDb)();
+    const rows = db.prepare(`SELECT u.id, u.clan_id FROM users u JOIN user_game_links l ON l.user_id = u.id AND l.clan_id = u.clan_id
+      WHERE u.role <> 'superadmin'
+      GROUP BY u.id HAVING SUM(l.on_roster) = 0`).all();
+    const out = new Map();
+    if (!rows.length)
+        return out;
+    const leftAt = db.prepare(`SELECT MAX(created_at) AS at FROM audit_log
+      WHERE action = 'account.left_in_game' AND clan_id = ? AND json_extract(details, '$.userId') = ?`);
+    for (const r of rows)
+        out.set(r.id, leftAt.get(r.clan_id, r.id).at ?? null);
+    return out;
 }
 /** Give the account `role` in `clanId`: the home role, or an extra-clan grant. */
 function applyClanRole(userId, clanId, role) {

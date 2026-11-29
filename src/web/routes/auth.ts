@@ -8,6 +8,7 @@ import { parseBoundedInt } from '../../utils/parse-int.js';
 import { createPreActionBackup } from '../../utils/db-backup.js';
 import {
   allGameLinks,
+  inactiveAccounts,
   isAccountBlocked,
   linkFor,
   linksForClan,
@@ -298,12 +299,18 @@ export function createAuthRouter(): Router {
       });
       byUser.set(l.userId, list);
     }
+    // Inactive: every player of the account has left its home clan in the
+    // game (and no other clan of theirs took over as home), so it can't sign
+    // in until one is back — isAccountBlocked; nothing to delete or undo.
+    const inactive = inactiveAccounts();
     // Each row's picture as the account shows it in the clan it is listed in
     // (a guest's row is the viewer's clan; the superadmin listing, its home).
     res.json(userRepo.getAllUsers(viewerClan).map((u) => ({
       ...u,
       gameLinks: byUser.get(u.id) ?? [],
       avatar: avatarRepo.resolveAccountAvatar(u, u.clanId),
+      inactive: inactive.has(u.id),
+      inactiveSince: inactive.get(u.id) ?? null,
     })));
   });
 

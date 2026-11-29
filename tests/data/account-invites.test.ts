@@ -12,6 +12,7 @@ import {
   formatCode,
   generateCode,
   hashCode,
+  inactiveAccounts,
   isAccountBlocked,
   linkFor,
   planJoin,
@@ -285,6 +286,26 @@ describe('roles follow the in-game rank, both directions, every scan', () => {
     expect(userRepo.validateSession(userRepo.createSession(id))?.user.clanId).toBe(1);
     expect(audits('account.left_in_game')).toHaveLength(1);
     expect(audits('account.rejoined_in_game')).toHaveLength(1);
+  });
+
+  it('the Users page lists exactly the paused accounts as Inactive, since the day the player left; a return ends it', () => {
+    const gone = linkedAccount(1, 142, 4, 'gone');
+    const stays = linkedAccount(1, 143, 4, 'stays');
+    const moved = linkedAccount(1, 144, 4, 'moved');
+    gamePlayer(2, 145, 'Alt', 4);
+    redeemJoin(issueCode(2, 145), userRepo.getUserById(moved), {}, NOW);
+    expect(inactiveAccounts().size).toBe(0);
+
+    syncLinkedAccounts(1, roster({ 143: 4 }));
+    const inactive = inactiveAccounts();
+    // 'moved' still has clan 2, which became its home: not inactive.
+    expect([...inactive.keys()]).toEqual([gone]);
+    expect(inactive.get(gone)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(inactive.has(stays)).toBe(false);
+    expect(inactive.has(moved)).toBe(false);
+
+    syncLinkedAccounts(1, roster({ 142: 4, 143: 4 }));
+    expect(inactiveAccounts().size).toBe(0);
   });
 
   it('a short roster (a partial read) changes nobody', () => {
