@@ -106,7 +106,8 @@ describe('level-ups — posting', () => {
     ).get(CLAN, name, name.toLowerCase(), iso(T0 - 30 * 86_400_000), iso(T0), playerId) as { id: number };
     return r.id;
   };
-  const noChanges = () => ({ guardsmen: [], specialists: [], engineers: [], monsters: [], crypts: [] });
+  type Change = { from: number; to: number; at: string };
+  const noChanges = (): Record<string, Change[]> => ({ guardsmen: [], specialists: [], engineers: [], monsters: [], crypts: [] });
   const setTier = (memberId: number, kind: 'guardsmen' | 'crypts', from: number, to: number, at: number) => {
     const t = (tiers.map.get(memberId) as { changes: Record<string, unknown[]> } | undefined) ?? { changes: noChanges() };
     t.changes[kind].push({ from, to, at: iso(at) });
