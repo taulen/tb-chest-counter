@@ -11617,6 +11617,10 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .ann-item > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; list-style-position: outside; }
 .ann-headline { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .ann-text { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; }
+/* The Chats page's Translate button (.chat-translate), its translation above the original. */
+.ann-tools { display: flex; justify-content: flex-end; margin-top: 6px; }
+.ann-item .chat-translation { margin: 8px 0 14px; }
+.ann-item .chat-translation .ann-text { margin-top: 2px; }
 .clan-head { gap: 14px; }
 .clan-head-name {
   margin: 0 0 10px;

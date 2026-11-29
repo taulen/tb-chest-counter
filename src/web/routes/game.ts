@@ -59,7 +59,8 @@ import { loadGameNames, type GameNames } from '../../game-protocol/static-data.j
 import { currentGameArt, gameArtUrl } from '../../game-art/index.js';
 import { CLAN_RANKING_ICONS, safeArtName } from '../../game-art/selection.js';
 import { clanLogoUrl } from '../../game-art/clan-logo.js';
-import { listAnnouncements } from '../../data/repositories/battle-report-repo.js';
+import { getAnnouncementText, listAnnouncements } from '../../data/repositories/clan-announcement-repo.js';
+import { SITE_LANGUAGES, TranslateUnavailableError, translateChatLine } from '../../external/translate.js';
 import { itemIconUrls } from '../../game-art/item-icons.js';
 import { CLAN_RANKING_KINDS } from '../../game-protocol/messages.js';
 import { describeArtifact } from '../../game-protocol/artifacts.js';
@@ -566,13 +567,44 @@ export function createGameRouter(): Router {
   });
 
   /**
-   * Clan announcements members shared in the clan's chats (or sent the
-   * scanner account), read from the game's journal, newest first, each with a
-   * one-line headline (docs/battle-reports.md). My Clan → Announcements.
+   * The clan's announcements, read from the scanner account's own journal
+   * (every one lands there; chat links aren't read for them), newest first,
+   * each with a one-line headline (docs/battle-reports.md). My Clan → Announcements.
    */
   router.get('/clan/announcements', (req, res) => {
     const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ''), 10) || 50, 1), 200);
     res.json({ announcements: listAnnouncements(req.clanId!, limit) });
+  });
+
+  /**
+   * One announcement translated into the viewer's site language — the
+   * Translate button, on request only, the same way as the Chats page's
+   * (external/translate.ts). The text is read from the store (clan-scoped),
+   * never taken from the request. `same: true` when it is already in that language.
+   */
+  router.post('/clan/announcements/translate', async (req, res) => {
+    const entryId = String(req.body?.entryId ?? '');
+    const lang = String(req.body?.lang ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(entryId) || !SITE_LANGUAGES.has(lang)) {
+      res.status(400).json({ error: 'entryId and a site language are required' });
+      return;
+    }
+    const text = getAnnouncementText(req.clanId!, entryId);
+    if (text === null) {
+      res.status(404).json({ error: 'No such announcement' });
+      return;
+    }
+    if (!/\p{L}/u.test(text)) {
+      res.json({ from: null, text, same: true });
+      return;
+    }
+    try {
+      const tr = await translateChatLine(`ann:${entryId}`, text, lang);
+      res.json({ from: tr.from, text: tr.text, same: tr.from === lang || tr.text.trim() === text.trim() });
+    } catch (err) {
+      if (!(err instanceof TranslateUnavailableError)) throw err;
+      res.status(503).json({ error: 'Translation is not available right now. Try again later.' });
+    }
   });
 
   /**

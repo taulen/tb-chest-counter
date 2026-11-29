@@ -31,7 +31,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatDateShort, formatGameDayShort, memberLink } from '../lib/ui.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, languageName } from '../lib/i18n.js';
 import { loadGameArt, resourceIconUrl } from '../lib/game-art.js';
 import {
   subTabsHtml, tileHtml, statTileHtml, statTilesHtml, tableCardHtml, emptyHtml,
@@ -189,17 +189,6 @@ function signed(n, format = fmt) {
 /** A plain one-sentence note where a section has nothing to show yet. */
 function noteTile(text) {
   return `<div class="ui-tile span-12 clan-note">${emptyHtml(text)}</div>`;
-}
-
-/** The language's own name in the viewer's language ("en_US" → "English (United States)"). */
-function languageName(code) {
-  if (!code) return '';
-  try {
-    const ui = document.documentElement.lang || 'en';
-    return new Intl.DisplayNames([ui], { type: 'language' }).of(code.replace('_', '-')) || code;
-  } catch {
-    return code;
-  }
 }
 
 export async function renderClan(content) {

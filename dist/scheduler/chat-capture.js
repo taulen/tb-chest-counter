@@ -16,7 +16,9 @@ exports.maybeScanForChatReplies = maybeScanForChatReplies;
  * forward from the switch-on (chat-commands.ts commandGroupRead) — and the
  * group chats the clan reads battle reports from (v143, clan_report_chats).
  * Battle reports linked in any of them are opened between scans on the
- * journal token of the clan's last login (battle-reports.ts).
+ * journal token of the clan's last login (battle-reports.ts); clan
+ * announcements come from the scanner account's own journal on the same
+ * token (clan-announcements.ts), not from chat.
  *
  *   - Every scan, on the game session it just signed in with, asks the game for
  *     a chat token, signs in to the chat service and syncs (refreshChatSession).
@@ -45,6 +47,7 @@ const event_poller_js_1 = require("./event-poller.js");
 const battle_report_repo_js_1 = require("../data/repositories/battle-report-repo.js");
 const chat_digest_repo_js_1 = require("../data/repositories/chat-digest-repo.js");
 const battle_reports_js_1 = require("./battle-reports.js");
+const clan_announcements_js_1 = require("./clan-announcements.js");
 const log = (0, logger_js_1.childLogger)('chat');
 const pollWarner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
 /** Channel kinds we keep: the clan chat and private messages. */
@@ -252,6 +255,24 @@ async function readSharedReports(clanId, chat) {
         log.warn({ noAlert: true }, `Clan #${clanId}: battle reports not read this time: ${String(err)}`);
     }
 }
+/**
+ * Clan announcements, read from the scanner account's own journal on the same
+ * token (clan-announcements.ts) — never from chat links. Never pauses polling.
+ */
+async function readAnnouncements(clanId, chat) {
+    if (!chat.journalToken)
+        return;
+    try {
+        const r = await (0, clan_announcements_js_1.readJournalAnnouncements)(clanId, chat.journalToken);
+        if (r.tokenBad)
+            chat.journalToken = null;
+        if (r.note)
+            log.info(`Clan #${clanId} ${r.note}`);
+    }
+    catch (err) {
+        log.warn({ noAlert: true }, `Clan #${clanId}: announcements not read this time: ${String(err)}`);
+    }
+}
 async function pollOnce() {
     if (polling)
         return;
@@ -296,6 +317,7 @@ async function pollOnce() {
                         log.info(`Clan #${clanId} ${welcome}`);
                 }
                 await readSharedReports(clanId, chat);
+                await readAnnouncements(clanId, chat);
             }
             catch (err) {
                 // A rejected key (or any failure) waits for the next scan's fresh session.

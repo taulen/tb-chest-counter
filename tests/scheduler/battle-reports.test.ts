@@ -77,16 +77,6 @@ describe('opening shared reports', () => {
     expect(JSON.parse(row(E1).summary!).strikes).toHaveLength(1);
   });
 
-  it('keeps an announcement’s text', async () => {
-    share(E1, 1, 'clan_announcement');
-    await fetchSharedReports(1, GOOD, {
-      now: NOW,
-      open: fakeJournal({ [E1]: { seq: 1, status: 0, error: '', body: [1, 'clan_announcement', [bin(encodeValues([['clan_announcement', [302, 1], 'VAULTS AFTER RESET']]))]] } }, []),
-    });
-    expect(row(E1)).toMatchObject({ status: 'ok', kind: 'clan_announcement' });
-    expect(JSON.parse(row(E1).summary!)).toEqual({ v: 1, announcement: 'VAULTS AFTER RESET' });
-  });
-
   it('leaves a report the game refuses for a later try, and stops at a dead connection', async () => {
     share(E1, 1);
     share(E2, 2);

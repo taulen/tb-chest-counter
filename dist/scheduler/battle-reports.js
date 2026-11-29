@@ -3,7 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.REPORTS_PER_RUN = void 0;
 exports.fetchSharedReports = fetchSharedReports;
 /**
- * Opens the battle reports and announcements shared in a clan's chats
+ * Opens the battle reports shared in a clan's chats (announcements come from
+ * the scanner account's journal instead: clan-announcements.ts)
  * (battle-report-repo.ts) on the game's journal service (journal.ts) and keeps
  * what they say. Runs with the between-scans chat poll (chat-capture.ts), on
  * the journal token of the clan's last scan login, a batch a minute: the
@@ -66,8 +67,7 @@ async function fetchSharedReports(clanId, token, opts = {}) {
                     strikeLog = await (0, journal_js_1.fetchJournalItem)(session, p.entryId, report.strikeLogId).catch(() => null);
                     strikes = strikeLog ? (0, battle_report_js_1.parseStrikeLog)(strikeLog) : null;
                 }
-                const announcement = r.type === 'clan_announcement' ? (0, battle_report_js_1.parseAnnouncement)(r.report)?.text ?? null : null;
-                (0, battle_report_repo_js_1.saveFetchedReport)(p.entryId, { at: r.at, type: r.type, report, raw: r.report, strikeLog, strikes, announcement });
+                (0, battle_report_repo_js_1.saveFetchedReport)(p.entryId, { at: r.at, type: r.type, report, raw: r.report, strikeLog, strikes });
                 read++;
             }
             catch (err) {

@@ -22,6 +22,13 @@
  *   2663587727  [entryId, [itemId]]   journal items by id → {itemId: [bin]}.
  *                                     A battle's strike log is one: its id is
  *                                     in the report (battle-report.ts).
+ *   1778507014  [category, cursor,    the account's OWN journal, newest first →
+ *                0, false, limit,     [[entry…], 0]; entry = [entryId, unix
+ *                null]                seconds, cursor, type, [bin], read, …].
+ *                                     The next page passes the last entry's
+ *                                     cursor (null = the newest). Clan
+ *                                     announcements land here for every member
+ *                                     (scheduler/clan-announcements.ts).
  *   2485168634  []                    keep-alive (the client sends it every
  *                                     15 s; a short session needs none).
  *
@@ -38,7 +45,17 @@ const REPLY_KEY = 733765024;
 export const JOURNAL_METHOD = {
   sharedEntry: 1129936016,
   items: 2663587727,
+  page: 1778507014,
   ping: 2485168634,
+} as const;
+
+/**
+ * The journal's tabs, as the service names them (its unread-count reply,
+ * Nov 27 2026). The client's default list is ALL_BUT_FAVORITE.
+ */
+export const JOURNAL_CATEGORY = {
+  all: '00000000-0000-4000-8000-000000000001',
+  allButFavorite: '00000000-0000-4000-8000-000000000004',
 } as const;
 
 const CALL_TIMEOUT_MS = 20_000;
@@ -184,4 +201,39 @@ export async function fetchJournalItem(session: JournalSession, entryId: string,
   const rows = map[itemId];
   const bin = Array.isArray(rows) ? rows[0] : null;
   return bin && typeof bin === 'object' && 'hex' in bin ? Buffer.from((bin as BinValue).hex, 'hex') : null;
+}
+
+/** One entry of the account's own journal. */
+export interface JournalEntry {
+  entryId: string;
+  /** Unix seconds. */
+  at: number;
+  /** Where the next page starts: the service's own number for the entry, passed back as is. */
+  cursor: number | string;
+  /** battle, sklep, treasury_buy, clan_announcement, … */
+  type: string;
+  /** The entry's content (the same bytes a shared entry holds), or null when it carries none. */
+  payload: Buffer | null;
+}
+
+export type JournalPageResult = { ok: true; entries: JournalEntry[] } | { ok: false; status: number; error: string };
+
+/** A page of the account's own journal, newest first, after `cursor` (null = from the newest). */
+export async function fetchJournalPage(
+  session: Pick<JournalSession, 'call'>, category: string, cursor: number | string | null, limit: number,
+): Promise<JournalPageResult> {
+  const reply = await session.call(JOURNAL_METHOD.page, [category, cursor, 0, false, limit, null]);
+  if (reply.status !== 0) return { ok: false, status: reply.status, error: reply.error };
+  const rows = Array.isArray(reply.body) && Array.isArray(reply.body[0]) ? reply.body[0] : null;
+  if (!rows) return { ok: false, status: -1, error: 'no entries in the reply' };
+  const entries: JournalEntry[] = [];
+  for (const r of rows) {
+    if (!Array.isArray(r) || typeof r[0] !== 'string' || typeof r[1] !== 'number' || typeof r[3] !== 'string') continue;
+    const c = r[2];
+    if (typeof c !== 'number' && typeof c !== 'string') continue;
+    const first = Array.isArray(r[4]) ? r[4][0] : null;
+    const payload = first && typeof first === 'object' && 'hex' in first ? Buffer.from((first as BinValue).hex, 'hex') : null;
+    entries.push({ entryId: r[0], at: r[1], cursor: c, type: r[3], payload });
+  }
+  return { ok: true, entries };
 }

@@ -13,16 +13,19 @@ import { getDb } from '../database.js';
 import { chatReportLinks, chatSenderPlayerId } from '../../game-protocol/chat-text.js';
 import { tinmanLevel, tinmanStacks, type BattleReport, type Strike } from '../../game-protocol/battle-report.js';
 import { gamePlayerNames } from '../game-player-names.js';
-import { announcementHeadline } from '../announcement-headline.js';
 
 /** Group chats a clan can read reports from besides its clan chat and private messages. */
 export const MAX_REPORT_CHATS = 5;
 /**
  * Shared journal entries that are kept: battles (Tin Man hits, citadels,
- * epics…) and clan announcements (their text, for My Clan). Scout and crypt
- * reports are left alone.
+ * epics…). Scout and crypt reports are left alone, and so are clan
+ * announcements linked in chat (since Nov 29 2026): those come from the
+ * scanner account's own journal (clan-announcement-repo.ts), which holds every
+ * one — a link in chat may be another clan's.
  */
-export const KEPT_ENTRY_TYPES: readonly string[] = ['attack', 'clan_announcement'];
+export const KEPT_ENTRY_TYPES: readonly string[] = ['attack'];
+/** Announcements linked in chat before Nov 29 2026 stay queued or stored, never opened or counted. */
+const NOT_ANNOUNCEMENT = "r.entry_type <> 'clan_announcement'";
 /** Tries before a report that keeps failing is given up on. */
 export const MAX_REPORT_ATTEMPTS = 6;
 
@@ -39,7 +42,7 @@ export interface ShareSource {
 }
 
 /**
- * Record the battle reports and announcements linked in these messages (any channel the clan's
+ * Record the battle reports linked in these messages (any channel the clan's
  * chat sync keeps). A report already shared in the clan keeps its first share.
  * Returns how many shares were new.
  */
@@ -76,7 +79,7 @@ export function recordReportShares(clanId: number, messages: readonly ShareSourc
 export function pendingReports(nowMs: number, limit: number, preferClanId: number): Array<{ entryId: string; attempts: number }> {
   return (getDb().prepare(
     `SELECT r.entry_id, r.attempts FROM battle_reports r
-     WHERE r.status IN ('pending', 'failed') AND (r.next_try_at IS NULL OR r.next_try_at <= ?)
+     WHERE r.status IN ('pending', 'failed') AND (r.next_try_at IS NULL OR r.next_try_at <= ?) AND ${NOT_ANNOUNCEMENT}
      ORDER BY EXISTS (SELECT 1 FROM battle_report_shares s WHERE s.clan_id = ? AND s.entry_id = r.entry_id) DESC,
               r.first_shared_at DESC
      LIMIT ?`,
@@ -86,7 +89,7 @@ export function pendingReports(nowMs: number, limit: number, preferClanId: numbe
 
 /** Reports still waiting to be read, every clan's. */
 export function waitingReportCount(): number {
-  return (getDb().prepare("SELECT COUNT(*) AS n FROM battle_reports WHERE status IN ('pending', 'failed')").get() as { n: number }).n;
+  return (getDb().prepare(`SELECT COUNT(*) AS n FROM battle_reports r WHERE r.status IN ('pending', 'failed') AND ${NOT_ANNOUNCEMENT}`).get() as { n: number }).n;
 }
 
 const gz = (b: Buffer | null): Buffer | null => (b ? zlib.gzipSync(b) : null);
@@ -112,16 +115,14 @@ function summaryOf(report: BattleReport, strikes: Strike[] | null): ReportSummar
 
 /**
  * A report opened: what it says, and its bytes kept. `report` null = not a
- * battle: an announcement keeps its text, anything else is kept unread.
+ * battle: kept unread (the raw bytes stay).
  */
 export function saveFetchedReport(entryId: string, r: {
   at: number; type: string; report: BattleReport | null; raw: Buffer; strikeLog: Buffer | null; strikes: Strike[] | null;
-  announcement?: string | null; now?: string;
+  now?: string;
 }): void {
   const rep = r.report;
-  const summary = rep
-    ? JSON.stringify(summaryOf(rep, r.strikes))
-    : typeof r.announcement === 'string' ? JSON.stringify({ v: 1, announcement: r.announcement }) : null;
+  const summary = rep ? JSON.stringify(summaryOf(rep, r.strikes)) : null;
   getDb().prepare(
     `UPDATE battle_reports SET status = 'ok', attempts = attempts + 1, next_try_at = NULL, last_error = NULL, fetched_at = ?,
        report_at = ?, kind = ?, won = ?, attacker_player_id = ?, target_static_id = COALESCE(?, target_static_id),
@@ -161,7 +162,7 @@ export function reportCounts(clanId: number): { shared: number; read: number; wa
        SUM(CASE WHEN r.status IN ('pending', 'failed') THEN 1 ELSE 0 END) AS waiting,
        SUM(CASE WHEN r.status = 'unavailable' THEN 1 ELSE 0 END) AS unavailable,
        MAX(r.fetched_at) AS last_read_at
-     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ?`,
+     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ? AND ${NOT_ANNOUNCEMENT}`,
   ).get(clanId) as { shared: number; read: number | null; waiting: number | null; unavailable: number | null; last_read_at: string | null };
   return { shared: row.shared, read: row.read ?? 0, waiting: row.waiting ?? 0, unavailable: row.unavailable ?? 0, lastReadAt: row.last_read_at };
 }
@@ -208,45 +209,6 @@ export function setReportChats(
     for (const c of chats.slice(0, MAX_REPORT_CHATS)) ins.run(clanId, c.url, c.name, now, c.purpose === 'vaults' ? 'vaults' : 'reports');
   })();
   return getReportChats(clanId);
-}
-
-// ── Clan announcements ─────────────────────────────────────────────────────
-
-export interface ClanAnnouncement {
-  entryId: string;
-  /** When it was announced (ISO). */
-  at: string;
-  /** Its author, as the chat link names them ('' when it doesn't). */
-  author: string;
-  headline: string;
-  text: string;
-}
-
-/**
- * Clan announcements shared in the clan's chats and read (docs/battle-reports.md),
- * newest first, each with its one-line headline (announcement-headline.ts).
- * `sinceIso` keeps only those announced since then.
- */
-export function listAnnouncements(clanId: number, limit = 50, sinceIso: string | null = null): ClanAnnouncement[] {
-  const sinceS = sinceIso ? Math.floor(Date.parse(sinceIso) / 1000) : null;
-  const rows = getDb().prepare(
-    `SELECT r.entry_id, r.report_at, r.summary, m.data
-     FROM battle_report_shares s
-     JOIN battle_reports r ON r.entry_id = s.entry_id
-     LEFT JOIN chat_messages m ON m.clan_id = s.clan_id AND m.channel_url = s.channel_url AND m.message_id = s.message_id
-     WHERE s.clan_id = ? AND r.status = 'ok' AND r.kind = 'clan_announcement' AND r.report_at IS NOT NULL
-       AND (? IS NULL OR r.report_at >= ?)
-     ORDER BY r.report_at DESC LIMIT ?`,
-  ).all(clanId, sinceS, sinceS, limit) as Array<{ entry_id: string; report_at: number; summary: string | null; data: string | null }>;
-  const out: ClanAnnouncement[] = [];
-  for (const r of rows) {
-    let text = '';
-    try { text = String((JSON.parse(r.summary ?? '{}') as { announcement?: unknown }).announcement ?? ''); } catch { /* unreadable: skipped */ }
-    if (!text.trim()) continue;
-    const author = chatReportLinks(r.data ?? '').find((l) => l.entryId === r.entry_id)?.name ?? '';
-    out.push({ entryId: r.entry_id, at: new Date(r.report_at * 1000).toISOString(), author, headline: announcementHeadline(text), text });
-  }
-  return out;
 }
 
 // ── Tin Man hits ───────────────────────────────────────────────────────────

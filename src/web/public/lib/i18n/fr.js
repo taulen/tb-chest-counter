@@ -1290,10 +1290,10 @@ export const ui = {
   "Not sent": "Non envoyé",
   // pages/clan-announcements.js
   "Announcement": "Annonce",
-  "Shared in the clan chat, or sent to the scanner account in a private message: an announcement shows here within a few minutes.": "Partagée dans le chat du clan, ou envoyée au compte scanner en message privé : une annonce apparaît ici en quelques minutes.",
+  "Read from the game’s journal, where every clan announcement lands: a new one shows here within a few minutes.": "Lu dans le journal du jeu, où arrive chaque annonce du clan : une nouvelle apparaît ici en quelques minutes.",
   "The headline is the announcement’s first line, greetings left out.": "Le titre est la première ligne de l’annonce, sans les salutations.",
   "Couldn't load the announcements. Try again in a minute.": "Impossible de charger les annonces. Réessayez dans une minute.",
-  "No clan announcement has been shared yet.": "Aucune annonce du clan n’a encore été partagée.",
+  "No clan announcement yet.": "Aucune annonce du clan pour l’instant.",
   // pages/clan-battle-reports.js
   "Battle reports": "Rapports de bataille",
   "Could not load the battle report settings.": "Impossible de charger les réglages des rapports de bataille.",
@@ -1316,7 +1316,7 @@ export const ui = {
   "No report shared yet.": "Aucun rapport partagé pour l’instant.",
   "A member shares a battle report in a chat the scanner account reads. Between scans the site opens it in the game’s journal, like a member tapping the link, and keeps what it says.": "Un membre partage un rapport de bataille dans un chat que lit le compte scanner. Entre les scans, le site l’ouvre dans le journal du jeu, comme un membre qui touche le lien, et garde son contenu.",
   "Nothing is posted: the scanner account doesn’t answer a report, in any chat.": "Rien n’est publié : le compte scanner ne répond à aucun rapport, dans aucun chat.",
-  "Tin Man hits show under Events → Ancients → Hits. Clan announcements shared the same way are kept too.": "Les attaques contre le Tin Man apparaissent sous Événements → Essor des Anciens → Attaques. Les annonces du clan partagées de la même façon sont aussi gardées.",
+  "Tin Man hits show under Events → Ancients → Hits.": "Les attaques contre le Tin Man apparaissent sous Événements → Essor des Anciens → Attaques.",
   "A vault chat is where members link the vault they raised. Events → Ancients → Vaults shows who posted theirs and matches each link to the vaults read from the map.": "Un chat de chambres fortes est l’endroit où les membres publient le lien de la chambre forte qu’ils ont érigée. Événements → Essor des Anciens → Chambres montre qui a publié la sienne et rapproche chaque lien des chambres fortes lues sur la carte.",
   "The game keeps a report for about two months. One shared after that can’t be read.": "Le jeu garde un rapport environ deux mois. Un rapport partagé après ce délai ne peut plus être lu.",
   "To add a chat, add the scanner account to it in the game. It shows here within a minute.": "Pour ajouter un chat, ajoutez-y le compte scanner dans le jeu. Il apparaît ici en moins d’une minute.",

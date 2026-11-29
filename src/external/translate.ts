@@ -6,9 +6,13 @@
  * someone asked for, one request at a time, each answer cached in memory, and
  * a 5-minute pause after the service refuses (429/403) or fails.
  *
- * Only stored chat lines are ever sent — the route looks the text up itself,
- * so the endpoint can't be used to translate arbitrary text.
+ * Only stored chat lines and clan announcements (My Clan → Announcements, the
+ * same button) are ever sent — the routes look the text up themselves, so
+ * neither can be used to translate arbitrary text.
  */
+
+/** The site's languages: what a Translate click may ask for. */
+export const SITE_LANGUAGES: ReadonlySet<string> = new Set(['en', 'es', 'fr', 'ru', 'de']);
 
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/t';
 const FETCH_TIMEOUT_MS = 8_000;

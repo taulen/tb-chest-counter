@@ -26,13 +26,14 @@ exports.tinmanStacks = tinmanStacks;
  *
  * A side's player is its march's owner (march[1][0]): the same id
  * members.game_player_id holds, realm × 2³² + a number. The side's own
- * [realm, n] — and a chat link's `guid` — keep only that number's low 12 bits,
- * so they are a fallback only. Monsters' "player" is 1116691496961 ([260, 1]).
+ * [realm, n] is that id split in two (playerIdOf: [289, 28794] = 1241245577338,
+ * [1071, 2645] = 4599909976661 — checked against members on Nov 29 2026); the
+ * march owner is still read first. Monsters' "player" is 1116691496961 ([260, 1]).
  */
 const codec_js_1 = require("./codec.js");
 /** The commander id of the Hero in a march's field 9 (T10 row 1). */
 exports.HERO_COMMANDER = 1;
-/** A player id from a short [realm, n] — exact only while the id's number fits in 12 bits. */
+/** A player id from its [realm, n] form: realm × 2³² + n. */
 function playerIdOf(realm, playerNo) {
     return realm * 2 ** 32 + playerNo;
 }
@@ -87,9 +88,8 @@ function readSide(v) {
     const who = v[0];
     const march = Array.isArray(v[1]) ? v[1] : [];
     const killed = asKilled(Array.isArray(v[2]) ? v[2][1] : undefined);
-    // The march's owner is the full player id. The side's [realm, n] is not: n is
-    // only the id's low 12 bits ("taulen K260 SK" 4599909976661 = realm 1071,
-    // 0x258A55, shows as [1071, 2645]) — the same short form chat links carry.
+    // The march's owner first; the side's own [realm, n] (the same id split in
+    // two: 4599909976661 = 0x42F_00000A55 = [1071, 2645]) when there is none.
     const owner = Array.isArray(march[1]) ? firstId(march[1][0]) : null;
     let playerId = owner;
     if (playerId === null && Array.isArray(who) && typeof who[0] === 'number' && typeof who[1] === 'number')
@@ -194,9 +194,9 @@ function parseStrikeLog(bytes) {
     return out;
 }
 /**
- * A clan announcement shared in chat: `["clan_announcement", [realm, n], text]`
- * (the [realm, n] is the author's short id; the chat link names them). Null
- * when the bytes aren't one.
+ * A clan announcement as the journal holds it: `["clan_announcement", [realm, n], text]`.
+ * [realm, n] is its author's player id (playerIdOf: [302, 20046] = 1297080143438,
+ * Princess of Chaos, clan 2's leader on Nov 29 2026). Null when the bytes aren't one.
  */
 function parseAnnouncement(bytes) {
     let values;
@@ -209,7 +209,9 @@ function parseAnnouncement(bytes) {
     const a = values[0];
     if (!Array.isArray(a) || a[0] !== 'clan_announcement' || typeof a[2] !== 'string')
         return null;
-    return { text: a[2] };
+    const who = a[1];
+    const authorPlayerId = Array.isArray(who) && typeof who[0] === 'number' && typeof who[1] === 'number' ? playerIdOf(who[0], who[1]) : null;
+    return { text: a[2], authorPlayerId };
 }
 // ── The Tin Man ────────────────────────────────────────────────────────────
 /**

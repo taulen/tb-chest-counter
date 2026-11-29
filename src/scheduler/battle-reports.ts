@@ -1,5 +1,6 @@
 /**
- * Opens the battle reports and announcements shared in a clan's chats
+ * Opens the battle reports shared in a clan's chats (announcements come from
+ * the scanner account's journal instead: clan-announcements.ts)
  * (battle-report-repo.ts) on the game's journal service (journal.ts) and keeps
  * what they say. Runs with the between-scans chat poll (chat-capture.ts), on
  * the journal token of the clan's last scan login, a batch a minute: the
@@ -9,7 +10,7 @@
  */
 import { JournalSession, fetchJournalItem, fetchSharedEntry } from '../game-protocol/journal.js';
 import { journalTokenExpiry } from '../game-protocol/journal-token.js';
-import { parseAnnouncement, parseBattleReport, parseStrikeLog, type Strike } from '../game-protocol/battle-report.js';
+import { parseBattleReport, parseStrikeLog, type Strike } from '../game-protocol/battle-report.js';
 import { markReportFailed, pendingReports, saveFetchedReport } from '../data/repositories/battle-report-repo.js';
 import { childLogger } from '../utils/logger.js';
 import { createCoalescedWarner } from '../utils/log-throttle.js';
@@ -73,8 +74,7 @@ export async function fetchSharedReports(clanId: number, token: string | null | 
           strikeLog = await fetchJournalItem(session as JournalSession, p.entryId, report.strikeLogId).catch(() => null);
           strikes = strikeLog ? parseStrikeLog(strikeLog) : null;
         }
-        const announcement = r.type === 'clan_announcement' ? parseAnnouncement(r.report)?.text ?? null : null;
-        saveFetchedReport(p.entryId, { at: r.at, type: r.type, report, raw: r.report, strikeLog, strikes, announcement });
+        saveFetchedReport(p.entryId, { at: r.at, type: r.type, report, raw: r.report, strikeLog, strikes });
         read++;
       } catch (err) {
         // The connection went: the rest wait for the next poll.

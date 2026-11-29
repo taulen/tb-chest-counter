@@ -19,7 +19,7 @@ import {
 import { avatarFrameUrl, heroAvatarUrl } from '../../data/repositories/game-profile-repo.js';
 import { chatSenderRank, chatSenderTag, parseChatSubs, type ChatSub } from '../../game-protocol/chat-text.js';
 import { loadGameNames, type GameNames } from '../../game-protocol/static-data.js';
-import { TranslateUnavailableError, translateChatLine } from '../../external/translate.js';
+import { SITE_LANGUAGES, TranslateUnavailableError, translateChatLine } from '../../external/translate.js';
 import { childLogger } from '../../utils/logger.js';
 import { createCoalescedWarner } from '../../utils/log-throttle.js';
 
@@ -27,8 +27,6 @@ const log = childLogger('chat');
 /** A refused or failed translation: informational, at most once an hour. */
 const translateWarner = createCoalescedWarner((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
 
-/** The site's languages: what a Translate click may ask for. */
-const SITE_LANGUAGES = new Set(['en', 'es', 'fr', 'ru', 'de']);
 /** The game's map-object and terrain names, refreshed at most every 10 minutes (the page polls). */
 let namesCache: { at: number; names: GameNames | null } = { at: 0, names: null };
 async function chatNames(): Promise<{ objects: GameNames['objects']; terrains: Record<string, string> }> {

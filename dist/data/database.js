@@ -3045,6 +3045,42 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_level_milestones_status ON level_milestones(clan_id, status, seen_at);
     `,
     },
+    {
+        // v147 — Clan announcements from the game's journal (docs/battle-reports.md
+        // → Clan announcements). The game puts every announcement in each member's
+        // journal; the scanner account's is read (scheduler/clan-announcements.ts)
+        // instead of waiting for someone to link one in chat.
+        //   clan_announcements   one row per clan per announcement (the journal
+        //                        entry id is the game's own, the same id a chat
+        //                        link carries); the raw bytes kept gzipped;
+        //   clan_journal_reads   per clan, how far the account's journal was read:
+        //                        whose journal, the newest entry the last full
+        //                        sweep saw (the next stops there) and, while a
+        //                        sweep is unfinished, where it resumes.
+        version: 147,
+        sql: `
+      CREATE TABLE IF NOT EXISTS clan_announcements (
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        entry_id TEXT NOT NULL,
+        announced_at INTEGER NOT NULL,
+        author_player_id INTEGER,
+        text TEXT NOT NULL,
+        raw BLOB,
+        read_at TEXT NOT NULL,
+        PRIMARY KEY (clan_id, entry_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_clan_announcements_at ON clan_announcements(clan_id, announced_at);
+      CREATE TABLE IF NOT EXISTS clan_journal_reads (
+        clan_id INTEGER PRIMARY KEY REFERENCES clans(id),
+        player_id INTEGER,
+        stop_cursor TEXT,
+        resume_cursor TEXT,
+        sweep_top TEXT,
+        swept_at TEXT,
+        checked_at INTEGER
+      );
+    `,
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

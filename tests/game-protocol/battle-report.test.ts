@@ -146,7 +146,7 @@ describe('battle reports', () => {
   it('is null for something that is not a battle, and reads an announcement’s text', () => {
     expect(parseBattleReport(encodeValues([['sklep', '', 0]]))).toBeNull();
     const a = encodeValues([['clan_announcement', [302, 154], 'VAULTS AFTER RESET']]);
-    expect(parseAnnouncement(a)).toEqual({ text: 'VAULTS AFTER RESET' });
+    expect(parseAnnouncement(a)).toEqual({ text: 'VAULTS AFTER RESET', authorPlayerId: 302 * 2 ** 32 + 154 });
     expect(parseAnnouncement(tinman)).toBeNull();
   });
 });

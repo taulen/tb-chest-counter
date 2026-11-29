@@ -103,7 +103,10 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'chat_post_channels.clan_id',
     // The scanner account's sends and mute pauses (v131).
     'chat_send_state.clan_id',
+    // Clan announcements from the scanner account's journal (v147).
+    'clan_announcements.clan_id',
     'clan_goal_history.clan_id',
+    'clan_journal_reads.clan_id',
     'clan_report_chats.clan_id',
     'clan_scan_accounts.clan_id',
     'discord_member_links.clan_id',
@@ -400,6 +403,11 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
   db.prepare(
     `INSERT INTO chat_digest_posts (clan_id, game_date, sent_game_date, channel_url, status, text, created_at, updated_at) VALUES (?, '2026-11-15', '2026-11-16', 'sendbird_group_channel_1', 'sent', 'x', ?, ?)`,
   ).run(clanId, now, now);
+  // Clan announcements from the scanner account's journal (v147).
+  db.prepare(
+    `INSERT INTO clan_announcements (clan_id, entry_id, announced_at, author_player_id, text, read_at) VALUES (?, '00000000-0000-4000-8000-00000000000a', 1, 1, 'x', ?)`,
+  ).run(clanId, now);
+  db.prepare("INSERT INTO clan_journal_reads (clan_id, player_id, stop_cursor) VALUES (?, 1, '1')").run(clanId);
   // Level-ups in chat (v146).
   db.prepare(
     `INSERT INTO level_milestone_settings (clan_id, enabled, enabled_at, channel_url, channel_name, updated_at) VALUES (?, 1, ?, 'sendbird_group_channel_1', 'CWB • Carter', ?)`,

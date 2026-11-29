@@ -1290,10 +1290,10 @@ export const ui = {
   "Not sent": "Не отправлено",
   // pages/clan-announcements.js
   "Announcement": "Объявление",
-  "Shared in the clan chat, or sent to the scanner account in a private message: an announcement shows here within a few minutes.": "Объявление, которым поделились в чате клана или отправили аккаунту-сканеру личным сообщением, появляется здесь в течение нескольких минут.",
+  "Read from the game’s journal, where every clan announcement lands: a new one shows here within a few minutes.": "Берётся из журнала в игре, куда приходит каждое объявление клана: новое появляется здесь в течение нескольких минут.",
   "The headline is the announcement’s first line, greetings left out.": "Заголовок — первая строка объявления без приветствия.",
   "Couldn't load the announcements. Try again in a minute.": "Не удалось загрузить объявления. Попробуйте через минуту.",
-  "No clan announcement has been shared yet.": "Пока никто не поделился объявлением клана.",
+  "No clan announcement yet.": "Объявлений клана пока нет.",
   // pages/clan-battle-reports.js
   "Battle reports": "Боевые отчёты",
   "Could not load the battle report settings.": "Не удалось загрузить настройки боевых отчётов.",
@@ -1316,7 +1316,7 @@ export const ui = {
   "No report shared yet.": "Пока никто не поделился отчётом.",
   "A member shares a battle report in a chat the scanner account reads. Between scans the site opens it in the game’s journal, like a member tapping the link, and keeps what it says.": "Участник делится боевым отчётом в чате, который читает аккаунт-сканер. Между сканированиями сайт открывает его в журнале игры, как участник, нажавший на ссылку, и сохраняет содержимое.",
   "Nothing is posted: the scanner account doesn’t answer a report, in any chat.": "Ничего не публикуется: аккаунт-сканер не отвечает на отчёты ни в одном чате.",
-  "Tin Man hits show under Events → Ancients → Hits. Clan announcements shared the same way are kept too.": "Атаки на Tin Man показаны в События → Восстание Древних → Атаки. Объявления клана, которыми поделились так же, тоже сохраняются.",
+  "Tin Man hits show under Events → Ancients → Hits.": "Атаки на Tin Man показаны в События → Восстание Древних → Атаки.",
   "A vault chat is where members link the vault they raised. Events → Ancients → Vaults shows who posted theirs and matches each link to the vaults read from the map.": "Чат сокровищниц — это место, где участники публикуют ссылку на поставленную сокровищницу. События → Восстание Древних → Сокровищницы показывает, кто опубликовал свою, и сопоставляет каждую ссылку с сокровищницами с карты.",
   "The game keeps a report for about two months. One shared after that can’t be read.": "Игра хранит отчёт около двух месяцев. Отчёт, которым поделились позже, прочитать нельзя.",
   "To add a chat, add the scanner account to it in the game. It shows here within a minute.": "Чтобы добавить чат, добавьте в него аккаунт-сканер в игре. Он появится здесь в течение минуты.",

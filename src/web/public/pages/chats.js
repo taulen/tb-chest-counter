@@ -22,7 +22,7 @@
 
 import { api, apiPost } from '../lib/api.js';
 import { esc, memberLink, localDateKey, copyTextToClipboard, prefersReducedMotion } from '../lib/ui.js';
-import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
+import { t, tn, tGame, getLanguage, languageName } from '../lib/i18n.js';
 import { gameRankName, heroAvatarHtml } from '../lib/game-facts.js';
 import { emptyHtml, errorStateHtml, refusalText, wireRetry } from '../lib/ui-kit.js';
 
@@ -231,14 +231,6 @@ function messageHtml(m, { hit = false } = {}) {
 
 // ── Translation: on request, one message at a time ─────────────────────────
 
-/** A language's name in the viewer's language ("Russian", "russe"), else its code. */
-function languageName(code) {
-  try {
-    return new Intl.DisplayNames([getLanguage()], { type: 'language' }).of(code) || code;
-  } catch {
-    return code;
-  }
-}
 
 const translatable = (m) => m.kind === 'user' && /\p{L}/u.test(m.text ?? '');
 

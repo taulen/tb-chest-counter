@@ -1290,10 +1290,10 @@ export const ui = {
   "Not sent": "No enviado",
   // pages/clan-announcements.js
   "Announcement": "Anuncio",
-  "Shared in the clan chat, or sent to the scanner account in a private message: an announcement shows here within a few minutes.": "Compartido en el chat del clan o enviado a la cuenta del escáner por mensaje privado: un anuncio aparece aquí en pocos minutos.",
+  "Read from the game’s journal, where every clan announcement lands: a new one shows here within a few minutes.": "Se lee del diario del juego, donde llega cada anuncio del clan: uno nuevo aparece aquí en pocos minutos.",
   "The headline is the announcement’s first line, greetings left out.": "El titular es la primera línea del anuncio, sin los saludos.",
   "Couldn't load the announcements. Try again in a minute.": "No se pudieron cargar los anuncios. Inténtalo de nuevo en un minuto.",
-  "No clan announcement has been shared yet.": "Aún no se ha compartido ningún anuncio del clan.",
+  "No clan announcement yet.": "Aún no hay ningún anuncio del clan.",
   // pages/clan-battle-reports.js
   "Battle reports": "Informes de batalla",
   "Could not load the battle report settings.": "No se pudieron cargar los ajustes de informes de batalla.",
@@ -1316,7 +1316,7 @@ export const ui = {
   "No report shared yet.": "Aún no se ha compartido ningún informe.",
   "A member shares a battle report in a chat the scanner account reads. Between scans the site opens it in the game’s journal, like a member tapping the link, and keeps what it says.": "Un miembro comparte un informe de batalla en un chat que lee la cuenta del escáner. Entre escaneos, el sitio lo abre en el diario del juego, como un miembro que toca el enlace, y guarda lo que dice.",
   "Nothing is posted: the scanner account doesn’t answer a report, in any chat.": "No se publica nada: la cuenta del escáner no responde a un informe en ningún chat.",
-  "Tin Man hits show under Events → Ancients → Hits. Clan announcements shared the same way are kept too.": "Los ataques al Tin Man aparecen en Eventos → Ascenso de los antiguos → Ataques. Los anuncios del clan compartidos de la misma forma también se guardan.",
+  "Tin Man hits show under Events → Ancients → Hits.": "Los ataques al Tin Man aparecen en Eventos → Ascenso de los antiguos → Ataques.",
   "A vault chat is where members link the vault they raised. Events → Ancients → Vaults shows who posted theirs and matches each link to the vaults read from the map.": "Un chat de bóvedas es donde los miembros enlazan la bóveda que levantaron. Eventos → Ascenso de los antiguos → Bóvedas muestra quién publicó la suya y empareja cada enlace con las bóvedas leídas del mapa.",
   "The game keeps a report for about two months. One shared after that can’t be read.": "El juego guarda un informe unos dos meses. Uno compartido después ya no se puede leer.",
   "To add a chat, add the scanner account to it in the game. It shows here within a minute.": "Para añadir un chat, añade la cuenta del escáner a él en el juego. Aparece aquí en menos de un minuto.",

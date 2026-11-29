@@ -26,8 +26,6 @@ const log_throttle_js_1 = require("../../utils/log-throttle.js");
 const log = (0, logger_js_1.childLogger)('chat');
 /** A refused or failed translation: informational, at most once an hour. */
 const translateWarner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
-/** The site's languages: what a Translate click may ask for. */
-const SITE_LANGUAGES = new Set(['en', 'es', 'fr', 'ru', 'de']);
 /** The game's map-object and terrain names, refreshed at most every 10 minutes (the page polls). */
 let namesCache = { at: 0, names: null };
 async function chatNames() {
@@ -205,7 +203,7 @@ function createChatRouter() {
         const clanId = req.clanId;
         const at = cursor(req.body?.key);
         const lang = String(req.body?.lang ?? '');
-        if (!at || !SITE_LANGUAGES.has(lang)) {
+        if (!at || !translate_js_1.SITE_LANGUAGES.has(lang)) {
             res.status(400).json({ error: 'key and a site language are required' });
             return;
         }

@@ -922,6 +922,9 @@ export function deleteClan(id: number): { ok: true } | { ok: false; reason: stri
     // (battle_reports) belong to no clan: another clan may have seen the same one.
     db.prepare('DELETE FROM battle_report_shares WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM clan_report_chats WHERE clan_id = ?').run(id);
+    // Clan announcements from the scanner account's journal (v147).
+    db.prepare('DELETE FROM clan_announcements WHERE clan_id = ?').run(id);
+    db.prepare('DELETE FROM clan_journal_reads WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_game_links WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_clan_main WHERE clan_id = ?').run(id);
     // In-game chat (v104).

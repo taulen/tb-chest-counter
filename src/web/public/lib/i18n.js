@@ -122,6 +122,16 @@ export function getLanguage() {
   return current;
 }
 
+/** A language's name in the viewer's language ("ru" → "Russian", "en_US" → "English (United States)"), else its code. */
+export function languageName(code) {
+  if (!code) return '';
+  try {
+    return new Intl.DisplayNames([current], { type: 'language' }).of(String(code).replace('_', '-')) || code;
+  } catch {
+    return code;
+  }
+}
+
 function interpolate(text, params) {
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name) => (

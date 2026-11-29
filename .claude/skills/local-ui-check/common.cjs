@@ -15,6 +15,7 @@ const PAGES = {
   performance: '/#performance',
   clan: '/#clan',
   clanroster: '/#clan/roster',
+  clanannouncements: '/#clan/announcements',
   members: '/#members',
   chats: '/#chats',
   might: '/#might',

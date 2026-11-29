@@ -1,6 +1,6 @@
 # Battle reports shared in chat
 
-Members share battle reports in the game: the Tin Man, citadels, epics. The site opens every attack report linked in a chat the scanner account reads, keeps what it says, and shows the Tin Man hits under **Events → Ancients → Hits** with the Tin Man's stacks at each hit. Clan announcements shared the same way are kept as well (their text, for My Clan).
+Members share battle reports in the game: the Tin Man, citadels, epics. The site opens every attack report linked in a chat the scanner account reads, keeps what it says, and shows the Tin Man hits under **Events → Ancients → Hits** with the Tin Man's stacks at each hit. Clan announcements are read from the scanner account's own journal instead — every one lands there, none has to be linked ([Clan announcements](#clan-announcements)).
 
 Recorded and decoded on Nov 27 2026 from a capture of the user opening reports in a test chat (`research/battle-reports/2026-11-27/`, machine-local).
 
@@ -11,7 +11,7 @@ Recorded and decoded on Nov 27 2026 from a capture of the user opening reports i
 
 Nothing is ever posted. The scanner account doesn't answer a report in any chat (the chat-command rules: no reply to anything that isn't a command).
 
-Shares are recorded where chat is saved (`saveChatMessages` → `recordReportShares`), so every channel the clan keeps counts. Only `attack` and `clan_announcement` links are kept; scout and crypt reports are not. The v143 migration queued every link already in stored chat (~2,500 across the clans).
+Shares are recorded where chat is saved (`saveChatMessages` → `recordReportShares`), so every channel the clan keeps counts. Only `attack` links are kept; scout and crypt reports are not, and since Nov 29 2026 neither are `clan_announcement` links (the journal has them all; a link in chat may be another clan's). The v143 migration queued every link already in stored chat (~2,500 across the clans); the announcements among them stay in `battle_reports` but are never opened or counted.
 
 ## The journal service
 
@@ -25,7 +25,7 @@ Shares are recorded where chat is saved (`saveChatMessages` → `recordReportSha
 |---|---|---|
 | `1129936016` | `[journalV2EntryId]` | A shared entry: `[unix seconds, type, [bin]]`. Works for **any player's** shared report, across realms (a realm 289 session opened realm 1071's). |
 | `2663587727` | `[entryId, [itemId]]` | Journal items by id: `{itemId: [bin]}`. A battle's strike log is one. |
-| `1778507014` | `[category, cursor, 0, false, 10, null]` | Pages the account's own journal (not used). |
+| `1778507014` | `[category, cursor, 0, false, limit, null]` | Pages the account's **own** journal, newest first: `[[entry…], 0]`, entry = `[entryId, unix seconds, cursor, type, [bin], read, …]`; the next page passes the last entry's cursor (null = the newest). Categories (the service's unread-count reply, `560829470`): ALL `…0001`, FAVORITE `…0002`, SYSTEM `…0003`, ALL_BUT_FAVORITE `…0004` (the client's default list; it asks 21, then 10 a page). Clan announcements are read from it. |
 | `2485168634` | `[]` | Keep-alive, every 15 s (a short session needs none). |
 
 **The game keeps a report about two months**: on Nov 27 2026 every report shared up to Sep 21 answered "Main content not found" (status 1) and every one from Sep 22 on opened. A report the game refuses twice is left as `unavailable`.
@@ -44,7 +44,7 @@ strike  [byAttacker, [armyId], unit, count, damage, extraA, extraB, 0, [targetAr
 announcement  ["clan_announcement", [realm, n], text]
 ```
 
-- **A side's player is its march's owner** (`march[1][0][0]`): the full id `members.game_player_id` holds (realm × 2³² + a number). The side's own `[realm, n]` — and a chat link's `guid` — keep only the number's **low 12 bits**: "taulen K260 SK" 4599909976661 = realm 1071, 0x258A55, shows as `[1071, 2645]`. Never key anything on them.
+- **A side's player is its march's owner** (`march[1][0][0]`): the full id `members.game_player_id` holds (realm × 2³² + a number). The side's own `[realm, n]` is the same id split in two (`playerIdOf`): "taulen K260 SK" 4599909976661 = 0x42F_00000A55 = `[1071, 2645]`, taulen 1241245577338 = `[289, 28794]` (checked against `members` on Nov 29 2026 — an earlier note here said only the low 12 bits were kept; the arithmetic was wrong). The march owner is still read first.
 - **Units** are the army as it stood when the battle began; `killed` is what this battle cost. Unit ids are the game's troop/monster ids (T9).
 - **Commanders**: march field 9, `[[commanderId, …]…]` — 1 is the Hero, any other id a captain (T75). A Rare squad's march is the Hero's alone, a Common squad's one captain's; each target's rule is T7 f10 / f11 ([monster-simulator.md](monster-simulator.md#who-leads-the-hero-or-captains)).
 - **Strike log**: every strike in order, with the exact health pools — the same model Tools → Citadel simulates (a stack's health is a pool; units alive = ⌈pool ÷ unit health⌉). `damage` is what the target took (capped at what it had); `extraA`/`extraB` are the log's two further figures (luck: a doubled strike shows `extraB` = half of `damage`). A **blocked** strike (the target's luck: monster- and beast-type troops of a player's, ~1% of the strikes on them) deals exactly 67% and nothing in the log marks it ([citadel-simulator.md](citadel-simulator.md#how-the-rules-were-obtained)). Damage is logged in whole points.
@@ -102,10 +102,19 @@ Events → Ancients → Vaults then shows a **Posted** column (✓ with the time
 
 ## Clan announcements
 
-A clan announcement shared in chat is opened the same way (`["clan_announcement", [realm, n], text]`; the chat link's `name` is its author) and kept as `summary = {"v": 1, "announcement": text}`. My Clan → **Announcements** lists them newest first (`GET /api/game/clan/announcements`), each as a one-line headline with the day and author and the whole text folded under it; `/api/game/clan` carries the newest of the last 14 days as `latestAnnouncement`, the strip over My Clan's tabs.
+**The game puts every clan announcement in each member's journal**, so the scanner account's own journal holds them all (the user, Nov 29 2026: read only the journal, never chat). Until then they were read only when someone linked one in a chat the scanner reads — an announcement nobody linked was missing, and a link from another clan showed as this clan's.
+
+[clan-announcements.ts](../src/scheduler/clan-announcements.ts), with the between-scans chat poll on the clan's journal token, pages the account's journal (`1778507014`, the ALL tab; ALL_BUT_FAVORITE if the service refuses it) and keeps the `clan_announcement` entries — `["clan_announcement", [realm, n], text]`, `[realm, n]` the author's player id (`[302, 20046]` = 1297080143438, Princess of Chaos, clan 2). The entry id is the game's own: the same id a chat link to that announcement carries.
+
+- **A sweep** reads from the newest entry back to the newest one the last full sweep saw (`clan_journal_reads.stop_cursor`) — one page when nothing came. The first goes back 90 days. A sweep is at most 10 pages of 21 a run; a longer one (the first, on a busy journal: treasury buys, clan buildings, crypts…) resumes on the next poll, a minute later. Caught up, the journal is read every 5 minutes.
+- **Only the clan's own**: an announcement is kept when its author is or was a player of the clan (`members.game_player_id` or `game_players`). An account that moved clans still holds its old clan's announcements; those are skipped (the poll's log line counts them).
+- **Another account** (the clan's login changed; the token's `name` is the player) starts a new sweep. What was kept stays.
+- Stored in `clan_announcements` (v147): clan, entry id, time, author, text, the raw bytes gzipped.
+
+My Clan → **Announcements** lists them newest first (`GET /api/game/clan/announcements`), each as a one-line headline with the day and author and the whole text folded under it; `/api/game/clan` carries the newest of the last 14 days as `latestAnnouncement`, the strip over My Clan's tabs. Each has the Chats page's **Translate** button (`POST /api/game/clan/announcements/translate`, [translate.ts](../src/external/translate.ts)): one announcement, on request, into the site language — the text read from the store, never taken from the request; shown above the original.
 
 The headline is rule-based ([announcement-headline.ts](../src/data/announcement-headline.ts)), from the leaders' own words with their capitals kept: lines that only greet ("HELLO CHAOS!", "Hey family,") and one- or two-word exclamations are skipped, a greeting running into the text is dropped ("Dear Chaos, we had…" → "We had…"), then the first sentence of a long line, cut near 100 characters. Tuned on the 23 announcements read by Nov 27 2026. No AI model is involved (the app has none; a real summary would need one and its key).
 
 ## The fetch
 
-[battle-reports.ts](../src/scheduler/battle-reports.ts), called from the between-scans chat poll ([chat-capture.ts](../src/scheduler/chat-capture.ts)): every minute, per clan with a journal token, up to 20 waiting reports — that clan's own shares first, then **every other clan's** (any token opens any shared report; inactive clans have no scans and no token of their own: SINful Knights and Varangian Guard held ~3,500 waiting reports on Nov 27 2026), newest share first; the strike log of each battle too. Its failures never pause chat polling. An expired or refused token is dropped until the next scan's login.
+[battle-reports.ts](../src/scheduler/battle-reports.ts) (shared battle reports; announcements are the journal sweep above), called from the between-scans chat poll ([chat-capture.ts](../src/scheduler/chat-capture.ts)): every minute, per clan with a journal token, up to 20 waiting reports — that clan's own shares first, then **every other clan's** (any token opens any shared report; inactive clans have no scans and no token of their own: SINful Knights and Varangian Guard held ~3,500 waiting reports on Nov 27 2026), newest share first; the strike log of each battle too. Its failures never pause chat polling. An expired or refused token is dropped until the next scan's login.

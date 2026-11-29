@@ -116,6 +116,11 @@
   },
   {
     "type": "index",
+    "name": "idx_clan_announcements_at",
+    "sql": "CREATE INDEX idx_clan_announcements_at ON clan_announcements(clan_id, announced_at)"
+  },
+  {
+    "type": "index",
     "name": "idx_cr_clan_captured_member_pts",
     "sql": "CREATE INDEX idx_cr_clan_captured_member_pts ON chest_records(clan_id, captured_at, member_id, point_value)"
   },
@@ -611,8 +616,18 @@
   },
   {
     "type": "table",
+    "name": "clan_announcements",
+    "sql": "CREATE TABLE clan_announcements ( clan_id INTEGER NOT NULL REFERENCES clans(id), entry_id TEXT NOT NULL, announced_at INTEGER NOT NULL, author_player_id INTEGER, text TEXT NOT NULL, raw BLOB, read_at TEXT NOT NULL, PRIMARY KEY (clan_id, entry_id) )"
+  },
+  {
+    "type": "table",
     "name": "clan_goal_history",
     "sql": "CREATE TABLE clan_goal_history ( clan_id INTEGER NOT NULL REFERENCES clans(id), effective_from TEXT NOT NULL, weekly_points INTEGER, set_at TEXT NOT NULL, -- v94's column, here too: the backfill below writes through -- writeGoalStep, which sets it. v94 skips it when present. amber_pct INTEGER, PRIMARY KEY (clan_id, effective_from) )"
+  },
+  {
+    "type": "table",
+    "name": "clan_journal_reads",
+    "sql": "CREATE TABLE clan_journal_reads ( clan_id INTEGER PRIMARY KEY REFERENCES clans(id), player_id INTEGER, stop_cursor TEXT, resume_cursor TEXT, sweep_top TEXT, swept_at TEXT, checked_at INTEGER )"
   },
   {
     "type": "table",

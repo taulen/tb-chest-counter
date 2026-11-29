@@ -13,7 +13,6 @@ exports.reportCounts = reportCounts;
 exports.getReportChats = getReportChats;
 exports.vaultChats = vaultChats;
 exports.setReportChats = setReportChats;
-exports.listAnnouncements = listAnnouncements;
 exports.listTinmanHits = listTinmanHits;
 /**
  * Battle reports shared in chat (v143, docs/battle-reports.md).
@@ -30,19 +29,22 @@ const database_js_1 = require("../database.js");
 const chat_text_js_1 = require("../../game-protocol/chat-text.js");
 const battle_report_js_1 = require("../../game-protocol/battle-report.js");
 const game_player_names_js_1 = require("../game-player-names.js");
-const announcement_headline_js_1 = require("../announcement-headline.js");
 /** Group chats a clan can read reports from besides its clan chat and private messages. */
 exports.MAX_REPORT_CHATS = 5;
 /**
  * Shared journal entries that are kept: battles (Tin Man hits, citadels,
- * epics…) and clan announcements (their text, for My Clan). Scout and crypt
- * reports are left alone.
+ * epics…). Scout and crypt reports are left alone, and so are clan
+ * announcements linked in chat (since Nov 29 2026): those come from the
+ * scanner account's own journal (clan-announcement-repo.ts), which holds every
+ * one — a link in chat may be another clan's.
  */
-exports.KEPT_ENTRY_TYPES = ['attack', 'clan_announcement'];
+exports.KEPT_ENTRY_TYPES = ['attack'];
+/** Announcements linked in chat before Nov 29 2026 stay queued or stored, never opened or counted. */
+const NOT_ANNOUNCEMENT = "r.entry_type <> 'clan_announcement'";
 /** Tries before a report that keeps failing is given up on. */
 exports.MAX_REPORT_ATTEMPTS = 6;
 /**
- * Record the battle reports and announcements linked in these messages (any channel the clan's
+ * Record the battle reports linked in these messages (any channel the clan's
  * chat sync keeps). A report already shared in the clan keeps its first share.
  * Returns how many shares were new.
  */
@@ -74,7 +76,7 @@ function recordReportShares(clanId, messages) {
  */
 function pendingReports(nowMs, limit, preferClanId) {
     return (0, database_js_1.getDb)().prepare(`SELECT r.entry_id, r.attempts FROM battle_reports r
-     WHERE r.status IN ('pending', 'failed') AND (r.next_try_at IS NULL OR r.next_try_at <= ?)
+     WHERE r.status IN ('pending', 'failed') AND (r.next_try_at IS NULL OR r.next_try_at <= ?) AND ${NOT_ANNOUNCEMENT}
      ORDER BY EXISTS (SELECT 1 FROM battle_report_shares s WHERE s.clan_id = ? AND s.entry_id = r.entry_id) DESC,
               r.first_shared_at DESC
      LIMIT ?`).all(nowMs, preferClanId, limit)
@@ -82,7 +84,7 @@ function pendingReports(nowMs, limit, preferClanId) {
 }
 /** Reports still waiting to be read, every clan's. */
 function waitingReportCount() {
-    return (0, database_js_1.getDb)().prepare("SELECT COUNT(*) AS n FROM battle_reports WHERE status IN ('pending', 'failed')").get().n;
+    return (0, database_js_1.getDb)().prepare(`SELECT COUNT(*) AS n FROM battle_reports r WHERE r.status IN ('pending', 'failed') AND ${NOT_ANNOUNCEMENT}`).get().n;
 }
 const gz = (b) => (b ? zlib_1.default.gzipSync(b) : null);
 function summaryOf(report, strikes) {
@@ -96,13 +98,11 @@ function summaryOf(report, strikes) {
 }
 /**
  * A report opened: what it says, and its bytes kept. `report` null = not a
- * battle: an announcement keeps its text, anything else is kept unread.
+ * battle: kept unread (the raw bytes stay).
  */
 function saveFetchedReport(entryId, r) {
     const rep = r.report;
-    const summary = rep
-        ? JSON.stringify(summaryOf(rep, r.strikes))
-        : typeof r.announcement === 'string' ? JSON.stringify({ v: 1, announcement: r.announcement }) : null;
+    const summary = rep ? JSON.stringify(summaryOf(rep, r.strikes)) : null;
     (0, database_js_1.getDb)().prepare(`UPDATE battle_reports SET status = 'ok', attempts = attempts + 1, next_try_at = NULL, last_error = NULL, fetched_at = ?,
        report_at = ?, kind = ?, won = ?, attacker_player_id = ?, target_static_id = COALESCE(?, target_static_id),
        tinman_level = ?, tinman_stacks = ?, summary = ?, raw = ?, strike_log = ?
@@ -132,7 +132,7 @@ function reportCounts(clanId) {
        SUM(CASE WHEN r.status IN ('pending', 'failed') THEN 1 ELSE 0 END) AS waiting,
        SUM(CASE WHEN r.status = 'unavailable' THEN 1 ELSE 0 END) AS unavailable,
        MAX(r.fetched_at) AS last_read_at
-     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ?`).get(clanId);
+     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ? AND ${NOT_ANNOUNCEMENT}`).get(clanId);
     return { shared: row.shared, read: row.read ?? 0, waiting: row.waiting ?? 0, unavailable: row.unavailable ?? 0, lastReadAt: row.last_read_at };
 }
 exports.CHAT_PURPOSES = ['reports', 'vaults'];
@@ -160,34 +160,6 @@ function setReportChats(clanId, chats, now = new Date().toISOString()) {
             ins.run(clanId, c.url, c.name, now, c.purpose === 'vaults' ? 'vaults' : 'reports');
     })();
     return getReportChats(clanId);
-}
-/**
- * Clan announcements shared in the clan's chats and read (docs/battle-reports.md),
- * newest first, each with its one-line headline (announcement-headline.ts).
- * `sinceIso` keeps only those announced since then.
- */
-function listAnnouncements(clanId, limit = 50, sinceIso = null) {
-    const sinceS = sinceIso ? Math.floor(Date.parse(sinceIso) / 1000) : null;
-    const rows = (0, database_js_1.getDb)().prepare(`SELECT r.entry_id, r.report_at, r.summary, m.data
-     FROM battle_report_shares s
-     JOIN battle_reports r ON r.entry_id = s.entry_id
-     LEFT JOIN chat_messages m ON m.clan_id = s.clan_id AND m.channel_url = s.channel_url AND m.message_id = s.message_id
-     WHERE s.clan_id = ? AND r.status = 'ok' AND r.kind = 'clan_announcement' AND r.report_at IS NOT NULL
-       AND (? IS NULL OR r.report_at >= ?)
-     ORDER BY r.report_at DESC LIMIT ?`).all(clanId, sinceS, sinceS, limit);
-    const out = [];
-    for (const r of rows) {
-        let text = '';
-        try {
-            text = String(JSON.parse(r.summary ?? '{}').announcement ?? '');
-        }
-        catch { /* unreadable: skipped */ }
-        if (!text.trim())
-            continue;
-        const author = (0, chat_text_js_1.chatReportLinks)(r.data ?? '').find((l) => l.entryId === r.entry_id)?.name ?? '';
-        out.push({ entryId: r.entry_id, at: new Date(r.report_at * 1000).toISOString(), author, headline: (0, announcement_headline_js_1.announcementHeadline)(text), text });
-    }
-    return out;
 }
 /** Hits on a Tin Man the clan's chats shared, fought in [fromIso, toIso), newest first. */
 function listTinmanHits(clanId, fromIso, toIso) {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '../../src/data/database.js';
 import { saveChatMessages, upsertChatChannel } from '../../src/data/repositories/chat-repo.js';
 import {
-  getReportChats, listAnnouncements, listTinmanHits, markReportFailed, pendingReports, recordReportShares,
+  getReportChats, listTinmanHits, markReportFailed, pendingReports, recordReportShares,
   reportCounts, saveFetchedReport, setReportChats,
 } from '../../src/data/repositories/battle-report-repo.js';
 import { playerIdOf, type BattleReport } from '../../src/game-protocol/battle-report.js';
@@ -49,16 +49,26 @@ function tinmanReport(stacks: number, level = 55): BattleReport {
 }
 
 describe('report shares', () => {
-  it('queues attack reports and announcements linked in any kept chat — the clan chat, a DM to the scanner, a report chat', () => {
+  it('queues attack reports linked in any kept chat — the clan chat, a DM to the scanner, a report chat — and no announcement', () => {
     upsertChatChannel(1, { url: CLAN_URL, customType: 'clanGroup', name: '', memberCount: 0, members: [], lastMessageAt: null });
     saveChatMessages(1, [
       msg(1, CLAN_URL, link(E1)),
       msg(2, DM_URL, link(E2)),
-      msg(3, GROUP_URL, link(E3, 'clan_announcement', 0)),
+      msg(3, GROUP_URL, link(E3)),
       msg(4, CLAN_URL, link('aaaaaaaa-0000-4000-8000-000000000009', 'scout', 0)),
-      msg(5, CLAN_URL, ''),
+      // Announcements come from the scanner account's journal (clan-announcements.ts), never chat.
+      msg(5, CLAN_URL, link('aaaaaaaa-0000-4000-8000-00000000000a', 'clan_announcement', 0)),
+      msg(6, CLAN_URL, ''),
     ]);
     expect(pendingReports(T0, 10, 1).map((p) => p.entryId).sort()).toEqual([E1, E2, E3]);
+  });
+
+  it('never opens or counts an announcement a chat link queued before Nov 29 2026', () => {
+    recordReportShares(1, [msg(1, CLAN_URL, link(E1))]);
+    getDb().prepare("INSERT INTO battle_reports (entry_id, entry_type, first_shared_at) VALUES (?, 'clan_announcement', ?)").run(E2, T0);
+    getDb().prepare("INSERT INTO battle_report_shares (clan_id, entry_id, channel_url, message_id, sender_name, shared_at) VALUES (1, ?, ?, 9, 'Leader', ?)").run(E2, CLAN_URL, T0);
+    expect(pendingReports(T0, 10, 1).map((p) => p.entryId)).toEqual([E1]);
+    expect(reportCounts(1)).toMatchObject({ shared: 1, waiting: 1 });
   });
 
   it('reads every clan’s queue with any clan’s token, its own shares first', () => {
@@ -112,22 +122,6 @@ describe('Tin Man hits', () => {
     // The window is the fight's time, half-open.
     expect(listTinmanHits(1, new Date(1_795_381_332_000).toISOString(), new Date(1_795_400_000_000).toISOString()).map((h) => h.entryId)).toEqual([E1]);
     expect(listTinmanHits(2, null, null)).toEqual([]);
-  });
-});
-
-describe('clan announcements', () => {
-  it('lists the clan’s announcements newest first with their author and headline', () => {
-    const annc = (entryId: string, author: string) => JSON.stringify({ subs: { '/%0%/': {
-      type: 'journal', entryType: 'clan_announcement', guid: [302, 1], staticId: 0, name: author, v: 1, journalV2EntryId: entryId,
-    } } });
-    saveChatMessages(1, [msg(1, CLAN_URL, annc(E1, 'Leader One')), msg(2, DM_URL, annc(E2, 'Leader Two'))]);
-    saveFetchedReport(E1, { at: 1_795_700_000, type: 'clan_announcement', report: null, raw: Buffer.from([0x90]), strikeLog: null, strikes: null, announcement: 'HELLO ORCAS!\n\nVAULTS AFTER RESET' });
-    saveFetchedReport(E2, { at: 1_795_780_000, type: 'clan_announcement', report: null, raw: Buffer.from([0x90]), strikeLog: null, strikes: null, announcement: 'Tinman times:\nR +0' });
-    expect(listAnnouncements(1).map((a) => [a.author, a.headline])).toEqual([['Leader Two', 'Tinman times'], ['Leader One', 'VAULTS AFTER RESET']]);
-    expect(listAnnouncements(1)[1].text).toBe('HELLO ORCAS!\n\nVAULTS AFTER RESET');
-    // Only those since a moment (the strip over My Clan's tabs), and only the clan's own.
-    expect(listAnnouncements(1, 50, new Date(1_795_750_000_000).toISOString()).map((a) => a.entryId)).toEqual([E2]);
-    expect(listAnnouncements(2)).toEqual([]);
   });
 });
 

@@ -1290,10 +1290,10 @@ export const ui = {
   "Not sent": "Nicht gesendet",
   // pages/clan-announcements.js
   "Announcement": "Ankündigung",
-  "Shared in the clan chat, or sent to the scanner account in a private message: an announcement shows here within a few minutes.": "Im Clan-Chat geteilt oder dem Scanner-Konto per Privatnachricht geschickt: Eine Ankündigung erscheint hier innerhalb weniger Minuten.",
+  "Read from the game’s journal, where every clan announcement lands: a new one shows here within a few minutes.": "Aus dem Journal im Spiel gelesen, in dem jede Clan-Ankündigung landet: Eine neue erscheint hier innerhalb weniger Minuten.",
   "The headline is the announcement’s first line, greetings left out.": "Die Überschrift ist die erste Zeile der Ankündigung, ohne Begrüßung.",
   "Couldn't load the announcements. Try again in a minute.": "Die Ankündigungen konnten nicht geladen werden. Versuche es in einer Minute erneut.",
-  "No clan announcement has been shared yet.": "Es wurde noch keine Clan-Ankündigung geteilt.",
+  "No clan announcement yet.": "Noch keine Clan-Ankündigung.",
   // pages/clan-battle-reports.js
   "Battle reports": "Kampfberichte",
   "Could not load the battle report settings.": "Die Einstellungen für Kampfberichte konnten nicht geladen werden.",
@@ -1316,7 +1316,7 @@ export const ui = {
   "No report shared yet.": "Noch kein Bericht geteilt.",
   "A member shares a battle report in a chat the scanner account reads. Between scans the site opens it in the game’s journal, like a member tapping the link, and keeps what it says.": "Ein Mitglied teilt einen Kampfbericht in einem Chat, den das Scanner-Konto liest. Zwischen den Scans öffnet die Seite ihn im Journal des Spiels, wie ein Mitglied, das auf den Link tippt, und speichert seinen Inhalt.",
   "Nothing is posted: the scanner account doesn’t answer a report, in any chat.": "Es wird nichts gepostet: Das Scanner-Konto antwortet in keinem Chat auf einen Bericht.",
-  "Tin Man hits show under Events → Ancients → Hits. Clan announcements shared the same way are kept too.": "Tin-Man-Angriffe erscheinen unter Events → Aufstieg der Ahnen → Angriffe. Auf dieselbe Weise geteilte Clan-Ankündigungen werden ebenfalls gespeichert.",
+  "Tin Man hits show under Events → Ancients → Hits.": "Tin-Man-Angriffe erscheinen unter Events → Aufstieg der Ahnen → Angriffe.",
   "A vault chat is where members link the vault they raised. Events → Ancients → Vaults shows who posted theirs and matches each link to the vaults read from the map.": "In einem Schatzkammer-Chat verlinken Mitglieder die Schatzkammer, die sie errichtet haben. Events → Aufstieg der Ahnen → Kammern zeigt, wer seine gepostet hat, und ordnet jeden Link den auf der Karte gelesenen Schatzkammern zu.",
   "The game keeps a report for about two months. One shared after that can’t be read.": "Das Spiel behält einen Bericht etwa zwei Monate. Einer, der erst danach geteilt wird, kann nicht mehr gelesen werden.",
   "To add a chat, add the scanner account to it in the game. It shows here within a minute.": "Um einen Chat hinzuzufügen, füge das Scanner-Konto im Spiel hinzu. Er erscheint hier innerhalb einer Minute.",
