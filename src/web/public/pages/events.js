@@ -48,7 +48,7 @@ import {
   subTabsHtml, segHtml, periodScrubberHtml, wirePeriodScrubber, setPageActions, tileHtml,
   notesHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, asList, centreCurrentSubTab,
 } from '../lib/ui-kit.js';
-import { getGameDayRolloverUtcHour, getWeekStart } from '../lib/state.js';
+import { getGameDayRolloverUtcHour, getWeekStart, youRowClass } from '../lib/state.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt, chestIconUrl, chestLabelHtml } from '../lib/game-art.js';
 
@@ -885,7 +885,7 @@ function paint() {
               ? `<td data-label="${t('Essence')}" class="col-num"><span class="events-zero">—</span></td>`
               : `<td data-label="${t('Essence')}" class="col-num" title="${esc(formatResourceAmount(ESSENCE_SLUG, ev))}">${esc(formatResourceCompact(ESSENCE_SLUG, ev))}</td>`;
           }
-          return `<tr class="events-row" data-member-id="${row.memberId ?? ''}" data-member-name="${esc(row.memberName)}">
+          return `<tr class="events-row${youRowClass({ memberId: row.memberId })}" data-member-id="${row.memberId ?? ''}" data-member-name="${esc(row.memberName)}">
             <td class="caret-col" data-role="hidden"><span class="caret">▸</span></td>
             <td data-label="${t('Rank')}" data-role="lead">${row._rank}</td>
             <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameWithGoldPassHtml(memberLink(row.memberId, row.memberName), goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle)}</span><span class="mrow-sub">${tn(row._ctotal || 0, '{n} chest', '{n} chests')}</span></td>

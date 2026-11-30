@@ -9,7 +9,7 @@
 import { escapeHtml, notify, formatDate, confirmDialog, memberLink, copyTextToClipboard, reapplyDetailsState } from '../lib/ui.js';
 import { t, tn } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr } from '../lib/state.js';
 
 /**
  * The code an admin just made, per clan, so it survives the section's redraw
@@ -165,7 +165,7 @@ function renderAccountInvites(root, box, clanId, data) {
       <table class="data-table account-invite-would">
         <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Joined')}</th></tr></thead>
         <tbody>
-          ${would.map((w) => `<tr><td>${memberLink(w.memberId, w.player)}</td><td>${w.joinedAt ? escapeHtml(formatDate(new Date(w.joinedAt * 1000).toISOString()).slice(0, 10)) : ''}</td></tr>`).join('')}
+          ${would.map((w) => `<tr${youRowAttr({ memberId: w.memberId })}><td>${memberLink(w.memberId, w.player)}</td><td>${w.joinedAt ? escapeHtml(formatDate(new Date(w.joinedAt * 1000).toISOString()).slice(0, 10)) : ''}</td></tr>`).join('')}
         </tbody>
       </table>
     </div>` : ''}
@@ -178,7 +178,7 @@ function renderAccountInvites(root, box, clanId, data) {
       <table class="data-table account-invite-welcomes">
         <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Joined')}</th><th scope="col">${t('Sent')}</th><th scope="col">${t('Status')}</th><th scope="col">${t('Account')}</th></tr></thead>
         <tbody>
-          ${data.welcomes.map((w) => `<tr>
+          ${data.welcomes.map((w) => `<tr${youRowAttr({ memberId: w.memberId })}>
             <td>${memberLink(w.memberId, w.player)}</td>
             <td>${w.joinedAt ? escapeHtml(formatDate(new Date(w.joinedAt * 1000).toISOString()).slice(0, 10)) : ''}</td>
             <td>${w.status === 'sent' && w.updatedAt ? escapeHtml(formatDate(w.updatedAt)) : ''}</td>
@@ -197,7 +197,7 @@ function renderAccountInvites(root, box, clanId, data) {
       <table class="data-table account-invite-requests">
         <thead><tr><th scope="col">${t('Asked')}</th><th scope="col">${t('Player')}</th><th scope="col">${t('Status')}</th></tr></thead>
         <tbody>
-          ${data.recent.map((r) => `<tr>
+          ${data.recent.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
             <td>${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
             <td>${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</td>
             <td>${statusText(r.status, r.reason)}</td>
@@ -343,7 +343,7 @@ function manualSectionHtml(clanId, data, isSuperAdmin) {
         <table class="data-table table-responsive account-invite-manual">
           <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Made by')}</th><th scope="col">${t('Made')}</th><th scope="col">${t('Status')}</th><th scope="col"><span class="visually-hidden">${t('Actions')}</span></th></tr></thead>
           <tbody>
-            ${codes.map((c) => `<tr>
+            ${codes.map((c) => `<tr${youRowAttr({ memberId: c.memberId })}>
               <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.player)}</span><span class="mrow-sub">${manualStatusHtml(c)}</span></td>
               <td data-label="${escapeHtml(t('Made by'))}">${c.issuedBy ? escapeHtml(c.issuedBy) : '<span class="muted-copy">—</span>'}</td>
               <td data-label="${escapeHtml(t('Made'))}">${escapeHtml(formatDate(c.createdAt).slice(0, 16))}</td>

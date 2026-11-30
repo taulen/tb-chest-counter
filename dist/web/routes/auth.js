@@ -108,6 +108,7 @@ function createAuthRouter() {
     router.get('/me', auth_js_1.requireAuth, (req, res) => {
         const u = req.user;
         const activeClan = req.clanId !== undefined ? clanRepo.getClanById(req.clanId) : null;
+        const viewing = req.clanId ?? u.clanId;
         res.json({
             // role/clanId are those of the ACTIVE clan (see validateSession).
             // multiClan tells the header to offer the switcher to a non-superadmin.
@@ -125,6 +126,9 @@ function createAuthRouter() {
                 // The picture beside the account: its photo, else its game hero in
                 // the clan being viewed, else its initial (avatar-repo).
                 avatar: avatarRepo.resolveAccountAvatar(u, req.clanId ?? u.clanId),
+                // Its own players and members in the clan being viewed (alts too):
+                // every table marks those rows as "you" (lib/state.js isYouMember).
+                you: viewing !== null ? (0, account_invite_repo_js_1.ownRowsInClan)(u.id, viewing) : { playerIds: [], memberIds: [] },
             },
             activeClan: activeClan ? {
                 id: activeClan.id,

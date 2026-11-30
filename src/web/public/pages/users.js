@@ -875,7 +875,7 @@ export async function renderUsers(el) {
                 : `<select class="input user-role-select" data-user-id="${u.id}" data-username="${esc(u.username)}" data-current-role="${esc(u.role)}"${isGuest ? ` data-guest-clan-id="${u.clanId}"` : ''} ${roleLocked ? 'disabled' : ''}${link ? ` title="${esc(t('Follows the in-game rank'))}"` : ''}>
                   ${rowRoles.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
                 </select>`;
-              const rowClass = [isOrphan ? 'user-row-orphan' : '', u.inactive ? 'user-row-inactive' : ''].filter(Boolean).join(' ');
+              const rowClass = [isOrphan ? 'user-row-orphan' : '', u.inactive ? 'user-row-inactive' : '', isSelf ? 'is-you' : ''].filter(Boolean).join(' ');
               return `<tr${rowClass ? ` class="${rowClass}"` : ''}>
               <td data-label="${t('Username')}" data-role="primary"><span class="user-cell">${avatarHtml(u)}<span class="user-cell-text"><span class="mrow-name">${esc(u.username)}${isSelf ? ` <span class="muted-copy">${t('(you)')}</span>` : ''}</span>${gameLinkLine(u)}${removePhoto}</span></span></td>
               <td data-label="${t('Role')}"${u.inactive ? ' data-role="metric"' : ''}>${roleCell}</td>

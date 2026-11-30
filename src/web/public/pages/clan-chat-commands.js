@@ -8,6 +8,7 @@
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
 import { t, tn } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
+import { youRowAttr } from '../lib/state.js';
 
 /** The section on the clan card's In-game tab. */
 export function chatCommandsSectionHtml(clanId) {
@@ -159,7 +160,7 @@ function renderChatCommands(root, box, clanId, data) {
       <table class="data-table chat-cmd-requests">
         <thead><tr><th scope="col">${t('Asked')}</th><th scope="col">${t('Player')}</th><th scope="col">${t('Command')}</th><th scope="col">${t('Status')}</th></tr></thead>
         <tbody>
-          ${data.recent.map((r) => `<tr>
+          ${data.recent.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
             <td>${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
             <td>${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</td>
             <td><code translate="no">${escapeHtml(r.command)}</code></td>

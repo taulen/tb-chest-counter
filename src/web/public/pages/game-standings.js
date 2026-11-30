@@ -16,7 +16,7 @@ import {
   periodScrubberHtml, wirePeriodScrubber, compactRange,
 } from '../lib/ui-kit.js';
 import { computeGameWindow, gameDayKeyFor, periodAnchorFromOffset, periodOffsetFromAnchor, weekdayName } from '../lib/period.js';
-import { getGameDayRolloverUtcHour, getWeekStart } from '../lib/state.js';
+import { getGameDayRolloverUtcHour, getWeekStart, youRowAttr } from '../lib/state.js';
 
 const PAGE_SIZE = 25;
 
@@ -75,7 +75,7 @@ function standingsTableHtml(rows, page) {
   // A rank of null: a member outside the top 100 of a run ranked across its
   // matchup (Sealed in Flame) — no place and no points the game shows.
   const none = '<span class="muted-copy">—</span>';
-  const body = slice.map((r) => `<tr>
+  const body = slice.map((r) => `<tr${youRowAttr({ memberId: r.memberId, playerId: r.playerId })}>
       <td data-label="${t('Rank')}" data-role="lead">${r.rank ? `<span class="rank rank-${r.rank}">#${r.rank}</span>` : none}</td>
       <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${whoCell(r)}</span></td>
       <td data-label="${t('Points')}" class="num" data-role="metric">${r.rank ? Number(r.points).toLocaleString() : none}</td>

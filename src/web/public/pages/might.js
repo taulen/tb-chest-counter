@@ -32,6 +32,7 @@ import { sortableThHtml } from '../lib/sort-headers.js';
 import {
   mightWindowButtonsHtml, mightDeltaTitle, getMightWindow, setMightWindow, mightWindowParams, mightDeltaQuery,
 } from '../lib/might-window.js';
+import { youRowAttr } from '../lib/state.js';
 
 // Charts tracked individually so a redraw destroys only the one it replaces —
 // Chart.js snapshots colours at construction, so they're rebuilt (not restyled)
@@ -535,7 +536,7 @@ function renderTableCard(rows, guardsByMember = new Map()) {
         ${ranked.map((r) => {
           const d = formatDelta(r.delta);
           const g = guardsByMember.get(r.memberId);
-          return `<tr>
+          return `<tr${youRowAttr({ memberId: r.memberId })}>
             <td data-label="${t('Rank')}" data-role="lead">${rankOf.get(r.memberId) ?? '—'}</td>
             <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${nameWithGoldPassHtml(memberLink(r.memberId, r.name), g?.goldPass)}</span></td>
             ${/* The reading's own game day qualifies the number, not the member, so

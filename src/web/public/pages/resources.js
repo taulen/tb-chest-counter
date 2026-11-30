@@ -8,7 +8,7 @@ import { loadGameArt } from '../lib/game-art.js';
 import { api, apiPatch, apiDelete } from '../lib/api.js';
 import { esc, formatDate, formatGameDayShort, notify, confirmDialog } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr } from '../lib/state.js';
 import {
   formatResourceAmount, resourceIconHtml, directionPillHtml, resourceCropHoverHtml,
   resourceTabsHtml,
@@ -247,7 +247,7 @@ export async function renderResourcesAdmin(el) {
   const txRows = transactions.length === 0
     ? `<tr><td colspan="6" class="empty-state-cell">${t('No transactions match the current filters.')}</td></tr>`
     : transactions.map((tx) => `
-        <tr data-tx-row="${tx.id}"
+        <tr data-tx-row="${tx.id}"${youRowAttr({ memberId: tx.memberId })}
             data-tx-member-name="${esc(tx.memberName ?? tx.rawPlayerName ?? '')}"
             data-tx-resource-id="${tx.resourceTypeId ?? ''}"
             data-tx-direction="${tx.direction}"

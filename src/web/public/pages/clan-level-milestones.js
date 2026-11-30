@@ -10,6 +10,7 @@
 
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
 import { t, tn, tGame, LANGUAGES } from '../lib/i18n.js';
+import { youRowAttr } from '../lib/state.js';
 
 /** The section on the clan card's In-game tab. */
 export function levelMilestonesSectionHtml(clanId) {
@@ -133,7 +134,7 @@ function renderLevelMilestones(root, box, clanId, data) {
       <table class="data-table table-responsive level-milestones">
         <thead><tr><th scope="col">${t('Seen')}</th><th scope="col">${t('Player')}</th><th scope="col">${t('Level-up')}</th><th scope="col">${t('Status')}</th></tr></thead>
         <tbody>
-          ${p.items.map((i) => `<tr>
+          ${p.items.map((i) => `<tr${youRowAttr({ memberId: i.memberId })}>
             <td data-label="${escapeHtml(t('Seen'))}">${when(i.at)}</td>
             <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${i.player ? (i.memberId ? memberLink(i.memberId, i.player) : escapeHtml(i.player)) : `<span class="muted-copy">${t('Unknown')}</span>`}</span><span class="mrow-sub">${statusText(i.status)}</span></td>
             <td data-label="${escapeHtml(t('Level-up'))}" data-role="metric" translate="no">${escapeHtml(i.step)}</td>

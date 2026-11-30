@@ -38,7 +38,7 @@ import { describeChart } from '../lib/chart-a11y.js';
 import {
   computeGameWindow, periodAnchorFromOffset, periodOffsetFromAnchor,
 } from '../lib/period.js';
-import { getGameDayRolloverUtcHour, getWeekStart } from '../lib/state.js';
+import { getGameDayRolloverUtcHour, getWeekStart, youRowAttr, youRowClass } from '../lib/state.js';
 import {
   periodScrubberHtml, wirePeriodScrubber, tileHtml, tileLinkHtml, segHtml, statHtml,
   emptyHtml, errorStateHtml, refusalText, wireRetry, asList,
@@ -680,7 +680,7 @@ function contributorsCardHtml(current) {
           ? `${goalCellTitle(e.points, own.goal, judge)}${own.partial ? ` · ${t('Counted from joining')}` : ''}`
           : '';
         const bestShare = e.points > 0 ? Math.round((e.bestDayPoints / e.points) * 100) : 0;
-        return `<tr>
+        return `<tr${youRowAttr({ memberId: e.memberId })}>
           <td data-label="${t('Rank')}" data-role="lead"><span class="rank rank-${rank}">#${rank}</span></td>
           <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(e.memberId, e.name)}</span><span class="mrow-sub">${tn(e.chests, '{n} chest', '{n} chests')}</span></td>
           <td data-label="${t('Days')}" class="num" data-role="hidden">${e.activeDays.toLocaleString()}${windowDays ? ` <span class="of-days">/ ${windowDays}</span>` : ''}</td>
@@ -855,7 +855,7 @@ function moversCardHtml() {
   };
 
   const moverRows = visible.length > 0
-    ? visible.map((r) => `<tr>
+    ? visible.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
         <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.name)}${r.isActive ? '' : ` <span class="mover-left-badge" title="${t('No longer on the in-game roster')}">${t('left')}</span>`}</span><span class="mrow-sub">${t('was {points}', { points: r.prevPoints.toLocaleString() })}</span></td>
         <td data-label="${t('Points')}" class="num" data-role="metric">${r.points.toLocaleString()}</td>
         <td data-label="${t('Change')}" class="num" data-role="hidden">${deltaCell(r.delta)}</td>
@@ -871,7 +871,7 @@ function moversCardHtml() {
                <th>${t('Player')}</th><th>${t('Why')}</th>
                <th class="num">${t('Previous')}</th><th class="num">${t('This period')}</th>
              </tr></thead>
-             <tbody>${flagged.map((r) => `<tr>
+             <tbody>${flagged.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
                <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.name)}</span><span class="mrow-sub">${esc(r.flag.label)}</span></td>
                <td data-label="${t('Why')}" data-role="hidden">${esc(r.flag.label)}</td>
                <td data-label="${t('Previous')}" class="num muted-num" data-role="hidden">${r.prevPoints.toLocaleString()}</td>
@@ -1649,7 +1649,7 @@ function renderChestDetail(data) {
         const lastSeenCell = m.lastSeen
           ? `<span title="${esc(formatDate(m.lastSeen))}">${formatRelativeTime(m.lastSeen)}</span>`
           : '-';
-        return `<tr class="chest-collector-row"
+        return `<tr class="chest-collector-row${youRowClass({ memberId: m.memberId })}"
             data-action="toggle-chest-collector"
             data-member-key="${esc(memberKey)}"
             data-member-id="${m.memberId ?? ''}"

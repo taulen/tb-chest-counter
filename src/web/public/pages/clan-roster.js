@@ -12,6 +12,7 @@ import { t, tn } from '../lib/i18n.js';
 import { heroAvatarHtml } from '../lib/game-facts.js';
 import { gameDayKeyFor } from '../lib/period.js';
 import { emptyHtml, errorStateHtml, refusalText, wireRetry } from '../lib/ui-kit.js';
+import { youRowClass } from '../lib/state.js';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 250;
@@ -67,7 +68,7 @@ function entryHtml(e) {
     ? `<span class="rc-avatar">${heroAvatarHtml(e, 24)}</span>`
     : '<span class="rc-avatar is-empty" aria-hidden="true"></span>';
   const time = `<time class="tl-time" datetime="${esc(e.at)}" title="${esc(formatDate(e.at))}">${timeOf(e.at)}</time>`;
-  return `<li class="tl-entry rc-entry is-${esc(e.kind)}${e.source === 'site' ? ' is-site' : ''}"${title ? ` title="${esc(title)}"` : ''}>`
+  return `<li class="tl-entry rc-entry is-${esc(e.kind)}${e.source === 'site' ? ' is-site' : ''}${youRowClass({ memberId: e.memberId, playerId: e.playerId })}"${title ? ` title="${esc(title)}"` : ''}>`
     + `${time}<span class="tl-icon">${icon}</span>${portrait}`
     + `<div class="tl-body">${text}${note ? ` <span class="rc-note">· ${esc(note)}</span>` : ''}</div></li>`;
 }

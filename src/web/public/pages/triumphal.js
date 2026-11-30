@@ -26,6 +26,7 @@ import {
   setCurrentPeriod,
   getCurrentPeriodOffset,
   setCurrentPeriodOffset,
+  youRowAttr,
 } from '../lib/state.js';
 // Period anchors (periodAnchorFromOffset) live in lib/period.js, shared with
 // the Members board's addresses.
@@ -195,7 +196,7 @@ export async function renderTriumphal(el) {
         <th>${t('Source')}</th>
         <th>${t('Received')}</th>
       </tr></thead><tbody>
-      ${recentPageRows.map((r) => `<tr>
+      ${recentPageRows.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
         <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.playerName)}</span><span class="mrow-sub">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)), { size: 16 })}</span></td>
         <td data-label="${t('Chest')}">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)))}</td>
         <td data-label="${t('Source')}">${esc(tGame(r.chestSource || ''))}</td>

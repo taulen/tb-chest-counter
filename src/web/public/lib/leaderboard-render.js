@@ -21,6 +21,7 @@ import { formatPeriodLabel, weekLengthDays } from './period.js';
 import { guardsCellHtml, guardsFromEntry, nameWithGoldPassHtml } from './guards-format.js';
 import { t, tn, tGame } from './i18n.js';
 import { memberGoalForWindow } from './weekly-goal.js';
+import { youRowClass } from './state.js';
 
 // Column-header hint for the two ranked metrics. The board leaves out
 // end-of-event clan rewards — the placement prize the game drops on one
@@ -403,7 +404,7 @@ export function leaderboardTablePartsHtml({
         ${guardsHeadHtml}
         ${mightHeadHtml}
       </tr></thead><tbody>
-      ${pageEntries.map((e) => `<tr class="${goalRowClassFor(e.totalPoints, periodGoal, judge)}">
+      ${pageEntries.map((e) => `<tr class="${goalRowClassFor(e.totalPoints, periodGoal, judge)}${youRowClass({ memberId: e.memberId })}">
         <td data-label="${t('Rank')}" data-role="lead"><span class="rank rank-${e.rank}">#${e.rank}</span></td>
         <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameWithGoldPassHtml(playerCellHtml(e), e.goldPass)}</span><span class="mrow-sub">${esc(countSubLabel(e.totalChests))}</span></td>
         <td data-label="${esc(countLabel)}" class="num" data-role="hidden">${e.totalChests.toLocaleString()}</td>

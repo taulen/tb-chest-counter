@@ -17,7 +17,7 @@
 import { api, apiPut, apiDelete } from '../lib/api.js';
 import { esc, memberLink, notify, confirmDialog, formatDate, formatRelativeTime } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowClass } from '../lib/state.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { goalStatusClassFor, goalRowClassFor, goalCellContentHtml, goalCellTitle } from '../lib/leaderboard-render.js';
@@ -405,7 +405,7 @@ function paintBelow() {
   const rows = below.map(({ p, expected, pct }) => {
     const tier = tierOf(p);
     const name = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(p.rawName)}</span>`;
-    return `<tr class="${goalRowClassFor(p.total, expected)}">
+    return `<tr class="${goalRowClassFor(p.total, expected)}${youRowClass({ memberId: p.memberId })}">
       <td data-role="primary"><span class="mrow-name">${name}</span><span class="mrow-sub">${tierLabel(tier)} · ${t('{pct}% of target', { pct: Math.round(pct * 100) })}</span></td>
       <td data-label="${t('Tier')}" data-role="hidden">${tierBadgeHtml(tier)}</td>
       <td class="num" data-label="${t('Total')}">${formatCompact(p.total)}</td>
@@ -651,7 +651,7 @@ function tableHtml(cols) {
       : cols.some((c) => c.last > c.summon)
         ? tn(pastedCount, '{played} of {n} column', '{played} of {n} columns', { n: pastedCount, played: p.played })
         : tn(pastedCount, '{played} of {n} summon', '{played} of {n} summons', { n: pastedCount, played: p.played });
-    return `<tr class="${expected !== null ? goalRowClassFor(p.total, expected) : ''}">
+    return `<tr class="${expected !== null ? goalRowClassFor(p.total, expected) : ''}${youRowClass({ memberId: p.memberId })}">
       <td data-role="lead">${p._rank}</td>
       <td data-role="primary"><span class="mrow-name">${nameHtml}${tag}</span><span class="mrow-sub">${L.hasTargets ? `${tierLabel(tier)} · ${playedText}` : playedText}</span></td>
       ${L.hasTargets ? `<td data-label="${t('Tier')}">${tierBadgeHtml(tier)}</td>` : ''}

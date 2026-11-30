@@ -23,7 +23,7 @@ import {
   periodScrubberHtml, wirePeriodScrubber, tileHtml, tileLinkHtml, deltaHtml, bandHtml, barHtml as kitBarHtml, asList,
 } from '../lib/ui-kit.js';
 import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
-import { getCurrentUser, getGameDayRolloverUtcHour, getWeekStart, getSeenGamePatchId, markGamePatchSeen } from '../lib/state.js';
+import { getCurrentUser, getGameDayRolloverUtcHour, getWeekStart, getSeenGamePatchId, markGamePatchSeen, youRowClass } from '../lib/state.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { avatarHtml } from '../lib/avatar.js';
 import { loadGameArt, chestLabelHtml } from '../lib/game-art.js';
@@ -466,7 +466,7 @@ function topTile(ctx, span) {
   const top = ctx.rows.filter((r) => r.points > 0).slice(0, 5);
   const max = top[0]?.points || 1;
   const body = top.length
-    ? `<ol class="ui-rows">${top.map((r) => `<li class="ui-row">
+    ? `<ol class="ui-rows">${top.map((r) => `<li class="ui-row${youRowClass({ memberId: r.id })}">
         <span class="ui-rank">#${num(r.rank)}</span>
         ${avatarHtml({ avatar: r.avatar, username: r.name }, { size: 'sm' })}
         <span class="ui-row-main"><a class="ui-row-name" href="${memberHash(r.id)}">${esc(r.name)}</a>
@@ -486,7 +486,7 @@ function moversTile(ctx) {
   const up = [...withDelta].sort((a, b) => b.delta - a.delta).filter((r) => r.delta > 0).slice(0, 3);
   const down = [...withDelta].sort((a, b) => a.delta - b.delta).filter((r) => r.delta < 0).slice(0, 2);
   const label = DELTA_LABEL[ctx.period][ctx.running ? 'now' : 'past']();
-  const row = (r) => `<li class="ui-row">
+  const row = (r) => `<li class="ui-row${youRowClass({ memberId: r.id })}">
       ${avatarHtml({ avatar: r.avatar, username: r.name }, { size: 'sm' })}
       <span class="ui-row-main"><a class="ui-row-name" href="${memberHash(r.id)}">${esc(r.name)}</a></span>
       <span class="ui-row-n">${deltaHtml(r.delta)}</span>
@@ -577,7 +577,7 @@ function rosterTile(ctx) {
     const name = it.memberId
       ? `<a class="ui-row-name" href="${memberHash(it.memberId)}">${esc(it.name)}</a>`
       : `<span class="ui-row-name">${esc(it.name)}</span>`;
-    return `<li class="ui-row roster-row">
+    return `<li class="ui-row roster-row${youRowClass({ memberId: it.memberId })}">
         ${avatarHtml({ avatar: avatarOf.get(it.memberId) ?? null, username: it.name }, { size: 'sm' })}
         <span class="ui-row-main">${name}<span class="roster-what is-${it.kind}">${it.what}</span></span>
         <time class="roster-when" datetime="${esc(it.at)}" title="${esc(formatDate(it.at))}">${esc(rosterWhen(it.at))}</time>
@@ -671,7 +671,7 @@ function clansTile(ctx) {
 /** The latest chests collected, with where each came from. */
 function recentTile(ctx, span) {
   const body = ctx.recent.length
-    ? `<ul class="ui-rows">${ctx.recent.map((c) => `<li class="ui-row is-chest">
+    ? `<ul class="ui-rows">${ctx.recent.map((c) => `<li class="ui-row is-chest${youRowClass({ memberId: c.memberId })}">
         <span class="ui-row-main">${chestLabelHtml(c.chestName, `<span class="cell-stacked"><a class="member-link cell-stacked-primary" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a><span class="cell-stacked-sub">${t('from {source}', { source: sourceLink(c.chestSource) })}</span></span>`, { size: 28, cls: 'is-block' })}</span>
         <span class="ui-row-who">${c.memberId ? `<a href="${memberHash(c.memberId)}">${esc(c.playerName)}</a>` : esc(c.playerName)}</span>
       </li>`).join('')}</ul>`
@@ -684,7 +684,7 @@ function recordsTile(ctx, span) {
   const medals = ['🥇', '🥈', '🥉'];
   const podium = (label, list, fmt) => `<div class="home-podium">
       <h3 class="home-podium-title">${label}</h3>
-      ${list?.length ? `<ol class="ui-rows">${list.map((e, i) => `<li class="ui-row">
+      ${list?.length ? `<ol class="ui-rows">${list.map((e, i) => `<li class="ui-row${youRowClass({ memberId: e.memberId })}">
           <span class="home-medal" aria-hidden="true">${medals[i] || ''}</span>
           <span class="ui-row-main"><a class="ui-row-name" href="${memberHash(e.memberId)}">${esc(e.memberName)}</a><span class="ui-row-sub">${esc(e.date || '')}</span></span>
           <span class="ui-row-n">${fmt(e.value)}</span>

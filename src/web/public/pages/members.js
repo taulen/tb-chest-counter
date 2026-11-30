@@ -24,7 +24,7 @@ import {
 import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
 import { setPageActions } from '../lib/ui-kit.js';
 import { formatCompact } from '../lib/ancient-planner.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr } from '../lib/state.js';
 import {
   formatResourceAmount, resourceIconOnly, resourceIconHtml, resourceSparklineSvg,
   directionPillHtml,
@@ -261,7 +261,7 @@ export function renderMembersTable(el) {
               const might = cachedMightByMember.get(m.id);
               const d = formatMightDelta(might?.delta);
               const g = cachedGuardsByMember.get(m.id);
-              return `<tr>
+              return `<tr${youRowAttr({ memberId: m.id })}>
               <td data-label="${t('Name')}" data-role="primary"><span class="mrow-name">${memberNameHtml(m, g)}</span></td>
               ${showGuards ? `<td data-label="${t('Guards')}" class="num">${guardsCellHtml(g?.guards)}</td>` : ''}
               ${showMight ? `

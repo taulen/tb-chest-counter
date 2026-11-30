@@ -6,7 +6,7 @@ import {
   $, esc, formatDate, formatDateShort, formatRelativeTime, formatDuration,
   formatTriggerSource, sessionHash, chestHash, sourceLink, memberLink, notify, confirmDialog,
 } from '../lib/ui.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr } from '../lib/state.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt, chestLabelHtml } from '../lib/game-art.js';
 import { plainNumber, rewardTotalChip } from '../lib/reward-format.js';
@@ -204,7 +204,7 @@ function renderSessionDetail({ session, chests: chestList, triumphalChests, ledg
     ? `<div class="ui-table-card"><table class="table-responsive ui-table sess-chests-table">
         <colgroup><col class="col-player"><col class="col-chest"><col class="col-type"><col class="col-source"><col class="col-points"><col class="col-received"></colgroup>
         <thead><tr><th>${t('Player')}</th><th>${t('Chest')}</th><th>${t('Type')}</th><th>${t('Source')}</th><th class="num">${t('Points')}</th><th>${t('Received')}</th></tr></thead><tbody>
-        ${chests.map((c) => `<tr>
+        ${chests.map((c) => `<tr${youRowAttr({ memberId: c.memberId })}>
           <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16 })}</span></td>
           <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, `<a class="member-link" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a>`)}</td>
           <td data-label="${t('Type')}"><span class="chest-type ${c.chestType}">${CHEST_TYPE_LABELS[c.chestType] ?? c.chestType}</span></td>
@@ -219,7 +219,7 @@ function renderSessionDetail({ session, chests: chestList, triumphalChests, ledg
     ? `<div class="ui-table-card"><table class="table-responsive ui-table sess-triumphal-table">
         <colgroup><col class="col-player"><col class="col-chest"><col class="col-source"><col class="col-received"></colgroup>
         <thead><tr><th>${t('Player')}</th><th>${t('Chest')}</th><th>${t('Source')}</th><th>${t('Received')}</th></tr></thead><tbody>
-        ${triumphals.map((c) => `<tr>
+        ${triumphals.map((c) => `<tr${youRowAttr({ memberId: c.memberId })}>
           <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16 })}</span></td>
           <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)))}</td>
           <td data-label="${t('Source')}">${esc(tGame(c.chestSource || ''))}</td>

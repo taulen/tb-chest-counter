@@ -11,6 +11,7 @@ import { t, tn, tGame } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { loadGameArt } from '../lib/game-art.js';
 import { resourceIconOnly } from '../lib/resource-format.js';
+import { youRowAttr } from '../lib/state.js';
 
 const COINS = 'Dragon Coins';
 
@@ -121,7 +122,7 @@ function renderDragonCoins(root, box, clanId, data) {
     <h4 class="invite-subhead">${t('Waiting to be sent')}</h4>
     ${waiting.length
       ? `<p class="invite-setting-desc">${escapeHtml(t('Sent after the clan’s next scan.'))}</p>
-        ${tableHtml('dc-waiting', [t('Player'), coinsHead, t('Arrived'), t('Entries')], waiting.map((w) => `<tr>
+        ${tableHtml('dc-waiting', [t('Player'), coinsHead, t('Arrived'), t('Entries')], waiting.map((w) => `<tr${youRowAttr({ memberId: w.memberId })}>
           <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${playerHtml(w)}</span></td>
           <td data-label="${coinsName}" data-role="metric" class="num">${amountHtml(w.amount)}</td>
           <td data-label="${escapeHtml(t('Arrived'))}">${whenText(w.since)}</td>
@@ -134,7 +135,7 @@ function renderDragonCoins(root, box, clanId, data) {
   const heldHtml = !s.enabled || !held.length ? '' : `
     <details class="invite-how dc-held-fold" data-section-key="clan-dc-held">
     <summary>${t('Left in the treasury')} · ${held.length}</summary>
-    ${tableHtml('dc-held', [t('Player'), coinsHead, t('Arrived'), t('Why')], held.map((h) => `<tr>
+    ${tableHtml('dc-held', [t('Player'), coinsHead, t('Arrived'), t('Why')], held.map((h) => `<tr${youRowAttr({ memberId: h.memberId })}>
       <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${playerHtml(h)}</span><span class="mrow-sub">${escapeHtml(heldText(h.reason, limits))}</span></td>
       <td data-label="${coinsName}" data-role="metric" class="num">${amountHtml(h.amount)}</td>
       <td data-label="${escapeHtml(t('Arrived'))}">${whenText(h.at)}</td>
@@ -158,7 +159,7 @@ function renderDragonCoins(root, box, clanId, data) {
   const recentHtml = !recent.length ? '' : `
     <details class="invite-how" data-section-key="clan-dc-recent">
     <summary>${t('Recent sends')} · ${recent.length}</summary>
-    ${tableHtml('dc-recent', [t('Player'), coinsHead, t('Sent'), t('Status')], recent.map((r) => `<tr>
+    ${tableHtml('dc-recent', [t('Player'), coinsHead, t('Sent'), t('Status')], recent.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
       <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${playerHtml(r)}</span><span class="mrow-sub">${statusText(r, limits)}</span></td>
       <td data-label="${coinsName}" data-role="metric" class="num">${amountHtml(r.amount)}</td>
       <td data-label="${escapeHtml(t('Sent'))}">${whenText(r.at)}</td>

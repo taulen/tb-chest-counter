@@ -26,7 +26,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, memberLink, copyTextToClipboard, formatDate } from '../lib/ui.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowClass } from '../lib/state.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt } from '../lib/game-art.js';
 import { resourceIconOnly } from '../lib/resource-format.js';
@@ -611,7 +611,7 @@ function tableHtml(rows) {
       .filter(Boolean).join(' · ');
     const label = p.included ? t('Leave out {name}', { name: esc(p.name) }) : t('Include {name}', { name: esc(p.name) });
     return `
-      <tr class="${p.included ? '' : 'is-excluded'}">
+      <tr class="${p.included ? '' : 'is-excluded'}${youRowClass({ memberId: p.memberId })}">
         <td data-role="lead" class="rewards-take"><input type="checkbox" class="rewards-check" data-rw-take="${esc(p.key)}" ${p.included ? 'checked' : ''} aria-label="${label}" title="${label}"></td>
         <td data-role="hidden">${p.rank}</td>
         <td data-role="primary"><span class="mrow-name">${nameHtml}${tag}</span><span class="mrow-sub">${sub}</span></td>

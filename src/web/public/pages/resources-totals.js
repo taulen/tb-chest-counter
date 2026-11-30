@@ -14,7 +14,7 @@ import { esc, memberLink } from '../lib/ui.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { computeGameWindow, computeGameWindowDates } from '../lib/period.js';
-import { getGameDayRolloverUtcHour, getWeekStart } from '../lib/state.js';
+import { getGameDayRolloverUtcHour, getWeekStart, youRowAttr } from '../lib/state.js';
 import {
   periodScrubberHtml, wirePeriodScrubber, emptyHtml, errorStateHtml, refusalText, wireRetry, setPageActions,
 } from '../lib/ui-kit.js';
@@ -152,7 +152,7 @@ function paint() {
   const body = pageRows.length === 0
     ? `<tr><td colspan="${columns.length + 1}" class="empty-state-cell">${t('No members yet.')}</td></tr>`
     : pageRows.map((row) => `
-        <tr>
+        <tr${youRowAttr({ memberId: row.memberId })}>
           <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${memberLink(row.memberId, row.name)}</span></td>
           ${columns.map((c) => {
             const metricAttr = sort.key === `type-${c.id}` ? ' data-role="metric"' : '';

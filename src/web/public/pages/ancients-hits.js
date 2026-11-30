@@ -20,6 +20,7 @@ import { esc, memberLink, formatDate, formatDateShort } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { emptyHtml, notesHtml, asList } from '../lib/ui-kit.js';
 import { t, tn } from '../lib/i18n.js';
+import { youRowAttr } from '../lib/state.js';
 
 const PAGE_SIZE = 25;
 /** The rule: hit the Tin Man only while it has all its stacks (battle-report.ts TINMAN_FULL_STACKS). */
@@ -256,7 +257,7 @@ function membersTableHtml(rows, rule) {
   const body = all.slice((memberPage - 1) * PAGE_SIZE, memberPage * PAGE_SIZE).map((m) => {
     const words = statusWords(m, rule);
     // Phone: the mark and its words ride under the name; hits below the rule are the metric.
-    return `<tr>
+    return `<tr${youRowAttr({ memberId: m.memberId })}>
       <td data-label="${esc(t('Player'))}" data-role="primary"><span class="mrow-name">${memberLink(m.memberId, m.name)}</span><span class="mrow-sub">${markHtml(m.status)} ${esc(words)}</span></td>
       <td data-label="${esc(t('At {stacks}', { stacks }))}" class="col-num">${m.ok.toLocaleString()}</td>
       <td data-label="${esc(t('Below {stacks}', { stacks }))}" class="col-num${m.below ? ' hits-below-count' : ''}" data-role="metric">${m.below.toLocaleString()}</td>
@@ -309,7 +310,7 @@ function everyHitHtml(hits, rule) {
     const words = `${stacksWords(h.stacks)} · ${ok ? t('Met the rule') : t('Below the rule ({n} stacks)', { n: rule })}`;
     const cell = `${markHtml(ok ? 'ok' : 'below')} ${esc(stacksWords(h.stacks))}<span class="visually-hidden"> · ${esc(ok ? t('Met the rule') : t('Below the rule ({n} stacks)', { n: rule }))}</span>`;
     const name = h.name ? memberLink(h.memberId, h.name) : `<span class="muted-copy">${esc(t('Unknown player'))}</span>`;
-    return `<tr>
+    return `<tr${youRowAttr({ memberId: h.memberId })}>
       <td data-label="${esc(t('Player'))}" data-role="primary"><span class="mrow-name">${name}</span><span class="mrow-sub">${cell}</span></td>
       <td data-label="${esc(t('Stacks'))}" class="col-stacks" data-role="hidden" title="${esc(words)}">${cell}</td>
       <td data-label="${esc(t('Tin Man level'))}" class="col-num" data-role="metric">${h.level === null ? '—' : esc(h.level.toLocaleString())}</td>

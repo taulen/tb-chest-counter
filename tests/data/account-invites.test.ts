@@ -20,6 +20,7 @@ import {
   linksInClan,
   mainLink,
   memberIdsByPlayer,
+  ownRowsInClan,
   playerKey,
   setMainPlayer,
   lookupCode,
@@ -613,5 +614,21 @@ describe('profile links: the member each linked player is', () => {
     const all = memberIdsByPlayer(null);
     expect(all.get(playerKey(1, 501))).toBe(here);
     expect(all.get(playerKey(2, 501))).toBe(other);
+  });
+
+  it("an account's own rows in a clan: every linked player (alts too) and the member each one is — never another clan's or account's", () => {
+    gamePlayer(1, 601, 'P601', 4);
+    const u = redeemJoin(issueCode(1, 601), null, { username: 'mine', password: PW }, NOW).user;
+    gamePlayer(1, 602, 'P602', 4);
+    redeemJoin(issueCode(1, 602), userRepo.getUserById(u.id)!, {}, NOW);
+    gamePlayer(1, 603, 'P603', 4);
+    redeemJoin(issueCode(1, 603), null, { username: 'theirs', password: PW }, NOW);
+    const main = member(1, 'P601', 601, 1);
+    const alt = member(1, 'P602', 602, 1);
+    member(1, 'P603', 603, 1);
+    member(2, 'P601', 601, 1);
+
+    expect(ownRowsInClan(u.id, 1)).toEqual({ playerIds: [601, 602], memberIds: [main, alt] });
+    expect(ownRowsInClan(u.id, 2)).toEqual({ playerIds: [], memberIds: [] });
   });
 });

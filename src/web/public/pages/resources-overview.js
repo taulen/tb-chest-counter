@@ -21,7 +21,7 @@ import { esc, memberLink } from '../lib/ui.js';
 import { readToken } from '../lib/theme.js';
 import { describeChart } from '../lib/chart-a11y.js';
 import { computeGameWindow, computeGameWindowDates, gameWeekStartOf, weekLengthDays } from '../lib/period.js';
-import { getGameDayRolloverUtcHour, getWeekStart } from '../lib/state.js';
+import { getGameDayRolloverUtcHour, getWeekStart, youRowClass } from '../lib/state.js';
 import {
   periodScrubberHtml, wirePeriodScrubber, tileHtml, segHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, setPageActions,
 } from '../lib/ui-kit.js';
@@ -515,7 +515,7 @@ function topDonorsHtml(typeById) {
   // Rank is the donor's place by amount — canonical, left-aligned.
   const body = pageRows.length === 0
     ? emptyHtml(t('No donations for this resource in range.'))
-    : `<ol class="ui-rows">${pageRows.map((r, i) => `<li class="ui-row">
+    : `<ol class="ui-rows">${pageRows.map((r, i) => `<li class="ui-row${youRowClass({ memberId: r.memberId })}">
           <span class="ui-rank">#${(start + i + 1).toLocaleString()}</span>
           <span class="ui-row-main"><span class="ui-row-name">${memberLink(r.memberId, r.memberName)}</span></span>
           <span class="ui-row-n">${esc(formatResourceAmount(type?.slug, r.sentAmount))}</span>
@@ -548,7 +548,7 @@ function nonDonorsHtml(typeById) {
   const body = pageRows.length === 0
     ? emptyHtml(t('Everyone has donated {resource} in this period.', { resource: tGame(type.name) }))
     : `<p class="ui-sub">${tn(total, '{n} member', '{n} members', { n: total })} · ${t('this period')}</p>
-       <ul class="ui-rows">${pageRows.map((m) => `<li class="ui-row"><span class="ui-row-main"><span class="ui-row-name">${memberLink(m.id, m.name)}</span></span></li>`).join('')}</ul>`;
+       <ul class="ui-rows">${pageRows.map((m) => `<li class="ui-row${youRowClass({ memberId: m.id })}"><span class="ui-row-main"><span class="ui-row-name">${memberLink(m.id, m.name)}</span></span></li>`).join('')}</ul>`;
   const title = `${resourceHeadIcon(type.name)}${t("Haven't donated")} · ${esc(tGame(type.name))}`;
   return tileHtml('rs-nondonors', title, `${body}${pagerHtml(view.nonDonorsPage, total, 'nondonors-page', tn(total, '{n} member', '{n} members', { n: total }))}`, { span: 6 });
 }

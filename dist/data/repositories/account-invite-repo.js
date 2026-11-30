@@ -47,6 +47,7 @@ exports.setMainPlayer = setMainPlayer;
 exports.linkFor = linkFor;
 exports.linkedGamePlayerId = linkedGamePlayerId;
 exports.linkedPlayerIds = linkedPlayerIds;
+exports.ownRowsInClan = ownRowsInClan;
 exports.accountForPlayer = accountForPlayer;
 exports.pinnedChatUserFor = pinnedChatUserFor;
 exports.linkedClanRole = linkedClanRole;
@@ -607,6 +608,19 @@ function linkedGamePlayerId(userId, clanId) {
 /** Every game player id the account is linked to in a clan (the Members board's "You"). */
 function linkedPlayerIds(userId, clanId) {
     return linksInClan(userId, clanId).map((l) => l.playerId);
+}
+/**
+ * The account's own rows in a clan, for marking "you" in every table: its
+ * linked players (alts too) and the members they are on the roster as.
+ */
+function ownRowsInClan(userId, clanId) {
+    const playerIds = linkedPlayerIds(userId, clanId);
+    if (!playerIds.length)
+        return { playerIds, memberIds: [] };
+    const memberIds = (0, database_js_1.getDb)().prepare(`SELECT m.id FROM members m
+       JOIN user_game_links l ON l.clan_id = m.clan_id AND l.player_id = m.game_player_id
+      WHERE l.user_id = ? AND l.clan_id = ? ORDER BY m.id`).all(userId, clanId).map((r) => r.id);
+    return { playerIds, memberIds };
 }
 /** The account a game player is linked to (any clan), or null. */
 function accountForPlayer(playerId) {

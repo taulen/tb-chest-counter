@@ -869,6 +869,32 @@ tr:hover {
   background: var(--row-hover-overlay-strong);
 }
 
+/* "You": the signed-in account's own rows (its players, alts too) in every
+   table and row list — lib/state.js youRowClass/youRowAttr — marked as the
+   Members board marks them: a gold wash and a gold bar at the start. The wash
+   is an image layer, so it lies over the row's own colour (a phone card's
+   background) instead of replacing it; a goal-coloured row keeps its colour
+   and still gets the bar. */
+tbody tr.is-you,
+.ui-row.is-you,
+.rc-entry.is-you {
+  background-image: linear-gradient(var(--accent-gold-bg), var(--accent-gold-bg));
+}
+tbody tr.is-you > :first-child { box-shadow: inset 3px 0 0 var(--accent-gold); }
+/* A list row has no side padding: the wash reaches 8px past it on both sides,
+   so the bar never touches the rank and the row's content stays in line. */
+.ui-row.is-you,
+.rc-entry.is-you {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  box-shadow: inset 3px 0 0 var(--accent-gold);
+}
+@media (max-width: 640px) {
+  /* A phone card: the first cell may be folded away, so the bar is the card's. */
+  .table-responsive tr.is-you { border-color: var(--accent-gold-border); box-shadow: inset 3px 0 0 var(--accent-gold); }
+  .table-responsive tr.is-you > :first-child { box-shadow: none; }
+}
+
 th.sortable {
   cursor: pointer;
   user-select: none;

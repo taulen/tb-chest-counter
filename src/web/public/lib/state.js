@@ -59,6 +59,38 @@ export function getCurrentUser() {
 
 export function setCurrentUser(user) {
   _currentUser = user;
+  _youMembers = new Set((user?.you?.memberIds ?? []).map(Number));
+  _youPlayers = new Set((user?.you?.playerIds ?? []).map(Number));
+}
+
+// The signed-in account's own rows in the clan being viewed (its linked
+// players, alts too, and the members they are): every table that lists
+// members marks them with youRowClass, as the Members board does.
+let _youMembers = new Set();
+let _youPlayers = new Set();
+
+/** Is this member one of the signed-in account's own players? */
+export function isYouMember(memberId) {
+  return memberId != null && _youMembers.has(Number(memberId));
+}
+
+/** Is this game player one of the signed-in account's own? */
+export function isYouPlayer(playerId) {
+  return playerId != null && _youPlayers.has(Number(playerId));
+}
+
+/**
+ * ' is-you' for a row that is the signed-in account's own (by member id, or
+ * by game player id where a table only has that), else ''. Append it to the
+ * row's class list: style.css marks `tr.is-you` / `.ui-row.is-you`.
+ */
+export function youRowClass({ memberId = null, playerId = null } = {}) {
+  return isYouMember(memberId) || isYouPlayer(playerId) ? ' is-you' : '';
+}
+
+/** ` class="is-you"` for a row with no classes of its own (`<tr${youRowAttr(…)}>`), else ''. */
+export function youRowAttr(ids) {
+  return youRowClass(ids) ? ' class="is-you"' : '';
 }
 
 // Period is persisted to localStorage so a user's choice (e.g. weekly)

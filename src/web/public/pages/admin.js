@@ -20,7 +20,7 @@ import {
   $, esc, formatDate, memberLink, memberHash,
   notify, confirmDialog,
 } from '../lib/ui.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr } from '../lib/state.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt, chestLabelHtml } from '../lib/game-art.js';
 import { mountPointsBoard } from './points-board.js';
@@ -150,7 +150,7 @@ async function membersTab() {
           <table class="ui-table table-responsive">
             <thead><tr><th>${t('Current Name')}</th><th class="col-edit">${t('New Name')}</th><th class="col-actions"></th></tr></thead>
             <tbody>
-              ${activeMembers.map((m) => `<tr id="member-row-${m.id}">
+              ${activeMembers.map((m) => `<tr id="member-row-${m.id}"${youRowAttr({ memberId: m.id })}>
                 <td data-label="${t('Current')}" data-role="primary"><span class="mrow-name">${memberLink(m.id, m.name)}</span></td>
                 <td data-label="${t('New Name')}"><input type="text" class="input input-member" value="${esc(m.name)}" id="member-name-${m.id}"></td>
                 <td class="col-actions nowrap">
@@ -167,7 +167,7 @@ async function membersTab() {
           <table class="ui-table table-responsive">
             <thead><tr><th>${t('Name')}</th><th class="col-date">${t('Last Seen')}</th><th class="col-actions"></th></tr></thead>
             <tbody>
-              ${removedMembers.map((m) => `<tr id="member-row-${m.id}">
+              ${removedMembers.map((m) => `<tr id="member-row-${m.id}"${youRowAttr({ memberId: m.id })}>
                 <td data-label="${t('Name')}" data-role="primary"><span class="mrow-name">${memberLink(m.id, m.name)}</span></td>
                 <td data-label="${t('Last Seen')}" data-role="metric">${formatDate(m.lastSeen)}</td>
                 <td class="col-actions nowrap">

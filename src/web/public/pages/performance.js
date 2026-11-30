@@ -10,7 +10,7 @@
 import { api } from '../lib/api.js';
 import { esc, memberLink } from '../lib/ui.js';
 import { t, tn, tGame } from '../lib/i18n.js';
-import { getCurrentUser } from '../lib/state.js';
+import { getCurrentUser, youRowAttr, youRowClass } from '../lib/state.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { guardsCellHtml, nameWithGoldPassHtml } from '../lib/guards-format.js';
 
@@ -365,7 +365,7 @@ function tableCardHtml(r) {
   const body = slice.length
     ? slice.map((m) => {
       const s = STATUS[m.status] ?? STATUS.unscored;
-      return `<tr class="perf-row ${s.cls}">
+      return `<tr class="perf-row ${s.cls}${youRowClass({ memberId: m.memberId })}">
         <td data-label="${t('Rank')}" data-role="lead">${rankOf.get(m.memberId) ?? '—'}</td>
         <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${nameHtml(m)}</span></td>
         <td data-label="${t('Score')}" data-role="metric" class="num">${statusHtml(m)}</td>
@@ -468,7 +468,7 @@ function howCardHtml(r) {
 
 function tooNewCardHtml(r) {
   if (!r.tooNew.length) return '';
-  const rows = r.tooNew.map((m) => `<tr>
+  const rows = r.tooNew.map((m) => `<tr${youRowAttr({ memberId: m.memberId })}>
     <td data-role="primary"><span class="mrow-name">${memberLink(m.memberId, m.name)}</span></td>
     <td data-label="${t('Joined')}" data-role="metric">${esc(m.tenureStart)}</td>
     <td data-label="${t('Days in timeframe')}" class="num">${m.presentDays.toLocaleString()}</td>

@@ -787,6 +787,21 @@ export function linkedPlayerIds(userId: number, clanId: number): number[] {
   return linksInClan(userId, clanId).map((l) => l.playerId);
 }
 
+/**
+ * The account's own rows in a clan, for marking "you" in every table: its
+ * linked players (alts too) and the members they are on the roster as.
+ */
+export function ownRowsInClan(userId: number, clanId: number): { playerIds: number[]; memberIds: number[] } {
+  const playerIds = linkedPlayerIds(userId, clanId);
+  if (!playerIds.length) return { playerIds, memberIds: [] };
+  const memberIds = (getDb().prepare(
+    `SELECT m.id FROM members m
+       JOIN user_game_links l ON l.clan_id = m.clan_id AND l.player_id = m.game_player_id
+      WHERE l.user_id = ? AND l.clan_id = ? ORDER BY m.id`,
+  ).all(userId, clanId) as { id: number }[]).map((r) => r.id);
+  return { playerIds, memberIds };
+}
+
 /** The account a game player is linked to (any clan), or null. */
 export function accountForPlayer(playerId: number): number | null {
   const r = getDb().prepare('SELECT user_id FROM user_game_links WHERE player_id = ? ORDER BY linked_at LIMIT 1').get(playerId) as { user_id: number } | undefined;

@@ -29,6 +29,7 @@ import { esc, memberLink, formatDate, formatDateShort } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { emptyHtml, notesHtml, asList } from '../lib/ui-kit.js';
 import { t, tn } from '../lib/i18n.js';
+import { youRowAttr } from '../lib/state.js';
 
 const PAGE_SIZE = 25;
 
@@ -284,7 +285,7 @@ function vaultsHtml(data, members, to) {
     const mark = downMark(r);
     const post = hasChat ? postMark(r) : null;
     // Phone: the marks and their words ride under the name; First Seen opens with the row.
-    return `<tr>
+    return `<tr${youRowAttr({ memberId: r.memberId })}>
       <td data-label="${esc(t('Player'))}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.name)}</span><span class="mrow-sub">${mark.glyph} ${esc(mark.words)}${post ? ` · ${post.glyph} ${esc(post.words)}` : ''}</span></td>
       <td data-label="${esc(t('Level'))}" class="col-num" data-role="metric"${where ? ` title="${esc(where)}"` : ''}>${esc(r.levels.join(', '))}</td>
       ${showCount ? `<td data-label="${esc(t('Vaults'))}" class="col-num">${r.count.toLocaleString()}</td>` : ''}

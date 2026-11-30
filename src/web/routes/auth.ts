@@ -15,6 +15,7 @@ import {
   linksForUser,
   mainLink,
   memberIdsByPlayer,
+  ownRowsInClan,
   playerKey,
   setMainPlayer,
   unlinkGameAccount,
@@ -97,6 +98,7 @@ export function createAuthRouter(): Router {
   router.get('/me', requireAuth, (req, res) => {
     const u = req.user!;
     const activeClan = req.clanId !== undefined ? clanRepo.getClanById(req.clanId) : null;
+    const viewing = req.clanId ?? u.clanId;
     res.json({
       // role/clanId are those of the ACTIVE clan (see validateSession).
       // multiClan tells the header to offer the switcher to a non-superadmin.
@@ -114,6 +116,9 @@ export function createAuthRouter(): Router {
         // The picture beside the account: its photo, else its game hero in
         // the clan being viewed, else its initial (avatar-repo).
         avatar: avatarRepo.resolveAccountAvatar(u, req.clanId ?? u.clanId),
+        // Its own players and members in the clan being viewed (alts too):
+        // every table marks those rows as "you" (lib/state.js isYouMember).
+        you: viewing !== null ? ownRowsInClan(u.id, viewing) : { playerIds: [], memberIds: [] },
       },
       activeClan: activeClan ? {
         id: activeClan.id,
