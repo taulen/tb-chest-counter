@@ -20,6 +20,7 @@ import { renderPeriodNav } from './period-nav.js';
 import { formatPeriodLabel, weekLengthDays } from './period.js';
 import { guardsCellHtml, guardsFromEntry, nameWithGoldPassHtml } from './guards-format.js';
 import { t, tn, tGame } from './i18n.js';
+import { memberGoalForWindow } from './weekly-goal.js';
 
 // Column-header hint for the two ranked metrics. The board leaves out
 // end-of-event clan rewards — the placement prize the game drops on one
@@ -589,6 +590,10 @@ export function leaderboardCopyText({
   rolloverHr,
   goalWeeklyPoints,
   paceFraction = /** @type {number | null} */ (null),
+  // The window on screen ({ from, to } ISO) and the time it was judged at: a
+  // member who joined partway is judged on their own goal, as on the board.
+  win = /** @type {{ from: string, to: string } | null} */ (null),
+  now = Date.now(),
   title = DEFAULT_TITLE,
   countLabel = DEFAULT_COUNT_LABEL,
 }) {
@@ -602,8 +607,16 @@ export function leaderboardCopyText({
   const rows = entries.map((e) => {
     const row = [`#${e.rank}`, e.memberName || '', e.totalChests.toLocaleString(), (e.totalPoints || 0).toLocaleString()];
     if (periodGoal !== null) {
-      const status = goalStatusFor(e.totalPoints, periodGoal, judge);
-      row.push(`${COPY_STATUS_GLYPH[status]} ${GOAL_STATUS_TEXT[status].label}`);
+      const own = win
+        ? memberGoalForWindow(periodGoal, win, e.away ?? null, paceFraction !== null ? now : null)
+        : { goal: periodGoal, pace: judge.pace, inClan: true, partial: false };
+      if (!own.inClan) {
+        row.push(t('Not in the clan yet'));
+      } else {
+        const status = goalStatusFor(e.totalPoints, own.goal, { pace: own.pace });
+        const text = `${COPY_STATUS_GLYPH[status]} ${GOAL_STATUS_TEXT[status].label}`;
+        row.push(own.partial ? `${text} (${t('goal {n}', { n: own.goal.toLocaleString() })})` : text);
+      }
     }
     return row;
   });

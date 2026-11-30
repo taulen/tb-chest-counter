@@ -46,6 +46,8 @@ const memberRepo = __importStar(require("../data/repositories/member-repo.js"));
 const clan_repo_js_1 = require("../data/repositories/clan-repo.js");
 const discord_link_repo_js_1 = require("../data/repositories/discord-link-repo.js");
 const leaderboard_handler_js_1 = require("../web/routes/leaderboard-handler.js");
+const weekly_goal_js_1 = require("../utils/weekly-goal.js");
+const goal_away_js_1 = require("../data/goal-away.js");
 exports.commands = [
     new discord_js_1.SlashCommandBuilder()
         .setName('leaderboard')
@@ -142,6 +144,9 @@ async function handleCommand(interaction, allowedChannelId, clanId) {
                     below: idx >= 0 && idx < board.length - 1 ? board[idx + 1] : null,
                     weeklyGoal,
                     weekStart,
+                    win,
+                    // A member who joined partway is held to their own share of the goal.
+                    away: (0, goal_away_js_1.getGoalAwaySpan)(clanId, memberId),
                 }),
                 flags: discord_js_1.MessageFlags.Ephemeral,
             });
@@ -213,12 +218,20 @@ function formatMeMessage(o) {
     // so any number painted against it would be arbitrary.
     const days = goalDaysForPeriod(o.period, o.weekStart);
     if (o.weeklyGoal && days) {
-        const target = Math.round((o.weeklyGoal / (0, game_day_js_1.weekLengthDays)(o.weekStart)) * days);
-        const short = target - o.points;
-        lines.push('');
-        lines.push(short > 0
-            ? `Goal     ${target.toLocaleString()} — ${short.toLocaleString()} to go`
-            : `Goal     ${target.toLocaleString()} — met`);
+        const windowTarget = Math.round((o.weeklyGoal / (0, game_day_js_1.weekLengthDays)(o.weekStart)) * days);
+        // Their own goal: only the time they were in the clan (the site's rule).
+        const own = o.win
+            ? (0, weekly_goal_js_1.memberGoalFor)(windowTarget, Date.parse(o.win.from), Date.parse(o.win.to), o.away ?? null, null)
+            : { goal: windowTarget, partial: false };
+        const target = own.goal;
+        if (target) {
+            const short = target - o.points;
+            const note = own.partial ? ' (since you joined)' : '';
+            lines.push('');
+            lines.push(short > 0
+                ? `Goal     ${target.toLocaleString()} — ${short.toLocaleString()} to go${note}`
+                : `Goal     ${target.toLocaleString()} — met${note}`);
+        }
     }
     return ['```', ...lines, '```'].join('\n');
 }

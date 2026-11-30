@@ -43,6 +43,26 @@ The following pages read the history:
 
 The v93 migration rebuilt the past from the audit log's `clan.leaderboard_goal.update` entries. It reads the clan from the entry's details, not from `audit_log.clan_id`, because that column is the clan the admin was viewing.
 
+## Joined partway
+
+Since Nov 30 2026, at the clan's request, a member who joined partway through a window is judged on **their own goal**: the window's goal priced for the time they were in the clan. A weekly goal of 35,000 for someone who joined at the start of day 4 is 20,000. Their pace mark runs from the join at the same rate, so an hour after joining they are on pace with an hour's worth of points. A member who was there for the whole window gets exactly the clan's goal and pace mark.
+
+- **The rule** is `memberGoalFor` in [utils/weekly-goal.ts](../src/utils/weekly-goal.ts), mirrored in [lib/weekly-goal.js](../src/web/public/lib/weekly-goal.js) and held together by the same parity test. It cuts by exact time, not whole days, and works for any window: day, week, month or year, current or past.
+- **Time away** comes from the Joins & leaves ([data/goal-away.ts](../src/data/goal-away.ts) reads [data/roster-changes.ts](../src/data/roster-changes.ts)), so the two never disagree about when someone joined:
+  - A first join means away for all time before the game's join time.
+  - A return after a recorded leave means away from that leave to the rejoin. Their part of the window before the leave still counts.
+  - A return with no leave on record (the site saw them before, but never saw them go) counts as never away. The site can't say for how long they were gone, so it judges them as before.
+  - A member with no game join time is never away.
+  - The member sync drops the cache, so a join shows from the scan that reads it.
+- **Every leaderboard row and the profile carry `away`** (`{ from, to }` in epoch ms, `from` null for a first join; null when never away). It rides on `queryLeaderboard`, on `/members/:id`, and on Analytics' contributor and mover rows.
+- **Where it shows:**
+  - The Members board and the share board: own goal and pace marks on the bar, and a one-word "New" tag beside the name ("Back" for a return) whose hover gives the join time and their goal. Less on screen on purpose: the bar already shows their goal, and the row opens the profile. A member who joined after a past window ended has no goal in it and is listed under "Not in the clan yet".
+  - Home: "Your week" (hover the goal), the bands, and the clan target, which is the members' own goals added up.
+  - The profile's pace bar and This week pin (their goal figure says "Counted from joining" on hover).
+  - Analytics: the contributor colours and the on-pace count.
+  - Copy data, the chat commands `me` / `points` / `progress` / `missing`, and Discord `/me`.
+- **The Performance page does not use it.** It already leaves out every unit a member wasn't in the clan for in full (see [Units](#what-a-score-is-made-of)), so a partial week never needed pricing there.
+
 ## Tenure
 
 Tenure starts at the earliest of `members.first_seen`, the member's first chest day and their first might reading. `first_seen` alone was wrong after an OCR-era merge: the surviving row was usually the new nick's, while the merge repointed the old nick's chests and readings. (Merging was removed Nov 25 2026; a rename now keeps the member row, linked to the game's player id.)

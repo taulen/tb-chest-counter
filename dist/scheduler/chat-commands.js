@@ -96,6 +96,7 @@ const clan_reward_chests_js_1 = require("../data/clan-reward-chests.js");
 const leaderboard_handler_js_1 = require("../web/routes/leaderboard-handler.js");
 const game_day_js_1 = require("../utils/game-day.js");
 const weekly_goal_js_1 = require("../utils/weekly-goal.js");
+const goal_away_js_1 = require("../data/goal-away.js");
 const index_js_1 = require("../config/index.js");
 const event_catalog_js_1 = require("../config/event-catalog.js");
 const event_calendar_js_1 = require("../external/event-calendar.js");
@@ -305,6 +306,13 @@ function replyLanguage(clanId, req, inGroup = false) {
     const clanLang = (0, chat_digest_repo_js_1.getChatDigestSettings)(clanId).language;
     return (0, user_repo_js_1.isValidLanguage)(clanLang) ? clanLang : 'en';
 }
+/**
+ * One member's goal and pace mark for the week: only the time they were in
+ * the clan (a partway joiner), as the Members board judges them.
+ */
+function ownGoal(week, away, nowMs) {
+    return (0, weekly_goal_js_1.memberGoalFor)(week.goal, Date.parse(week.win.from), Date.parse(week.win.to), away ?? null, week.running ? nowMs : null);
+}
 /** The weekly goal for one window: the history's, so a past week is judged by its own goal. */
 function goalForWindow(clan, win, rollover) {
     const { weeklyPoints, history } = (0, leaderboard_handler_js_1.resolveWeeklyGoal)(clan);
@@ -325,7 +333,7 @@ function weekView(clan, offset, nowMs) {
     const running = nowMs >= fromMs && nowMs < toMs;
     const day = Math.min(days, Math.max(1, Math.floor((nowMs - fromMs) / DAY) + 1));
     const pace = goal !== null && running ? Math.round(goal * ((nowMs - fromMs) / (toMs - fromMs))) : null;
-    return { win, rows, goal, pace, day, days };
+    return { win, rows, goal, pace, running, day, days };
 }
 function makeCtx(clan, playerId, lang, nowMs, where) {
     const tx = chat_command_texts_js_1.COMMAND_TEXTS[lang] ?? chat_command_texts_js_1.COMMAND_TEXTS.en;
@@ -346,17 +354,23 @@ function isLeader(clanId, playerId) {
     const r = (0, database_js_1.getDb)().prepare('SELECT role FROM game_players WHERE clan_id = ? AND player_id = ? AND in_clan = 1').get(clanId, playerId);
     return !!r && (0, account_invite_repo_js_1.rankRole)(r.role) === 'admin';
 }
-/** The goal line for this week, or null without a goal. */
-function goalLine(c, points, week) {
-    if (week.goal === null)
+/** The goal line for this week — the member's own goal — or null without a goal. */
+function goalLine(c, row, week) {
+    const own = ownGoal(week, row.away, c.nowMs);
+    if (own.goal === null)
         return null;
-    if (points >= week.goal)
-        return c.tx.goalReached(c.num(week.goal));
-    if (week.pace === null)
-        return null;
-    return points >= week.pace
-        ? c.tx.goalOnPace(c.num(week.goal), c.num(week.pace))
-        : c.tx.goalBehind(c.num(week.goal), c.num(week.pace), c.num(week.goal - points));
+    const points = row.totalPoints;
+    let line;
+    if (points >= own.goal)
+        line = c.tx.goalReached(c.num(own.goal));
+    else if (own.pace === null)
+        line = null;
+    else {
+        line = points >= own.pace
+            ? c.tx.goalOnPace(c.num(own.goal), c.num(own.pace))
+            : c.tx.goalBehind(c.num(own.goal), c.num(own.pace), c.num(own.goal - points));
+    }
+    return line && own.partial ? `${line} ${c.tx.fromJoin}` : line;
 }
 /** Today's row for the member (the game day so far). */
 function todayRow(c, memberId) {
@@ -410,7 +424,7 @@ function meReply(c) {
         `${row.memberName} — ${c.tx.thisWeek(week.day, week.days)}`,
         `${c.tx.rankOf(idx + 1, week.rows.length)} · ${c.amount(row.totalPoints, c.tx.points)} · ${c.amount(row.totalChests, c.tx.chests)}`,
         c.tx.today(`${c.amount(today.points, c.tx.points)} · ${c.amount(today.chests, c.tx.chests)}`),
-        goalLine(c, row.totalPoints, week),
+        goalLine(c, row, week),
         lastIdx >= 0 ? c.tx.lastWeek(`${c.amount(last.rows[lastIdx].totalPoints, c.tx.points)} · ${c.tx.rankOf(lastIdx + 1, last.rows.length)}`) : null,
         profile || null,
         countedLine(c),
@@ -426,7 +440,7 @@ function pointsReply(c) {
     return [
         `${row.memberName}: ${c.amount(row.totalPoints, c.tx.points)} ${c.tx.thisWeek(week.day, week.days)} · ${c.tx.rankOf(idx + 1, week.rows.length)}`,
         c.tx.today(c.amount(todayRow(c, member.id).points, c.tx.points)),
-        goalLine(c, row.totalPoints, week),
+        goalLine(c, row, week),
         countedLine(c),
     ].filter((l) => !!l).join('\n');
 }
@@ -500,19 +514,25 @@ function progressReply(c) {
     if (!member)
         return c.tx.notOnBoard;
     const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
-    const joined = (0, database_js_1.getDb)().prepare('SELECT joined_at FROM game_players WHERE clan_id = ? AND player_id = ?').get(c.clan.id, c.playerId)?.joined_at ?? null;
+    // Their time out of the clan before this stint (the Joins & leaves): a week
+    // they weren't in at all says so, and one they joined partway through is
+    // judged on their own goal for it.
+    const away = (0, goal_away_js_1.getGoalAwaySpan)(c.clan.id, member.id);
     const lines = [c.tx.progressHead(member.name, exports.PROGRESS_WEEKS)];
     for (let offset = exports.PROGRESS_WEEKS; offset >= 1; offset--) {
         const week = weekView(c.clan, offset, c.nowMs);
         const date = (0, game_day_js_1.gameDateFor)(Date.parse(week.win.from), rollover);
-        if (joined !== null && joined * 1000 >= Date.parse(week.win.to)) {
+        const own = ownGoal(week, away, c.nowMs);
+        if (!own.inClan) {
             lines.push(`${date}: ${c.tx.notInClanYet}`);
             continue;
         }
         const idx = week.rows.findIndex((r) => r.memberId === member.id);
         const points = idx >= 0 ? week.rows[idx].totalPoints : 0;
         const rank = idx >= 0 ? ` · #${idx + 1}` : '';
-        const goal = week.goal === null ? '' : ` · ${c.tx.goalWord} ${points >= week.goal ? '✓' : `✗ (${c.num(week.goal)})`}`;
+        const goal = own.goal === null
+            ? ''
+            : ` · ${c.tx.goalWord} ${points >= own.goal ? '✓' : `✗ (${c.num(own.goal)})`}${own.partial ? ` ${c.tx.fromJoin}` : ''}`;
         lines.push(`${date}: ${c.num(points)}${rank}${goal}`);
     }
     const now = weekView(c.clan, 0, c.nowMs);
@@ -599,9 +619,13 @@ function missingReply(c) {
     if (week.goal === null)
         return c.tx.noGoal;
     const thisWeek = c.tx.thisWeek(week.day, week.days);
-    // The Members board's red: below the goal and below the pace mark.
+    // The Members board's red: below their own goal and their own pace mark (a
+    // partway joiner's count only from the join).
     const behind = week.rows
-        .filter((r) => r.totalPoints < week.goal && (week.pace === null || r.totalPoints < week.pace))
+        .filter((r) => {
+        const own = ownGoal(week, r.away, c.nowMs);
+        return own.goal !== null && r.totalPoints < own.goal && (own.pace === null || r.totalPoints < own.pace);
+    })
         .sort((a, b) => a.totalPoints - b.totalPoints || a.memberName.localeCompare(b.memberName));
     if (!behind.length)
         return capitalize(c.tx.nobodyBehind(thisWeek));

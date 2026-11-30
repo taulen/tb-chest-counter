@@ -28,6 +28,8 @@ export interface CommandTexts {
   goalReached: (goal: string) => string;
   goalOnPace: (goal: string, pace: string) => string;
   goalBehind: (goal: string, pace: string, toGo: string) => string;
+  /** After a goal line or a progress week: the goal counts only from the member's join. */
+  fromJoin: string;
   lastWeek: (what: string) => string;
   might: string;
   guards: string;
@@ -94,6 +96,7 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     goalReached: (g) => `Weekly goal ${g}: reached ✓`,
     goalOnPace: (g, p) => `Weekly goal ${g}: on pace ◐ (${p} by now)`,
     goalBehind: (g, p, r) => `Weekly goal ${g}: behind pace ↓ (${p} by now) · ${r} to go`,
+    fromJoin: '(since you joined)',
     lastWeek: (w) => `Last week: ${w}`,
     might: 'Might',
     guards: 'Guards',
@@ -148,6 +151,7 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     goalReached: (g) => `Objetivo semanal ${g}: alcanzado ✓`,
     goalOnPace: (g, p) => `Objetivo semanal ${g}: a buen ritmo ◐ (${p} a estas alturas)`,
     goalBehind: (g, p, r) => `Objetivo semanal ${g}: por detrás del ritmo ↓ (${p} a estas alturas) · faltan ${r}`,
+    fromJoin: '(desde que te uniste)',
     lastWeek: (w) => `Semana pasada: ${w}`,
     might: 'Poder',
     guards: 'Guardias',
@@ -202,6 +206,7 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     goalReached: (g) => `Objectif hebdo ${g} : atteint ✓`,
     goalOnPace: (g, p) => `Objectif hebdo ${g} : dans le rythme ◐ (${p} à ce stade)`,
     goalBehind: (g, p, r) => `Objectif hebdo ${g} : en retard sur le rythme ↓ (${p} à ce stade) · encore ${r}`,
+    fromJoin: '(depuis votre arrivée)',
     lastWeek: (w) => `Semaine dernière : ${w}`,
     might: 'Puissance',
     guards: 'Gardes',
@@ -256,6 +261,7 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     goalReached: (g) => `Недельная цель ${g}: достигнута ✓`,
     goalOnPace: (g, p) => `Недельная цель ${g}: в темпе ◐ (${p} к этому моменту)`,
     goalBehind: (g, p, r) => `Недельная цель ${g}: отставание от темпа ↓ (${p} к этому моменту) · осталось ${r}`,
+    fromJoin: '(с вашего вступления)',
     lastWeek: (w) => `Прошлая неделя: ${w}`,
     might: 'Могущество',
     guards: 'Гвардия',
@@ -310,6 +316,7 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     goalReached: (g) => `Wochenziel ${g}: erreicht ✓`,
     goalOnPace: (g, p) => `Wochenziel ${g}: im Plan ◐ (${p} bis jetzt)`,
     goalBehind: (g, p, r) => `Wochenziel ${g}: hinter dem Plan ↓ (${p} bis jetzt) · noch ${r}`,
+    fromJoin: '(seit deinem Beitritt)',
     lastWeek: (w) => `Letzte Woche: ${w}`,
     might: 'Macht',
     guards: 'Gardisten',

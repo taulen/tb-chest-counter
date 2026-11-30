@@ -479,6 +479,20 @@ describe('the replies', () => {
     expect(await buildCommandReply(1, 12, 'points', 'en', T0)).toContain('Weekly goal 400: reached ✓');
   });
 
+  it('a member who joined partway is held to their own goal, counted from the join', async () => {
+    setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 700 }, '2026-11-15');
+    // Gamma joined 41 h into the week: 127 of its 168 h left (goal 529), 24 h in by now (pace 100).
+    getDb().prepare('UPDATE game_players SET joined_at = ? WHERE player_id = 13').run((WEEK_FROM + 41 * HOUR) / 1000);
+    invalidate('');
+    expect(await buildCommandReply(1, 13, 'points', 'en', T0))
+      .toContain('Weekly goal 529: behind pace ↓ (100 by now) · 529 to go (since you joined)');
+    // Not counted as behind once at their own pace mark, though below the clan's.
+    chest(getDb().prepare("SELECT id FROM members WHERE name = 'Gamma'").pluck().get() as number, 150, WEEK_FROM + 50 * HOUR);
+    setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 700 }, '2026-11-15');
+    invalidate('');
+    expect(await buildCommandReply(1, 12, 'missing', 'en', T0)).not.toContain('Gamma');
+  });
+
   it('top lists the week by points with chests, and where the asker stands below it', async () => {
     const text = await buildCommandReply(1, 13, 'top', 'en', T0);
     expect(text.split('\n')).toEqual([

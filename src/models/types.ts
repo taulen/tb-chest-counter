@@ -139,6 +139,13 @@ export interface LeaderboardEntry {
   guardsStale?: boolean;
   /** 'current' = the game reports a Gold Pass now; 'previous' = last Triumphal cycle only. */
   goldPass?: 'current' | 'previous' | null;
+  /**
+   * Their time out of the clan before the current stint (epoch ms; `from` null
+   * for a first join), from the Joins & leaves (data/goal-away.ts); null when
+   * never away. Their goal for a window counts only the time they were in the
+   * clan — memberGoalFor in utils/weekly-goal.ts.
+   */
+  away?: { from: number | null; to: number } | null;
 }
 
 export interface ScanStats {

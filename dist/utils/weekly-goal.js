@@ -22,6 +22,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.weeklyGoalOn = weeklyGoalOn;
 exports.meanWeeklyGoal = meanWeeklyGoal;
 exports.weeklyGoalForDays = weeklyGoalForDays;
+exports.awayMsIn = awayMsIn;
+exports.memberGoalFor = memberGoalFor;
 // No amber percent any more (Nov 20 2026): amber is "on pace", judged against
 // the clock, not a share of the goal. The v94 amber_pct columns stay on disk,
 // unread — docs/performance-page.md#weekly-goal-history.
@@ -80,5 +82,41 @@ function weeklyGoalForDays(current, history, fromDay, toDay) {
     if (history.length === 0)
         return current;
     return meanWeeklyGoal(history, fromDay, toDay);
+}
+/** Ms of [fromMs, toMs) the member spent out of the clan. */
+function awayMsIn(fromMs, toMs, away) {
+    if (!away)
+        return 0;
+    const start = Math.max(fromMs, away.from ?? -Infinity);
+    return Math.max(0, Math.min(toMs, away.to) - start);
+}
+/**
+ * One member's goal and pace for the window [fromMs, toMs), given the window's
+ * goal (`goalPts`, already scaled to the period) and their time away.
+ *
+ * The cut is by exact time, not whole days: the goal is a flat rate over the
+ * window, so joining at 16:00 on the window's fourth day leaves a goal for the
+ * hours that remained. The pace mark is the same rate over the time they have
+ * been in the clan so far, so a member who joined an hour ago is on pace with
+ * an hour's worth of points. `nowMs` null: no pace (the window has ended).
+ */
+function memberGoalFor(goalPts, fromMs, toMs, away, nowMs) {
+    const goal = usable(goalPts);
+    const len = toMs - fromMs;
+    if (!(len > 0))
+        return { goal, pace: null, inClan: true, partial: false };
+    const awayMs = awayMsIn(fromMs, toMs, away);
+    const inClan = awayMs < len;
+    if (goal === null || !inClan)
+        return { goal: null, pace: null, inClan, partial: false };
+    const partial = awayMs > 0;
+    const own = partial ? Math.max(1, Math.round(goal * ((len - awayMs) / len))) : goal;
+    let pace = null;
+    if (nowMs !== null && nowMs >= fromMs && nowMs < toMs) {
+        // goal × share, as pacePointsFor (lib/leaderboard-render.js) rounds it.
+        const inSoFar = Math.max(0, nowMs - fromMs - awayMsIn(fromMs, nowMs, away));
+        pace = Math.round(goal * (inSoFar / len));
+    }
+    return { goal: own, pace, inClan, partial };
 }
 //# sourceMappingURL=weekly-goal.js.map

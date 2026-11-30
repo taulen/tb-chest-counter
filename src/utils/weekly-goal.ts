@@ -90,3 +90,75 @@ export function weeklyGoalForDays(
   if (history.length === 0) return current;
   return meanWeeklyGoal(history, fromDay, toDay);
 }
+
+// ─── One member's goal: only the time they were in the clan ───
+//
+// A member who joins on Wednesday is not held to the whole week (Nov 30 2026,
+// at the clan's request): their goal for any window is the window's goal priced
+// for the part of it they were in the clan, and their pace mark runs from their
+// join. A returning member's time away (their recorded leave → their rejoin)
+// is left out the same way. Everyone in the clan for the whole window gets
+// exactly the clan's goal and pace, to the point.
+
+/**
+ * The time before a member's current stint when they were out of the clan
+ * (epoch ms): `from` null for a first join (never in the clan before), else the
+ * leave the return follows; `to` is the join. Null when they were never away as
+ * far as the site knows. data/goal-stints.ts reads it from the Joins & leaves.
+ */
+export interface AwaySpan {
+  from: number | null;
+  to: number;
+}
+
+/** Ms of [fromMs, toMs) the member spent out of the clan. */
+export function awayMsIn(fromMs: number, toMs: number, away: AwaySpan | null | undefined): number {
+  if (!away) return 0;
+  const start = Math.max(fromMs, away.from ?? -Infinity);
+  return Math.max(0, Math.min(toMs, away.to) - start);
+}
+
+export interface MemberGoal {
+  /** Their goal for the window; null when it has none, or they weren't in the clan for any of it. */
+  goal: number | null;
+  /** Their pace mark now; null unless the window is running (and has a goal). */
+  pace: number | null;
+  /** False when they were not in the clan at any point of the window. */
+  inClan: boolean;
+  /** True when their goal is cut for time out of the clan. */
+  partial: boolean;
+}
+
+/**
+ * One member's goal and pace for the window [fromMs, toMs), given the window's
+ * goal (`goalPts`, already scaled to the period) and their time away.
+ *
+ * The cut is by exact time, not whole days: the goal is a flat rate over the
+ * window, so joining at 16:00 on the window's fourth day leaves a goal for the
+ * hours that remained. The pace mark is the same rate over the time they have
+ * been in the clan so far, so a member who joined an hour ago is on pace with
+ * an hour's worth of points. `nowMs` null: no pace (the window has ended).
+ */
+export function memberGoalFor(
+  goalPts: number | null,
+  fromMs: number,
+  toMs: number,
+  away: AwaySpan | null | undefined,
+  nowMs: number | null,
+): MemberGoal {
+  const goal = usable(goalPts);
+  const len = toMs - fromMs;
+  if (!(len > 0)) return { goal, pace: null, inClan: true, partial: false };
+  const awayMs = awayMsIn(fromMs, toMs, away);
+  const inClan = awayMs < len;
+  if (goal === null || !inClan) return { goal: null, pace: null, inClan, partial: false };
+  const partial = awayMs > 0;
+  const own = partial ? Math.max(1, Math.round(goal * ((len - awayMs) / len))) : goal;
+  let pace: number | null = null;
+  if (nowMs !== null && nowMs >= fromMs && nowMs < toMs) {
+    // goal × share, as pacePointsFor (lib/leaderboard-render.js) rounds it.
+    const inSoFar = Math.max(0, nowMs - fromMs - awayMsIn(fromMs, nowMs, away));
+    pace = Math.round(goal * (inSoFar / len));
+  }
+  return { goal: own, pace, inClan, partial };
+}

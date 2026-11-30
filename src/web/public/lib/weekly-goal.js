@@ -74,3 +74,49 @@ export function weeklyGoalForWindow(goal, period, offset, rolloverHr, weekStart)
   if (!dates) return current;
   return weeklyGoalForDays(current, goal.history, dates.from, dates.to);
 }
+
+// ─── One member's goal: only the time they were in the clan ───
+// Mirrors memberGoalFor in src/utils/weekly-goal.ts (rationale there). `away`
+// is a leaderboard row's (or a profile's) `away`: `{ from, to }` in epoch ms,
+// `from` null for a first join; null when never away.
+
+/** Ms of [fromMs, toMs) the member spent out of the clan. */
+export function awayMsIn(fromMs, toMs, away) {
+  if (!away) return 0;
+  const start = Math.max(fromMs, away.from ?? -Infinity);
+  return Math.max(0, Math.min(toMs, away.to) - start);
+}
+
+/**
+ * One member's `{ goal, pace, inClan, partial }` for the window [fromMs, toMs):
+ * the window's goal (`goalPts`) priced for the time they were in the clan, and
+ * a pace mark that runs from their join. Whole-window members get `goalPts`
+ * and the window's own pace mark unchanged. `nowMs` null: no pace (the caller
+ * knows the window has ended).
+ */
+export function memberGoalFor(goalPts, fromMs, toMs, away, nowMs) {
+  const goal = usable(goalPts);
+  const len = toMs - fromMs;
+  if (!(len > 0)) return { goal, pace: null, inClan: true, partial: false };
+  const awayMs = awayMsIn(fromMs, toMs, away);
+  const inClan = awayMs < len;
+  if (goal === null || !inClan) return { goal: null, pace: null, inClan, partial: false };
+  const partial = awayMs > 0;
+  const own = partial ? Math.max(1, Math.round(goal * ((len - awayMs) / len))) : goal;
+  let pace = null;
+  if (nowMs !== null && nowMs !== undefined && nowMs >= fromMs && nowMs < toMs) {
+    // goal × share, as pacePointsFor (lib/leaderboard-render.js) rounds it.
+    const inSoFar = Math.max(0, nowMs - fromMs - awayMsIn(fromMs, nowMs, away));
+    pace = Math.round(goal * (inSoFar / len));
+  }
+  return { goal: own, pace, inClan, partial };
+}
+
+/**
+ * memberGoalFor for a window as the pages hold it (`{ from, to }` ISO, or null
+ * for All Time, which has no goal): a row's own goal and pace.
+ */
+export function memberGoalForWindow(goalPts, win, away, nowMs = Date.now()) {
+  if (!win) return { goal: null, pace: null, inClan: true, partial: false };
+  return memberGoalFor(goalPts, Date.parse(win.from), Date.parse(win.to), away, nowMs);
+}

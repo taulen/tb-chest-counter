@@ -21,6 +21,7 @@ import type { LeaderboardEntry } from '../../models/types.js';
 import { loadConfig } from '../../config/index.js';
 import { currentGameDate, gameDateFor, gameWindow, type WeekStart } from '../../utils/game-day.js';
 import { weeklyGoalForDays, type WeeklyGoalStep } from '../../utils/weekly-goal.js';
+import { getGoalAwaySpans } from '../../data/goal-away.js';
 
 function isValidIso(s: string | undefined): s is string {
   return !!s && !Number.isNaN(new Date(s).getTime());
@@ -83,7 +84,10 @@ export function queryLeaderboard(
   const might = getLatestMightByMember(clanId);
   const guards = getGuardsSummaries(clanId, currentGameDate(rolloverHr));
   const goldPass = getGoldPassStatuses(clanId, Date.now(), rolloverHr);
-  if (might.size === 0 && guards.size === 0 && goldPass.size === 0) return rows;
+  // Time out of the clan before the current stint: a member who joined partway
+  // through a window is judged on the part they were in (data/goal-away.ts).
+  const away = getGoalAwaySpans(clanId);
+  if (might.size === 0 && guards.size === 0 && goldPass.size === 0 && away.size === 0) return rows;
   return rows.map((row) => {
     const hit = might.get(row.memberId);
     const g = guards.get(row.memberId);
@@ -95,6 +99,7 @@ export function queryLeaderboard(
       guardsAsOf: g ? g.asOf : null,
       guardsStale: g ? g.stale : false,
       goldPass: goldPass.get(row.memberId) ?? null,
+      away: away.get(row.memberId) ?? null,
     };
   });
 }

@@ -28,6 +28,7 @@ import { saveSnapshots } from '../data/repositories/might-repo.js';
 import { logSystemAction } from '../data/repositories/user-repo.js';
 import { syncLinkedAccounts } from '../data/repositories/account-invite-repo.js';
 import { exactMatchMember } from '../utils/fuzzy.js';
+import { invalidateGoalAwaySpans } from '../data/goal-away.js';
 import { childLogger } from '../utils/logger.js';
 import type { ClanMember } from '../models/types.js';
 import type { ClanMember as GameClanMember, PlayerRecord } from './messages.js';
@@ -204,6 +205,8 @@ export function syncMembersFromGame(
   } catch (err) {
     log.warn({ noAlert: true }, `Clan #${clanId}: could not sync linked site accounts: ${String(err)}`);
   }
+  // A join or leave read just now moves that member's own goal (data/goal-away.ts).
+  invalidateGoalAwaySpans(clanId);
   return result;
 }
 

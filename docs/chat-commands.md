@@ -27,7 +27,7 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
 | `points` (`crypt`, `goal`) | This week's points, rank, today, the goal line — `me`'s first lines, the short one for the group chat |
 | `chests` | This week's chests and rank **by chests**, today, then **by source** — the board's own per-source breakdown (`getMemberSourceBreakdown`, the share page's hover card) in the FAQ's sections (Crypts & Citadels, Heroic Monsters, Epic Squads, …), most chests first, each with its points |
 | `top` (`leaderboard`, `ranking`) | The top 10 this week, points (chests), and where the asker stands below it |
-| `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal) and this week so far; weeks before the player joined say so |
+| `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal, the player's own for a week they joined partway) and this week so far; weeks before the player joined (or while away, between a recorded leave and the return) say so |
 | `score` (`scores`) | The asker's points, place among the clan's players who scored, and the gap to the place above, in the **scored event running now** (Tin Man, Olympus, Ragnarök, Dark Omens — [event-scores.ts](../src/data/event-scores.ts), the game's own standings, with when they were read); none running: the one that ended within 7 days (`SCORE_RECENT_DAYS`); none of those: when the next one starts |
 | `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed |
 | `site` (`website`, `web`, `link`) | Where the tracker is: "TB Chest Counter, the clan tracker by taulen, is a website: open cwb . fyi in your browser." — the invite messages' own spelling (`siteNameFor`: the host spaced out, never `https://`, never a link — the game blocks those), and while code requests are answered, to reply `code` (in the group chat: it comes privately) |
@@ -57,6 +57,11 @@ newest completed scan (or, for replies sent inside a scan, that scan:
   `weeklyGoalForDays` (history — [performance-page.md](performance-page.md#weekly-goal-history)),
   the pace mark as the board's (goal × share of the week gone). Glyph AND words
   for every state: `reached ✓`, `on pace ◐`, `behind pace ↓`.
+- **A member who joined partway** is held to their own goal and pace mark,
+  counted from the join (`ownGoal` → `memberGoalFor`;
+  [performance-page.md](performance-page.md#joined-partway)), and the line ends
+  "(since you joined)". `missing` lists them only when they're behind
+  their own pace mark.
 
 ## Where it answers
 

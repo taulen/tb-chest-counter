@@ -76,3 +76,67 @@ describe('weekly goal history', () => {
     expect(server.weeklyGoalForDays(35_000, [], '2026-09-13', '2026-09-19')).toBe(35_000);
   });
 });
+
+// ─── One member's goal: only the time they were in the clan ───
+
+const DAY = 86_400_000;
+const FROM = Date.parse('2026-11-22T17:00:00Z');
+const TO = FROM + 7 * DAY;
+const AWAYS: Array<server.AwaySpan | null> = [
+  null,
+  { from: null, to: FROM - DAY }, // joined before the week
+  { from: null, to: FROM + 3 * DAY }, // first join on day 4
+  { from: null, to: FROM + 3.5 * DAY + 3_600_000 },
+  { from: FROM + DAY, to: FROM + 4 * DAY }, // left on day 2, back on day 5
+  { from: FROM - 10 * DAY, to: FROM + 2 * DAY }, // away since before the week
+  { from: null, to: TO }, // joined as the week ended
+  { from: null, to: TO + DAY },
+];
+const NOWS = [null, FROM - DAY, FROM, FROM + DAY, FROM + 3.25 * DAY, FROM + 5 * DAY, TO - 1, TO, TO + DAY];
+
+describe('a member’s own goal: server and client agree', () => {
+  it('on every goal, time away and moment', () => {
+    for (const goal of [null, 35_000, 5_000, 1]) {
+      for (const away of AWAYS) {
+        for (const now of NOWS) {
+          expect(client.memberGoalFor(goal, FROM, TO, away, now), JSON.stringify({ goal, away, now }))
+            .toEqual(server.memberGoalFor(goal, FROM, TO, away, now));
+        }
+      }
+    }
+  });
+});
+
+describe('a member’s own goal', () => {
+  it('is the window’s goal and pace mark, to the point, for a member there all along', () => {
+    for (const away of [null, { from: null, to: FROM - DAY }]) {
+      const own = server.memberGoalFor(35_000, FROM, TO, away, FROM + 2 * DAY);
+      expect(own).toEqual({ goal: 35_000, pace: Math.round(35_000 * (2 / 7)), inClan: true, partial: false });
+    }
+  });
+
+  it('counts only from a first join partway through, with the pace mark from the join', () => {
+    // Joined at the start of day 4: 4 of 7 days left.
+    const own = server.memberGoalFor(35_000, FROM, TO, { from: null, to: FROM + 3 * DAY }, FROM + 5 * DAY);
+    expect(own.goal).toBe(20_000);
+    expect(own.pace).toBe(10_000); // two days in, at 5,000 a day
+    expect(own.partial).toBe(true);
+    expect(server.memberGoalFor(35_000, FROM, TO, { from: null, to: FROM + 3 * DAY }, FROM + 3 * DAY).pace).toBe(0);
+  });
+
+  it('leaves out the time a returning member was away, and nothing before it', () => {
+    // Away day 2 → day 5: 3 of the 7 days.
+    expect(server.memberGoalFor(35_000, FROM, TO, { from: FROM + DAY, to: FROM + 4 * DAY }, null).goal).toBe(20_000);
+  });
+
+  it('has no goal in a window the member was not in at all', () => {
+    for (const away of [{ from: null, to: TO }, { from: null, to: TO + DAY }]) {
+      expect(server.memberGoalFor(35_000, FROM, TO, away, null)).toEqual({ goal: null, pace: null, inClan: false, partial: false });
+    }
+  });
+
+  it('has no pace once the window has ended, or when the caller says so', () => {
+    expect(server.memberGoalFor(35_000, FROM, TO, { from: null, to: FROM + 3 * DAY }, TO).pace).toBeNull();
+    expect(server.memberGoalFor(35_000, FROM, TO, null, null).pace).toBeNull();
+  });
+});

@@ -16,15 +16,20 @@
 // profile and Copy data use: green at the goal, amber on pace, red behind; an
 // ended window has no pace left, so it is green or red.
 //
+// Each member is judged on THEIR goal for the window (memberGoalFor in
+// lib/weekly-goal.js): the window's goal priced for the time they were in the
+// clan, with a pace mark that runs from their join. A member who joined after
+// the window ended has no goal in it and sits under "Not in the clan yet".
+//
 // Keep the imports to what the share page can load (no session, no router).
 
-import { esc } from './ui.js';
+import { esc, formatDate } from './ui.js';
 import { t, tn } from './i18n.js';
 import { computeGameWindow } from './period.js';
 import {
   scaleGoalForPeriod, formatMightCompact, goalStatusFor, pacePointsFor, paceFractionForWindow,
 } from './leaderboard-render.js';
-import { weeklyGoalForWindow } from './weekly-goal.js';
+import { weeklyGoalForWindow, memberGoalForWindow } from './weekly-goal.js';
 import { goldPassBadgeHtml } from './guards-format.js';
 import { BANDS as BAND_TEXT } from './ui-kit.js';
 import { gameRankName } from './game-facts.js';
@@ -88,8 +93,10 @@ export function buildBoard({
 
   const rows = entries.map((e) => {
     const points = e.totalPoints || 0;
-    // An ended window has no pace: below the goal is "behind".
-    const status = goalStatusFor(points, goalPts, { pace: pacePts });
+    // Their own goal and pace: the time they were in the clan. An ended window
+    // has no pace (now: null), so below the goal is "behind".
+    const own = memberGoalForWindow(goalPts, win, e.away ?? null, paceFraction !== null ? now : null);
+    const status = goalStatusFor(points, own.goal, { pace: own.pace });
     return {
       id: e.memberId,
       name: e.memberName,
@@ -98,6 +105,13 @@ export function buildBoard({
       chests: e.totalChests || 0,
       delta: win && prevBy ? points - (prevBy.get(e.memberId) || 0) : null,
       band: !status ? null : status === 'low' ? 'behind' : status,
+      goal: own.goal,
+      pace: own.pace,
+      // Judged on part of the window (joined partway), or not in the clan in it at all.
+      partial: own.partial,
+      notInClan: !!goalPts && !own.inClan,
+      // "New" / "Back" beside the name; the date and their own goal on hover.
+      joinTag: joinTagFor(own, e.away ?? null),
       might: e.might ?? null,
       guards: e.guardsLevel ?? null,
       goldPass: e.goldPass ?? null,
@@ -123,8 +137,23 @@ export function buildBoard({
       ? Math.max(goalPts * 1.25, Math.min(Math.max(...rows.map((r) => r.points), 0), goalPts * 2))
       : Math.max(...rows.map((r) => r.points), 1),
     // For Copy data: every member in rank order, judged as the rows are.
-    copy: { entries, period, offset, rolloverHr, goalWeeklyPoints: weekly, paceFraction },
+    copy: { entries, period, offset, rolloverHr, goalWeeklyPoints: weekly, paceFraction, win, now },
   };
+}
+
+/**
+ * The tag beside a partway member's name — "New" for a first join, "Back" for
+ * a return — kept to one word: the bar's goal mark already sits at their own
+ * goal, and the hover says the rest (when, and the goal). Null for everyone
+ * judged on the whole window.
+ */
+function joinTagFor(own, away) {
+  if (!away || !own.partial || !own.goal) return null;
+  const at = formatDate(new Date(away.to).toISOString());
+  const goal = `${t('Goal {n}', { n: own.goal.toLocaleString() })} · ${t('Counted from joining')}`;
+  return away.from === null
+    ? { label: t('New'), title: `${t('Joined {date}', { date: at })} · ${goal}` }
+    : { label: t('Back'), title: `${t('Back {date}', { date: at })} · ${goal}` };
 }
 
 // ─── Pieces ───────────────────────────────────────────────────
@@ -248,10 +277,16 @@ export function listHtml(board, state, look, { pinned = [] } = {}) {
   const you = pinned.length ? `<div class="mboard-you"><h3 class="mboard-group">${t('You')}</h3><ol class="mboard-list">${pinned.map(row).join('')}</ol></div>` : '';
   if (!shown.length) return `${you}<p class="ui-empty">${t('Nobody matches this filter.')}</p>`;
   if (state.sort === 'points' && board.goalPts && state.band === 'all') {
-    // Turned on its head, the bands come bottom-up too: Behind first.
-    const order = state.reverse ? ['behind', 'pace', 'ok'] : ['ok', 'pace', 'behind'];
-    const groups = order.map((b) => [b, shown.filter((r) => r.band === b)]).filter(([, list]) => list.length);
-    return you + groups.map(([b, list]) => `<h3 class="mboard-group band-${b}"><span aria-hidden="true">${BAND_TEXT[b].glyph}</span> ${BAND_TEXT[b].label()} <span class="ui-chip-n">${list.length}</span></h3>
+    // Turned on its head, the bands come bottom-up too: Behind first. Members
+    // who joined after the window ended have no goal in it: a group of their own, last.
+    const order = state.reverse ? ['none', 'behind', 'pace', 'ok'] : ['ok', 'pace', 'behind', 'none'];
+    const groups = order
+      .map((b) => [b, shown.filter((r) => (b === 'none' ? r.notInClan : r.band === b))])
+      .filter(([, list]) => list.length);
+    const heading = (b) => (b === 'none'
+      ? esc(t('Not in the clan yet'))
+      : `<span aria-hidden="true">${BAND_TEXT[b].glyph}</span> ${BAND_TEXT[b].label()}`);
+    return you + groups.map(([b, list]) => `<h3 class="mboard-group band-${b}">${heading(b)} <span class="ui-chip-n">${list.length}</span></h3>
       <ol class="mboard-list">${list.map(row).join('')}</ol>`).join('');
   }
   return `${you}<ol class="mboard-list">${shown.map(row).join('')}</ol>`;
@@ -277,15 +312,18 @@ function rowHtml(r, board, look) {
     r.guards != null ? esc(t('G{level}', { level: r.guards })) : '',
     r.might != null ? esc(t('{n} might', { n: formatMightCompact(r.might) })) : '',
   ].filter(Boolean).join(' · ');
-  const marks = `${goldPassBadgeHtml(r.goldPass)}${r.isYou ? `<span class="mboard-tag is-you">${t('You')}</span>` : ''}${r.burning ? `<span class="mboard-tag is-burning"><span aria-hidden="true">🔥</span> ${t('Burning')}</span>` : ''}`;
+  const joined = r.joinTag
+    ? `<span class="mboard-tag is-new" title="${esc(r.joinTag.title)}">${esc(r.joinTag.label)}<span class="visually-hidden">: ${esc(r.joinTag.title)}</span></span>`
+    : '';
+  const marks = `${goldPassBadgeHtml(r.goldPass)}${r.isYou ? `<span class="mboard-tag is-you">${t('You')}</span>` : ''}${joined}${r.burning ? `<span class="mboard-tag is-burning"><span aria-hidden="true">🔥</span> ${t('Burning')}</span>` : ''}`;
   return `<li class="mboard-item${r.isYou ? ' is-you' : ''}"><${look.tag} class="mboard-row" ${look.attrs(r)}>
       <span class="mboard-rank">#${r.rank}</span>
       ${look.pic(r, 'md')}
       <span class="mboard-who"><span class="mboard-name-line"><span class="mboard-name">${esc(r.name)}</span>${marks}</span>${meta ? `<span class="mboard-meta">${meta}</span>` : ''}</span>
       <span class="ui-bar" aria-hidden="true">
         <span class="ui-bar-fill${r.band ? ` band-${r.band}` : ''}" style="--w:${pct(r.points)}"></span>
-        ${board.pacePts !== null ? `<span class="ui-bar-tick is-pace" style="--x:${pct(board.pacePts)}"></span>` : ''}
-        ${board.goalPts ? `<span class="ui-bar-tick is-goal" style="--x:${pct(board.goalPts)}"></span>` : ''}
+        ${r.pace !== null ? `<span class="ui-bar-tick is-pace" style="--x:${pct(r.pace)}"></span>` : ''}
+        ${r.goal ? `<span class="ui-bar-tick is-goal" style="--x:${pct(r.goal)}"></span>` : ''}
       </span>
       <span class="mboard-pts"><span class="mboard-pts-n">${r.points.toLocaleString()}</span><span class="visually-hidden"> ${t('points')}</span>${deltaHtml(r, board)}</span>
       <span class="ui-band${r.band ? ` band-${r.band}` : ''}">${band ? `<span aria-hidden="true">${band.glyph}</span> ${band.label()}` : ''}</span>

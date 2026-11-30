@@ -205,7 +205,7 @@ function renderHowTab({ mode, rolloverHr, board, notCounted }) {
       "The clan's goal is <strong>{n}</strong> point a week, scaled to the timeframe you're viewing. ✓ Green: goal reached. ◐ Amber: on pace — at least the share of the goal the time gone so far asks for. ↓ Red: behind that. Once a timeframe has ended there is no pace left, only the goal: green or red. The symbol beside each member's points says the same as the colour.",
       "The clan's goal is <strong>{n}</strong> points a week, scaled to the timeframe you're viewing. ✓ Green: goal reached. ◐ Amber: on pace — at least the share of the goal the time gone so far asks for. ↓ Red: behind that. Once a timeframe has ended there is no pace left, only the goal: green or red. The symbol beside each member's points says the same as the colour.",
       { n: fmt(goalWeeklyPoints) },
-    )}</p>`));
+    )}</p><p>${t('A member who joined partway through a timeframe is held to their own share of the goal: only the time since they joined counts, and their pace runs from the join.')}</p>`));
   }
   if (guards) {
     items.push(qa(t('What is the Guards column?'), `<p>${t("Each member's {guardsmen} tier, read from their research in the game — the highest {guardsmen} unit they have unlocked. Hover a value to see when it was read.", { guardsmen: tGame('Guardsmen') })}</p>`));

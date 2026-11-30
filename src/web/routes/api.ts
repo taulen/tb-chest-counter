@@ -38,6 +38,7 @@ import { describeRewardItems, rewardGameNames } from '../../data/reward-items.js
 import { getGlobalScanIntervalMs, setGlobalScanIntervalMs } from '../../data/repositories/app-settings-repo.js';
 import { parseBoundedInt } from '../../utils/parse-int.js';
 import { cached } from '../../utils/ttl-cache.js';
+import { getGoalAwaySpan, getGoalAwaySpans } from '../../data/goal-away.js';
 import { ANALYTICS_CACHE_TTL_MS } from '../../data/repositories/chest-repo.js';
 import * as chestSummaryRepo from '../../data/repositories/chest-summary-repo.js';
 import {
@@ -639,6 +640,9 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
       ...member, stats, rank, totalRanked, neighbours, progress,
       singleDayBadges, triumphalStats,
       dailySeries, seriesFrom, seriesTo, sourceMix,
+      // Time out of the clan before the current stint: the profile judges a
+      // partway joiner on their own goal, as the board does (data/goal-away.ts).
+      away: getGoalAwaySpan(clanId, member.id),
     });
   });
 
@@ -1599,6 +1603,12 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
         days: chestSummaryRepo.getWindowDailySeries(clanId, f, t),
       });
 
+      // Each member's time out of the clan before their current stint: the
+      // page judges a partway joiner on their own goal (data/goal-away.ts).
+      const awaySpans = getGoalAwaySpans(clanId);
+      const withAway = <R extends { memberId: number }>(rows: R[]) =>
+        rows.map((r) => ({ ...r, away: awaySpans.get(r.memberId) ?? null }));
+
       const buildWindow = (
         f: string | undefined,
         t: string | undefined,
@@ -1610,7 +1620,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
           // ONE ranked list, not two top-N lists. The page renders a single
           // contributor table, and merging two independent podiums on the
           // client leaves rows whose other figure is unknown.
-          contributors: chestSummaryRepo.getWindowContributors(clanId, limit, f, t),
+          contributors: withAway(chestSummaryRepo.getWindowContributors(clanId, limit, f, t)),
           concentration: chestSummaryRepo.getConcentration(clanId, f, t, getClanWeekStart(clanId)),
           activityClock: chestRepo.getActivityClock(clanId, ms?.from, ms?.to),
         };
@@ -1664,7 +1674,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
               .sort((a, b) => b.points - a.points || b.prevPoints - a.prevPoints
                 || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
           }
-          movers = comparison;
+          movers = withAway(comparison);
           // Coverage is reported for the CURRENT window only. A gap in the
           // previous one understates the baseline, which flatters every delta
           // rather than inventing one, and saying so about a window nobody is

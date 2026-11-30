@@ -75,6 +75,52 @@ describe('buildBoard', () => {
     expect(b.rows.map((r: { band: string }) => r.band)).toEqual(['ok', 'behind', 'behind', 'behind']);
   });
 
+  it('judges a member who joined partway on their own goal and pace, and says so', () => {
+    // Dan joined at the start of day 3 of the week: 5 of 7 days, a 10,000 goal.
+    const joinMs = Date.parse(WEEK.from) + 2 * 86_400_000;
+    const b = buildBoard({
+      entries: entries.map((e) => (e.memberId === 4 ? { ...e, totalPoints: 3_000, away: { from: null, to: joinMs } } : e)),
+      goal: GOAL, period: 'weekly', offset: 0, rolloverHr: 17, weekStart: 'sunday',
+      windows: { win: WEEK, running: true, prev: null, now: HALF_WAY },
+    });
+    const dan = b.rows.find((r: { id: number }) => r.id === 4);
+    expect(dan).toMatchObject({ goal: 10_000, pace: 3_000, partial: true, band: 'pace' });
+    // One word on the row; the join time and their goal on hover.
+    expect(dan.joinTag.label).toBe('New');
+    expect(dan.joinTag.title).toMatch(/^Joined .* · Goal 10\D?000 · Counted from joining$/);
+    // The whole-week member keeps the clan's numbers, and no tag.
+    expect(b.rows[0]).toMatchObject({ goal: 14_000, pace: 7_000, partial: false, joinTag: null });
+    const html = listHtml(b, state(), LOOK);
+    expect(html).toContain('class="mboard-tag is-new"');
+    // Their goal mark sits at their own goal: 10,000 on a bar that spans 20,000.
+    expect(html).toContain('is-goal" style="--x:50.00%"');
+  });
+
+  it('tags a return "Back"', () => {
+    const b = buildBoard({
+      entries: entries.map((e) => (e.memberId === 4
+        ? { ...e, away: { from: Date.parse(WEEK.from) + 86_400_000, to: Date.parse(WEEK.from) + 3 * 86_400_000 } }
+        : e)),
+      goal: GOAL, period: 'weekly', offset: 0, rolloverHr: 17, weekStart: 'sunday',
+      windows: { win: WEEK, running: true, prev: null, now: HALF_WAY },
+    });
+    const dan = b.rows.find((r: { id: number }) => r.id === 4);
+    expect(dan).toMatchObject({ goal: 10_000, partial: true });
+    expect(dan.joinTag.label).toBe('Back');
+  });
+
+  it('puts a member who joined after the window ended under "Not in the clan yet", unjudged', () => {
+    const b = buildBoard({
+      entries: entries.map((e) => (e.memberId === 4 ? { ...e, away: { from: null, to: Date.parse(WEEK.to) + 86_400_000 } } : e)),
+      goal: GOAL, period: 'weekly', offset: 1, rolloverHr: 17, weekStart: 'sunday',
+      windows: { win: WEEK, running: false, prev: null, now: Date.parse(WEEK.to) + 2 * 86_400_000 },
+    });
+    expect(b.rows.find((r: { id: number }) => r.id === 4)).toMatchObject({ band: null, goal: null, notInClan: true });
+    const html = listHtml(b, state(), LOOK);
+    expect(html).toContain('Not in the clan yet');
+    expect(order(html)).toEqual([1, 2, 3, 4]);
+  });
+
   it('gives a delta only when the window before was read', () => {
     expect(board().rows[0].delta).toBeNull();
     const b = board({ prevEntries: [{ memberId: 1, totalPoints: 25_000 }] });

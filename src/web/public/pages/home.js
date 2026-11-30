@@ -22,7 +22,7 @@ import { scaleGoalForPeriod } from '../lib/leaderboard-render.js';
 import {
   periodScrubberHtml, wirePeriodScrubber, tileHtml, tileLinkHtml, deltaHtml, bandHtml, barHtml as kitBarHtml, asList,
 } from '../lib/ui-kit.js';
-import { weeklyGoalForWindow } from '../lib/weekly-goal.js';
+import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
 import { getCurrentUser, getGameDayRolloverUtcHour, getWeekStart, getSeenGamePatchId, markGamePatchSeen } from '../lib/state.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { avatarHtml } from '../lib/avatar.js';
@@ -132,6 +132,9 @@ export async function renderHome(el) {
   const rows = asList(entries).map((e) => {
     const g = game[e.memberId] || {};
     const points = e.totalPoints || 0;
+    // Their own goal and pace: only the time they were in the clan (a member
+    // who joined partway), as the Members board judges them.
+    const own = memberGoalForWindow(goalPts, win, e.away ?? null, running ? now : null);
     return {
       id: e.memberId,
       name: e.memberName,
@@ -140,7 +143,10 @@ export async function renderHome(el) {
       chests: e.totalChests || 0,
       prevChests: win ? prevChestsByMember.get(e.memberId) || 0 : null,
       delta: win ? points - (prevByMember.get(e.memberId) || 0) : null,
-      band: !goalPts ? null : points >= goalPts ? 'ok' : pacePts !== null && points >= pacePts ? 'pace' : 'behind',
+      goal: own.goal,
+      pace: own.pace,
+      partial: own.partial,
+      band: !own.goal ? null : points >= own.goal ? 'ok' : own.pace !== null && points >= own.pace ? 'pace' : 'behind',
       role: g.role ?? null,
       isYou: g.isYou === true,
       avatar: g.avatar ?? null,
@@ -149,9 +155,14 @@ export async function renderHome(el) {
     };
   });
 
+  // The clan's target: every member's own goal added up, so one who joined on
+  // Friday adds Friday-to-Saturday's worth, not a whole week's.
+  const sumOf = (key) => rows.reduce((s, r) => s + (r[key] || 0), 0);
   const ctx = {
     stats, role, isAdmin, isSuper, period, offset, win, running, rolloverHr, weekStart, fraction,
     goalPts, pacePts, rows, prevEntries: asList(prevEntries), analytics,
+    clanTarget: goalPts ? sumOf('goal') : null,
+    clanPaceNow: pacePts !== null ? sumOf('pace') : null,
     events: asList(events?.events), recent: asList(recent), records,
     changes: asList(changes?.entries), ranks: asList(ranks?.entries),
     coverage: analyticsIsThisWeek ? analytics?.coverage ?? null : weekCover,
@@ -252,8 +263,11 @@ function youTile(ctx, span) {
   const total = ctx.rows.length;
   const deltaLabel = ctx.win ? DELTA_LABEL[ctx.period][ctx.running ? 'now' : 'past']() : '';
   const chestDelta = r.prevChests === null ? null : r.chests - r.prevChests;
-  const goalLine = ctx.goalPts
-    ? `<p class="ui-sub">${t('Goal {n}', { n: num(ctx.goalPts) })}${ctx.pacePts ? ` · ${t('pace now {n}', { n: num(ctx.pacePts) })}` : ''} · ${bandHtml(r.band)}</p>`
+  // Your own goal and pace: counted from your join when you joined partway
+  // (said on hover — the number is what matters at a glance).
+  const goalText = t('Goal {n}', { n: num(r.goal) });
+  const goalLine = r.goal
+    ? `<p class="ui-sub">${r.partial ? `<span title="${esc(t('Counted from joining'))}">${goalText}</span>` : goalText}${r.pace ? ` · ${t('pace now {n}', { n: num(r.pace) })}` : ''} · ${bandHtml(r.band)}</p>`
     : `<p class="ui-sub">${ctx.period === 'all' ? esc(t('All time: ranked by points, no goal applies.')) : esc(t('No points goal is set for this clan, so the board ranks by points only.'))}</p>`;
   const body = `
     <div class="home-you">
@@ -264,13 +278,13 @@ function youTile(ctx, span) {
       </div>
     </div>
     <div class="ui-big-row">
-      <div><div class="ui-big">${num(r.points)}${ctx.goalPts ? `<span class="ui-big-of"> / ${num(ctx.goalPts)}</span>` : ''}</div>
+      <div><div class="ui-big">${num(r.points)}${r.goal ? `<span class="ui-big-of"> / ${num(r.goal)}</span>` : ''}</div>
         <div class="ui-stat-label">${t('Points')}</div></div>
       <div><div class="ui-big">#${num(r.rank)}</div><div class="ui-stat-label">${t('of {n} in the clan', { n: num(total) })}</div></div>
       <div><div class="ui-big">${num(r.chests)}</div><div class="ui-stat-label">${t('Chests collected')}</div>
         ${chestDelta !== null ? `<div>${deltaHtml(chestDelta, deltaLabel)}</div>` : ''}</div>
     </div>
-    ${ctx.goalPts ? barHtml(r.points, ctx.goalPts, ctx.pacePts, r.band, ctx.goalPts * 1.25) : ''}
+    ${r.goal ? barHtml(r.points, r.goal, r.pace, r.band, r.goal * 1.25) : ''}
     ${goalLine}`;
   return tile('you', t('Your week'), body, { span, link: tileLink(memberHash(r.id), t('Your profile')), cls: 'is-you' });
 }
@@ -305,27 +319,28 @@ function clanPoints(ctx) {
   return { points: cur.points || 0, prev: ctx.win && basis ? basis.points || 0 : null };
 }
 
-/** The clan total against its target (goal × today's members) and the bands, for members. */
+/** The clan total against its target (today's members' own goals added up) and the bands, for members. */
 function clanSnapshotTile(ctx) {
   const total = clanPoints(ctx).points;
-  const target = ctx.goalPts ? ctx.goalPts * ctx.rows.length : null;
+  const target = ctx.clanTarget || null;
   const counts = bandCounts(ctx.rows);
   const body = `
     <div class="ui-big">${num(total)}${target ? `<span class="ui-big-of"> / ${num(target)}</span>` : ''}</div>
     <div class="ui-stat-label">${t('Clan points')}</div>
-    ${target ? barHtml(total, target, ctx.pacePts ? ctx.pacePts * ctx.rows.length : null, null, target * 1.25) : ''}
+    ${target ? barHtml(total, target, ctx.clanPaceNow || null, null, target * 1.25) : ''}
     ${ctx.goalPts ? `<ul class="home-bands">${['ok', 'pace', 'behind'].map((b) => `<li>${bandHtml(b)} <span class="ui-band-n">${num(counts[b].length)}</span></li>`).join('')}</ul>` : ''}`;
   return tile('clan', t('The clan'), body, { span: 4, link: tileLink('#members', t('Members')) });
 }
 
 /**
  * Clan points against the clan target, with a cumulative chart: this period, the one before, target pace.
- * The points are every chest collected (clanPoints); the target is the goal for each of today's members.
+ * The points are every chest collected (clanPoints); the target is today's members' own goals added up
+ * (a member who joined partway adds only their part).
  */
 function clanPointsTile(ctx) {
   const { points: total, prev: prevTotal } = clanPoints(ctx);
-  const target = ctx.goalPts ? ctx.goalPts * ctx.rows.length : null;
-  const paceNow = ctx.pacePts ? ctx.pacePts * ctx.rows.length : null;
+  const target = ctx.clanTarget || null;
+  const paceNow = ctx.clanPaceNow || null;
   const deltaLabel = ctx.win ? DELTA_LABEL[ctx.period][ctx.running ? 'now' : 'past']() : '';
   const chests = ctx.analytics?.current?.totals?.chests;
   const facts = [];

@@ -71,6 +71,7 @@ const reward_items_js_1 = require("../../data/reward-items.js");
 const app_settings_repo_js_1 = require("../../data/repositories/app-settings-repo.js");
 const parse_int_js_1 = require("../../utils/parse-int.js");
 const ttl_cache_js_1 = require("../../utils/ttl-cache.js");
+const goal_away_js_1 = require("../../data/goal-away.js");
 const chest_repo_js_1 = require("../../data/repositories/chest-repo.js");
 const chestSummaryRepo = __importStar(require("../../data/repositories/chest-summary-repo.js"));
 const game_day_js_1 = require("../../utils/game-day.js");
@@ -600,6 +601,9 @@ function createApiRouter(scanLoop) {
             ...member, stats, rank, totalRanked, neighbours, progress,
             singleDayBadges, triumphalStats,
             dailySeries, seriesFrom, seriesTo, sourceMix,
+            // Time out of the clan before the current stint: the profile judges a
+            // partway joiner on their own goal, as the board does (data/goal-away.ts).
+            away: (0, goal_away_js_1.getGoalAwaySpan)(clanId, member.id),
         });
     });
     // GET /api/members/:id/chests?limit=&offset=&from=&to=
@@ -1476,6 +1480,10 @@ function createApiRouter(scanLoop) {
                 totals: chestSummaryRepo.getWindowTotals(clanId, f, t),
                 days: chestSummaryRepo.getWindowDailySeries(clanId, f, t),
             });
+            // Each member's time out of the clan before their current stint: the
+            // page judges a partway joiner on their own goal (data/goal-away.ts).
+            const awaySpans = (0, goal_away_js_1.getGoalAwaySpans)(clanId);
+            const withAway = (rows) => rows.map((r) => ({ ...r, away: awaySpans.get(r.memberId) ?? null }));
             const buildWindow = (f, t, ms) => {
                 return {
                     ...summaryOnly(f, t),
@@ -1483,7 +1491,7 @@ function createApiRouter(scanLoop) {
                     // ONE ranked list, not two top-N lists. The page renders a single
                     // contributor table, and merging two independent podiums on the
                     // client leaves rows whose other figure is unknown.
-                    contributors: chestSummaryRepo.getWindowContributors(clanId, limit, f, t),
+                    contributors: withAway(chestSummaryRepo.getWindowContributors(clanId, limit, f, t)),
                     concentration: chestSummaryRepo.getConcentration(clanId, f, t, (0, clan_repo_js_1.getClanWeekStart)(clanId)),
                     activityClock: chestRepo.getActivityClock(clanId, ms?.from, ms?.to),
                 };
@@ -1533,7 +1541,7 @@ function createApiRouter(scanLoop) {
                             .sort((a, b) => b.points - a.points || b.prevPoints - a.prevPoints
                             || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
                     }
-                    movers = comparison;
+                    movers = withAway(comparison);
                     // Coverage is reported for the CURRENT window only. A gap in the
                     // previous one understates the baseline, which flatters every delta
                     // rather than inventing one, and saying so about a window nobody is

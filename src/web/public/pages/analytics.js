@@ -47,7 +47,7 @@ import {
   scaleGoalForPeriod, goalDaysForPeriod, goalStatusClassFor, goalCellContentHtml, goalCellTitle,
   goalKeyText, pacePointsFor, paceFractionForWindow,
 } from '../lib/leaderboard-render.js';
-import { weeklyGoalForWindow } from '../lib/weekly-goal.js';
+import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
 import { readToken } from '../lib/theme.js';
 import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
 import { loadGameArt, chestIconHtml, chestLabelHtml, hasChestArt } from '../lib/game-art.js';
@@ -583,8 +583,21 @@ function paceBandHtml(current) {
   // is an assumption, not a forecast, and the caption says so rather than
   // dressing it up.
   const projected = (points) => points / elapsed;
-  const onPace = rows.filter((r) => projected(r.points) >= periodGoal).length;
-  const shortBy = rows.filter((r) => projected(r.points) < periodGoal * PACE_SHORTFALL).length;
+  // A member who joined partway is projected over their own time in the clan:
+  // on pace at their own pace mark, short below that share of it.
+  const win = computeGameWindow(period, 0);
+  const now = Date.now();
+  const verdict = (r) => {
+    const own = memberGoalForWindow(periodGoal, win, r.away ?? null, now);
+    if (!own.partial || own.goal === null) {
+      return { on: projected(r.points) >= periodGoal, short: projected(r.points) < periodGoal * PACE_SHORTFALL };
+    }
+    const pace = own.pace ?? own.goal;
+    return { on: r.points >= pace, short: r.points < pace * PACE_SHORTFALL };
+  };
+  const verdicts = rows.map(verdict);
+  const onPace = verdicts.filter((v) => v.on).length;
+  const shortBy = verdicts.filter((v) => v.short).length;
   // Members who earned nothing in either window never reach the comparison set
   // at all, and they are short by definition.
   const silent = Math.max(0, roster - rows.length);
@@ -653,17 +666,26 @@ function contributorsCardHtml(current) {
     ? `<p class="ui-sub">${tn(windowDays, 'Showing {count} of {total} — members active on at least {min} of the {n} days in this timeframe.', 'Showing {count} of {total} — members active on at least {min} of the {n} days in this timeframe.', { count: rows.length.toLocaleString(), total: all.length.toLocaleString(), min: minDays, n: windowDays })}</p>`
     : '';
 
+  // Each member against their own goal: a partway joiner's counts only the
+  // time they were in the clan, as on the Members board.
+  const goalWin = period === 'all' ? null : computeGameWindow(period, periodOffset);
+  const judgedAt = amber.pace !== null ? Date.now() : null;
   const body = rows.length > 0
     ? rows.map((e, i) => {
         const rank = contributorsSustainedOnly ? all.indexOf(e) + 1 : i + 1;
-        const goalClass = goalStatusClassFor(e.points, periodGoal, amber);
+        const own = memberGoalForWindow(periodGoal, goalWin, e.away ?? null, judgedAt);
+        const judge = { pace: own.pace };
+        const goalClass = goalStatusClassFor(e.points, own.goal, judge);
+        const goalTitle = own.goal
+          ? `${goalCellTitle(e.points, own.goal, judge)}${own.partial ? ` · ${t('Counted from joining')}` : ''}`
+          : '';
         const bestShare = e.points > 0 ? Math.round((e.bestDayPoints / e.points) * 100) : 0;
         return `<tr>
           <td data-label="${t('Rank')}" data-role="lead"><span class="rank rank-${rank}">#${rank}</span></td>
           <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(e.memberId, e.name)}</span><span class="mrow-sub">${tn(e.chests, '{n} chest', '{n} chests')}</span></td>
           <td data-label="${t('Days')}" class="num" data-role="hidden">${e.activeDays.toLocaleString()}${windowDays ? ` <span class="of-days">/ ${windowDays}</span>` : ''}</td>
           <td data-label="${t('Best day')}" class="num" data-role="hidden" title="${tn(e.bestDayPoints, '{n} points on their best single day', '{n} points on their best single day')}">${bestShare}%</td>
-          <td data-label="${t('Points')}" class="num ${goalClass}" data-role="metric"${periodGoal ? ` title="${esc(goalCellTitle(e.points, periodGoal, amber))}"` : ''}>${goalCellContentHtml(e.points, periodGoal, undefined, amber)}</td>
+          <td data-label="${t('Points')}" class="num ${goalClass}" data-role="metric"${goalTitle ? ` title="${esc(goalTitle)}"` : ''}>${goalCellContentHtml(e.points, own.goal, undefined, judge)}</td>
         </tr>`;
       }).join('')
     : `<tr><td colspan="5">${emptyHtml(contributorsSustainedOnly

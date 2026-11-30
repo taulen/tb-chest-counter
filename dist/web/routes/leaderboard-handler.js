@@ -26,6 +26,7 @@ const chat_send_js_1 = require("../../game-protocol/chat-send.js");
 const index_js_1 = require("../../config/index.js");
 const game_day_js_1 = require("../../utils/game-day.js");
 const weekly_goal_js_1 = require("../../utils/weekly-goal.js");
+const goal_away_js_1 = require("../../data/goal-away.js");
 function isValidIso(s) {
     return !!s && !Number.isNaN(new Date(s).getTime());
 }
@@ -78,7 +79,10 @@ function queryLeaderboard(clanId, params) {
     const might = (0, might_repo_js_1.getLatestMightByMember)(clanId);
     const guards = (0, guards_repo_js_1.getGuardsSummaries)(clanId, (0, game_day_js_1.currentGameDate)(rolloverHr));
     const goldPass = (0, gold_pass_repo_js_1.getGoldPassStatuses)(clanId, Date.now(), rolloverHr);
-    if (might.size === 0 && guards.size === 0 && goldPass.size === 0)
+    // Time out of the clan before the current stint: a member who joined partway
+    // through a window is judged on the part they were in (data/goal-away.ts).
+    const away = (0, goal_away_js_1.getGoalAwaySpans)(clanId);
+    if (might.size === 0 && guards.size === 0 && goldPass.size === 0 && away.size === 0)
         return rows;
     return rows.map((row) => {
         const hit = might.get(row.memberId);
@@ -91,6 +95,7 @@ function queryLeaderboard(clanId, params) {
             guardsAsOf: g ? g.asOf : null,
             guardsStale: g ? g.stale : false,
             goldPass: goldPass.get(row.memberId) ?? null,
+            away: away.get(row.memberId) ?? null,
         };
     });
 }

@@ -12875,8 +12875,7 @@ button.ui-tile-link {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-}
-.mboard-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+}.mboard-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .mboard-search { flex: 1 1 220px; max-width: 320px; }
 .mboard-search .input { width: 100%; min-height: 44px; box-sizing: border-box; }
 /* The list. */
@@ -12943,6 +12942,8 @@ button.ui-tile-link {
 }
 .mboard-tag.is-you { background: var(--accent-gold-bg-strong); color: var(--accent-gold); }
 .mboard-tag.is-burning { padding: 0; font-weight: 600; color: var(--text-secondary); }
+/* Joined partway ("New" / "Back"): their own goal, the details on hover. */
+.mboard-tag.is-new { padding: 0 6px; border: 1px solid var(--border); font-weight: 600; color: var(--text-secondary); cursor: help; }
 /* On the share page a row is a button (it opens the member's chest breakdown). */
 button.mboard-row {
   width: 100%;

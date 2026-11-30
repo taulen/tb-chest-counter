@@ -125,13 +125,16 @@ export function identityHtml({ name, game, titlesHtml }) {
 /**
  * This week's points against the goal, chests collected, rank in the clan
  * and might. `week` is the member read for this game week (rank), `progress`
- * the detail's this-week / last-week figures.
+ * the detail's this-week / last-week figures. `goal` is the member's own goal
+ * for the week; `goalPartial` says it counts only from their join.
  */
-export function pinsHtml({ progress, goal, week, player, guardsHtml }) {
+export function pinsHtml({ progress, goal, goalPartial = false, week, player, guardsHtml }) {
   const pts = progress?.thisWeek?.points ?? 0;
   const chests = progress?.thisWeek?.chests ?? 0;
   const lastChests = progress?.lastWeek?.chests ?? 0;
   const pct = goal ? Math.round((pts / goal) * 100) : null;
+  // A partway joiner's goal is their own: said on hover of the "/ goal" figure.
+  const goalTitle = goalPartial ? ` title="${esc(t('Counted from joining'))}"` : '';
   const goalLine = goal
     ? (pts >= goal
       ? `<span class="mp-pin-status is-done">✓ ${t('Weekly goal reached')}</span>`
@@ -153,7 +156,7 @@ export function pinsHtml({ progress, goal, week, player, guardsHtml }) {
       <h2 class="mp-label" id="mpPinsH">${t('This week')}</h2>
       <div class="mp-pin is-wide">
         <span class="mp-pin-label">${termHtml('points', esc(t('Points')))}</span>
-        <span class="mp-pin-value">${pts.toLocaleString()}${goal ? `<span class="mp-pin-of"> / ${goal.toLocaleString()}</span>` : ''}</span>
+        <span class="mp-pin-value">${pts.toLocaleString()}${goal ? `<span class="mp-pin-of"${goalTitle}> / ${goal.toLocaleString()}</span>` : ''}</span>
         ${bar}
         ${goalLine}
       </div>

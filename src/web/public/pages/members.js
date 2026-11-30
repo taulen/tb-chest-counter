@@ -21,7 +21,7 @@ import {
   scaleGoalForPeriod, goalDaysForPeriod, goalStatusClassFor, goalCellContentHtml, goalCellTitle,
   pacePointsFor, paceFractionForWindow,
 } from '../lib/leaderboard-render.js';
-import { weeklyGoalForWindow } from '../lib/weekly-goal.js';
+import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
 import { setPageActions } from '../lib/ui-kit.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 import { getCurrentUser } from '../lib/state.js';
@@ -90,6 +90,9 @@ const CHEST_TYPE_LABEL = {
 let currentMemberOffset = 0;
 // The clan's goal and its earlier values (/leaderboard/goal), or null.
 let memberGoalInfo = null;
+// The open member's time out of the clan before their current stint
+// (/members/:id `away`), so a partway joiner is judged on their own goal.
+let currentMemberAway = null;
 // The mounted might chart's draw callback for the member currently on screen.
 // Held here (rather than only in the loader) because a tab flip re-renders the
 // whole detail view — including the might card — and Chart.js needs the canvas
@@ -872,28 +875,33 @@ const MEMBER_PACE_MIN_ELAPSED = 0.25;
 function memberPaceHtml(points) {
   // Ranked points, not profile holdings — see the call site.
   if (points === null || points === undefined) return '';
-  const goal = scaleGoalForPeriod(
+  const windowGoal = scaleGoalForPeriod(
     weeklyGoalForWindow(memberGoalInfo, currentMemberPeriod, currentMemberOffset), currentMemberPeriod,
   );
-  if (!goal) return '';
+  if (!windowGoal) return '';
   if (currentMemberPeriod === 'all' || currentMemberOffset !== 0) return '';
   const days = goalDaysForPeriod(currentMemberPeriod);
   if (!days) return '';
   const w = computeGameWindow(currentMemberPeriod, 0);
   if (!w) return '';
 
-  // The share of the window gone, measured on the window like the Members
-  // board's pace mark, so the bar here and the band there agree.
-  const elapsed = paceFractionForWindow(w) ?? 1;
+  // Their own goal and pace mark: only the time they have been in the clan,
+  // as the Members board judges them. The share gone is measured on their
+  // part of the window, so the tick here and the band there agree.
+  const own = memberGoalForWindow(windowGoal, w, currentMemberAway);
+  const goal = own.goal;
+  if (!goal) return '';
+  const elapsed = own.pace !== null ? Math.min(1, own.pace / goal) : (paceFractionForWindow(w) ?? 1);
+  const pace = own.pace ?? pacePointsFor(goal, elapsed);
   const progress = Math.min(1, goal > 0 ? points / goal : 0);
-  const statusClass = goalStatusClassFor(points, goal, { pace: pacePointsFor(goal, elapsed) });
+  const statusClass = goalStatusClassFor(points, goal, { pace });
   const needed = Math.max(0, goal - points);
 
   const line = elapsed < MEMBER_PACE_MIN_ELAPSED
     ? tn(needed, '{n} points to go', '{n} points to go')
     : (points >= goal
       ? t('Goal met for this period.')
-      : (points >= pacePointsFor(goal, elapsed)
+      : (pace !== null && points >= pace
         ? tn(needed, 'On pace — {n} points to go.', 'On pace — {n} points to go.')
         : tn(needed, 'Behind pace — {n} points to go, and at this rate you finish around {finish}.', 'Behind pace — {n} points to go, and at this rate you finish around {finish}.', { finish: Math.round(points / elapsed).toLocaleString() })));
 
@@ -901,7 +909,7 @@ function memberPaceHtml(points) {
     <div class="member-pace">
       <div class="member-pace-head">
         <span class="member-pace-line ${statusClass ? 'has-status' : ''}">${esc(line)}</span>
-        <span class="member-pace-target">${points.toLocaleString()} / ${goal.toLocaleString()}</span>
+        <span class="member-pace-target"${own.partial ? ` title="${esc(t('Counted from joining'))}"` : ''}>${points.toLocaleString()} / ${goal.toLocaleString()}</span>
       </div>
       <div class="member-pace-track">
         <span class="member-pace-fill ${statusClass}" style="width: ${(progress * 100).toFixed(1)}%"></span>
@@ -1193,6 +1201,7 @@ function wireMemberPeriodControls() {
 }
 
 function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total: 0 }, resourceCardHtml = '', mightCardHtml = '', mightStatsHtml = '', resourcePage = { rows: [], total: 0 }, guards = null) {
+  currentMemberAway = data?.away ?? null;
   const content = $('#content');
   const chests = chestPage.chests || [];
   const total = chestPage.total || 0;
@@ -1521,6 +1530,8 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
     { key: 'timeline', label: t('Timeline'), hint: t('Everything recorded, newest first'), html: memberTimelinePanelHtml() },
   ];
   const week = currentMemberWeek;
+  // This week's goal for THIS member: only the time they have been in the clan.
+  const weekGoal = memberGoalForWindow(weeklyGoalForWindow(memberGoalInfo, 'weekly', 0), computeGameWindow('weekly', 0), currentMemberAway);
   content.innerHTML = profile.profilePageHtml({
     backHtml: `<button class="btn btn-sm" data-action="member-back">${t('← Back')}</button>`,
     identity: profile.identityHtml({ name: data.name, game, titlesHtml: memberTitlesHtml(game?.titles) }),
@@ -1528,7 +1539,8 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
       progress: week?.neighbours
         ? { ...progress, thisWeek: { ...progress.thisWeek, points: week.neighbours.points } }
         : progress,
-      goal: weeklyGoalForWindow(memberGoalInfo, 'weekly', 0),
+      goal: weekGoal.goal,
+      goalPartial: weekGoal.partial,
       week,
       player: game?.player,
       guardsHtml: guards?.summary ? guardsCellHtml(guards.summary) : '',

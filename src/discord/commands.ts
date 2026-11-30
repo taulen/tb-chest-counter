@@ -8,6 +8,8 @@ import * as memberRepo from '../data/repositories/member-repo.js';
 import { getClanById, getClanWeekStart } from '../data/repositories/clan-repo.js';
 import { getLinkedMemberId, linkDiscordUser } from '../data/repositories/discord-link-repo.js';
 import { resolveWeeklyGoalForWindow } from '../web/routes/leaderboard-handler.js';
+import { memberGoalFor, type AwaySpan } from '../utils/weekly-goal.js';
+import { getGoalAwaySpan } from '../data/goal-away.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -137,6 +139,9 @@ export async function handleCommand(
           below: idx >= 0 && idx < board.length - 1 ? board[idx + 1] : null,
           weeklyGoal,
           weekStart,
+          win,
+          // A member who joined partway is held to their own share of the goal.
+          away: getGoalAwaySpan(clanId, memberId),
         }),
         flags: MessageFlags.Ephemeral,
       });
@@ -200,6 +205,10 @@ function formatMeMessage(o: {
   below: { memberName: string; totalPoints: number } | null;
   weeklyGoal: number | null;
   weekStart: WeekStart;
+  /** The window on screen; null for all time. */
+  win?: { from: string; to: string } | null;
+  /** The member's time out of the clan before this stint (data/goal-away.ts). */
+  away?: AwaySpan | null;
 }): string {
   const periodLabel = o.period === 'all' ? 'all time' : `this ${
     { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[o.period] ?? o.period}`;
@@ -226,12 +235,20 @@ function formatMeMessage(o: {
   // so any number painted against it would be arbitrary.
   const days = goalDaysForPeriod(o.period, o.weekStart);
   if (o.weeklyGoal && days) {
-    const target = Math.round((o.weeklyGoal / weekLengthDays(o.weekStart)) * days);
-    const short = target - o.points;
-    lines.push('');
-    lines.push(short > 0
-      ? `Goal     ${target.toLocaleString()} — ${short.toLocaleString()} to go`
-      : `Goal     ${target.toLocaleString()} — met`);
+    const windowTarget = Math.round((o.weeklyGoal / weekLengthDays(o.weekStart)) * days);
+    // Their own goal: only the time they were in the clan (the site's rule).
+    const own = o.win
+      ? memberGoalFor(windowTarget, Date.parse(o.win.from), Date.parse(o.win.to), o.away ?? null, null)
+      : { goal: windowTarget, partial: false };
+    const target = own.goal;
+    if (target) {
+      const short = target - o.points;
+      const note = own.partial ? ' (since you joined)' : '';
+      lines.push('');
+      lines.push(short > 0
+        ? `Goal     ${target.toLocaleString()} — ${short.toLocaleString()} to go${note}`
+        : `Goal     ${target.toLocaleString()} — met${note}`);
+    }
   }
 
   return ['```', ...lines, '```'].join('\n');

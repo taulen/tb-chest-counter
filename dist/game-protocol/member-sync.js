@@ -26,6 +26,7 @@ const might_repo_js_1 = require("../data/repositories/might-repo.js");
 const user_repo_js_1 = require("../data/repositories/user-repo.js");
 const account_invite_repo_js_1 = require("../data/repositories/account-invite-repo.js");
 const fuzzy_js_1 = require("../utils/fuzzy.js");
+const goal_away_js_1 = require("../data/goal-away.js");
 const logger_js_1 = require("../utils/logger.js");
 /**
  * Members whose name an admin set by hand: their latest rename_member entry is
@@ -180,6 +181,8 @@ function syncMembersFromGame(clanId, roster, players, gameDate, now = new Date()
     catch (err) {
         log.warn({ noAlert: true }, `Clan #${clanId}: could not sync linked site accounts: ${String(err)}`);
     }
+    // A join or leave read just now moves that member's own goal (data/goal-away.ts).
+    (0, goal_away_js_1.invalidateGoalAwaySpans)(clanId);
     return result;
 }
 /**
