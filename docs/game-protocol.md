@@ -1028,6 +1028,93 @@ Every scan stores the clan's rank and value in each ranking
 and the latest list per kind with each clan's tag, name, logo and members
 (`game_clan_ranking_lists`, v117) — the My Clan page's Rankings tab.
 
+### Clan buildings (v148, My Clan → Buildings)
+
+Every clan-owned object the clan record lists (`[5]`) — Clan Capital, Forts,
+the five production buildings and, in a Seasonal Kingdom, the Clan Altar — is
+read **every scan** in one 601 request (19 for CWB, 20 for SK7; the game
+client asks for them the same way), parsed by
+[clan-buildings.ts](../src/game-protocol/clan-buildings.ts) and stored by
+[game-clan-buildings-repo.ts](../src/data/repositories/game-clan-buildings-repo.ts).
+The same replies feed the daily raw archive and the clan pass's capital read,
+so the scan asks for nothing extra beyond that one request. On first run the
+archived replies (kind `clan_object`, daily since Nov 16 2026) are replayed
+oldest day first — **only into an empty table** (game_parse_markers
+`clan_objects`): replayed over live rows, old days would read as level changes.
+
+The client's IL2CPP metadata names everything (research/tools/meta.mjs):
+the record is `AtomClientDyn`, its header `[1]` is `AtomInfoDyn`.
+
+| T7 type | Name (game) | Icon (T7 f5 visual `icon`, by level band) |
+|---|---|---|
+| 10000 | Clan Altar (SK) | `clan_altar_1..4_72` |
+| 10001 | Clan Capital | `clan_build_1..6_72` |
+| 10002 | Clan Fort | `clan_fort_1..6_72` |
+| 10003 | Clan University | `clan_univer_*` |
+| 10004 | Clan Timber Harvesting | `clan_lesorub_*` |
+| 10005 | Clan Foundry | |
+| 10006 | Clan Masons | |
+| 10007 | Clan Temple | `clan_hram_*` |
+
+| Field | Holds | Checked against |
+|---|---|---|
+| `[1][2]` StaticId | the T7 type | all 39 objects of CWB + SK7 |
+| `[1][13]` SourceCoord | `[realm, x, y]` | |
+| `[1][6]`/`[1][7]` | UpdateRevision / UpdateClientRevision — a counter, **not** might | rises by the same step on every object of a clan |
+| `[1][17]`/`[1][18]` | ShieldStartTs / ShieldTs (the shield's end); `[32]` ShieldActive | never set in the archive (no shield in 14 days) |
+| `[1][19]` | ConflagrationTs — a Fort's Conflagration end (named like ShieldTs; stays set afterwards: a CWB Fort still carries 2026-08-06) | |
+| `[1][20]` Flags | 1 HAS_FIRE (on fire now), 2 HAS_GUEST, 4 IS_MARCH_IN_POST | bit 2 is set exactly when `[4]` lists a march |
+| `[4]` Guests | marches stationed in it | |
+| `[5]` Items | `{id: [id, amount]}` — the Capital's is the treasury; a Fort can hold Conquest points | |
+| `[12]` Buildings | `{1: [1, type, level, …]}` — the object's level | levels 1 → 7 → 25 as SK7's Forts were raised |
+| `[16]` BuffEffects | `[[effectId, 0, startTs, endTs]]` — the Capital's carries the Altar's bonus schedule | |
+| `[20]` ClanMines (Capital) | `$pairs` objectId → `[[id], StaticAtomId, StaticClanMineId, ItemsLeft, RecountTs, FractionPlus, FractionMinus, Terreff, ProductionStopTs]` | |
+| `[30]` | the garrison `[[unitId, count, 0]]` (T9 `unit.name.new_clanwalls_*`) | Fort L1 300/200/500, L25 3,200/2,000/5,600 |
+
+**Production (T32 ClanMines, StaticAll field 33):** `[id, itemPlus, itemMinus,
+{ItemMinOn: [ItemMinOn, SpeedPlus, SpeedMinus, OptionId]}]`, id = kind × 100 +
+level: University 0 (Silver → Scientific Tractates), Timber Harvesting 1
+(Lumber → Boards), Foundry 2 (Iron → Steel), Masons 3 (Stone → Cement),
+Temple 4 (Food → Religious Tractates). Six modes, chosen by how much the
+building holds ("In the Warehouse"). Speeds are items per second × 10⁶, so
+÷ 10⁶ × 3600 is the game's "Production per hour" / "Consumption per hour"
+(University L25 top mode: 150,000 made, 300,000 used). Consumption is the same
+in every mode: 7.2 M Silver a day, 6 M Lumber/Iron/Stone, 12 M Food.
+
+**ItemsLeft is whole items.** It drains at SpeedMinus to the second (Timber
+L19: 5,967,083 in 23.9 h = 69.4/s), and members' resource donations — ledger
+**kind 3** (resource 2–6) — land in it to the item: the two CWB Temples gained
+12,872,500 + 10,021,992 = 22,894,492 Food the day the ledger shows exactly that
+total (Nov 23–24 2026). CWB's buildings hold billions, far past their top
+mode, so they last hundreds of days. Actual output into the treasury runs
+about 2× the table (clan research bonuses; `Terreff` 1700–1900 is not
+decoded), so the page shows the game's table, not a prediction.
+
+**Clan Altar (T127 ClanAltarByBuildingLevel, T128 ClanAltar):** T127 maps the
+altar's level to an altar id; T128 `[id, itemMinus (74285 Forest Essence),
+effectType, {LevelStorage: [storage, speed, effectId, levelId]}]` — five bonus
+tiers (0 / 51,000 / 86,700 / 173,400 / 346,800), each effect a T20 effect whose
+lines name through `cityStats` (altar 7: +16 … +80% Valor points bonus after
+victory and Experience points bonus). The altar's own record holds no
+warehouse (the client asks `GET_CLAN_ALTAR`), but the Capital's BuffEffects
+schedule one buff per tier as it drains — each window's length × its tier's
+speed is exactly the tier's band (54,376 s × 1.594/s = 86,700) — so the
+essence left and when it runs dry come from that schedule (SK7, Nov 29: 259,365,
+dry 2026-12-04).
+
+Stored: `game_clan_objects` (current state + warehouse), `game_clan_object_events`
+(built, level, gone, fire / fire_out, conflagration, shield / shield_off — the
+clan's first read is the baseline; "gone" only from a read of every listed
+object), `game_clan_object_stock` (the day's last warehouse per object; the
+page's "change since the day before"). Served by `GET /api/game/clan/buildings`
+([clan-buildings-view.ts](../src/data/clan-buildings-view.ts)).
+
+Not decoded / not verified yet: fire, Conflagration and shields were never on
+in the 14 archived days, so they follow the game's field names, not an observed
+case; `Terreff`; the clan journal's building entries ("%user% started
+upgrading: %building%", "…was burned") are skipped by the journal sweep — the
+way to say *who* started an upgrade.
+
 ### Joins & leaves (My Clan tab)
 
 One clan-wide list of who joined, who left and who came back, newest first by

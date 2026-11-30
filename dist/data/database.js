@@ -3081,6 +3081,74 @@ const MIGRATIONS = [
       );
     `,
     },
+    {
+        // The clan's buildings on the World Map (Nov 30 2026, My Clan →
+        // Buildings; game-protocol/clan-buildings.ts): every clan-owned object
+        // read every scan.
+        //   game_clan_objects        one row per object as last read: type (T7),
+        //                            level, where, its state (on fire, a Fort's
+        //                            Conflagration end, the shield, marches in it,
+        //                            garrison, items) and, for a production
+        //                            building or the Altar, its warehouse (stock =
+        //                            items in it, mine_id = its T32 row). gone_at
+        //                            once the clan record stops listing it.
+        //   game_clan_object_events  what happened to one: built, level, gone, fire
+        //                            / fire_out, conflagration, shield /
+        //                            shield_off (until_at: the shield's or the
+        //                            Conflagration's end) — a row when the state
+        //                            moves (the first read is the baseline, never
+        //                            an event).
+        //   game_clan_object_stock   the day's last warehouse reading per object.
+        version: 148,
+        sql: `
+      CREATE TABLE IF NOT EXISTS game_clan_objects (
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        object_id INTEGER NOT NULL,
+        type INTEGER NOT NULL,
+        level INTEGER,
+        realm INTEGER,
+        x INTEGER,
+        y INTEGER,
+        created_at INTEGER,
+        placed_at INTEGER,
+        on_fire INTEGER NOT NULL DEFAULT 0,
+        conflagration_until INTEGER,
+        shield_active INTEGER NOT NULL DEFAULT 0,
+        shield_start INTEGER,
+        shield_end INTEGER,
+        guests INTEGER NOT NULL DEFAULT 0,
+        garrison TEXT,
+        items TEXT,
+        mine_id INTEGER,
+        stock INTEGER,
+        stock_at INTEGER,
+        dry_at INTEGER,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        gone_at TEXT,
+        PRIMARY KEY (clan_id, object_id)
+      );
+      CREATE TABLE IF NOT EXISTS game_clan_object_events (
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        object_id INTEGER NOT NULL,
+        type INTEGER NOT NULL,
+        at TEXT NOT NULL,
+        event TEXT NOT NULL,
+        level INTEGER,
+        until_at INTEGER,
+        PRIMARY KEY (clan_id, object_id, at, event)
+      );
+      CREATE INDEX IF NOT EXISTS idx_game_clan_object_events_at ON game_clan_object_events (clan_id, at);
+      CREATE TABLE IF NOT EXISTS game_clan_object_stock (
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        object_id INTEGER NOT NULL,
+        game_date TEXT NOT NULL,
+        stock INTEGER NOT NULL,
+        captured_at TEXT NOT NULL,
+        PRIMARY KEY (clan_id, object_id, game_date)
+      );
+    `,
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

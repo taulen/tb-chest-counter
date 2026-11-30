@@ -84,6 +84,14 @@ export const UI_TEXT_KEYS: ReadonlyArray<{ key: string; en: string }> = [
   { key: 'global_tournament.client.value.clandoom.artifact.n0003.name_title', en: 'Mysterious Clock' },
   { key: 'client_config.value.unit_info.unit_traits.epic_monster_hunter', en: 'Epic Monster Hunter' },
   { key: 'building.name.n0018', en: 'Temple' },
+  // The clan's buildings (My Clan → Buildings): the clan building window's own words
+  { key: 'client_config.value.clan.my_clan_buildings.category.fort', en: 'Clan Forts' },
+  { key: 'client.clans.clan_mine.table_title', en: 'Production modes' },
+  { key: 'client.clans.clan_mine.table.warehouse', en: 'In the Warehouse' },
+  { key: 'client.clans.clan_mine.table.production', en: 'Production per hour' },
+  { key: 'client.clans.clan_mine.table.intake', en: 'Consumption per hour' },
+  { key: 'client.clans.clan_fort.info.shield_title', en: 'Conflagration' },
+  { key: 'client.clan_altar.level_bonus', en: 'Bonus' },
 ];
 
 // ---------------------------------------------------------------------------

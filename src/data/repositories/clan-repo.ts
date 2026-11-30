@@ -877,6 +877,10 @@ export function deleteClan(id: number): { ok: true } | { ok: false; reason: stri
     db.prepare('DELETE FROM game_clan_techs WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_clan_treasury WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_clan_medals WHERE clan_id = ?').run(id);
+    // The clan's buildings (v148).
+    db.prepare('DELETE FROM game_clan_object_events WHERE clan_id = ?').run(id);
+    db.prepare('DELETE FROM game_clan_object_stock WHERE clan_id = ?').run(id);
+    db.prepare('DELETE FROM game_clan_objects WHERE clan_id = ?').run(id);
     // Artifacts, captain equipment and archive re-parse markers (v112).
     db.prepare('DELETE FROM game_player_artifact_history WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_player_artifacts WHERE clan_id = ?').run(id);

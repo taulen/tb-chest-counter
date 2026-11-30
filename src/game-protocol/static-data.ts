@@ -41,6 +41,7 @@ import { TABLE_CLIENT_CONFIG, academyTabs, readBranchDefs, type TextLookup } fro
 import { buildCityStats, type GameCityStats } from './city-stats.js';
 import { TROOP_EFFECTS_FILE, buildTroopEffects } from './troop-effects.js';
 import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, type BattleData } from './battle-data.js';
+import { TABLE_CLAN_ALTARS, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_MINES, buildClanBuildings, type GameClanBuildings } from './clan-buildings.js';
 import {
   GAME_TEXT_LANGUAGES,
   GAME_TEXT_LANGUAGE_CODES,
@@ -185,6 +186,8 @@ const NEEDED_TABLES = [
   TABLE_DRAGONS, TABLE_TITLES, TABLE_EFFECTS, TABLE_UNITS, TABLE_TRAINING, TABLE_BUILDINGS,
   // The client config, for the tech trees' and Academy tabs' names (game-texts).
   TABLE_CLIENT_CONFIG,
+  // Clan buildings: production modes, the Altar's tiers (clan-buildings.ts).
+  TABLE_CLAN_MINES, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_ALTARS,
 ];
 
 /**
@@ -251,6 +254,8 @@ export interface GameNames {
   speeds?: GameSpeeds;
   /** Every effect's lines named with the game's own texts: a city's every bonus (city-stats.ts). Format 14+. */
   cityStats?: GameCityStats;
+  /** The clan's buildings: names and icons, production modes (T32), the Altar (T127/T128), garrison units. Format 23+. */
+  clanBuildings?: GameClanBuildings;
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
   format?: number;
   /**
@@ -510,9 +515,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * Tools → Monsters; 18: battle-data.json format 2 — who may lead each target;
  * 19: format 3 — revival gold; 20: only live citadels, Elven and Cursed; 21:
  * format 4 — training silver, from T12; 22: format 5 — the Temple's revival
- * discount per level, from T14); a cached file with an older format is rebuilt.
+ * discount per level, from T14; 23: clanBuildings — the clan buildings' icons,
+ * production modes and the Clan Altar, for My Clan → Buildings); a cached file
+ * with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 22;
+export const NAMES_FORMAT = 23;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -953,6 +960,7 @@ export function buildNames(
     titles: buildTitles(tables.get(TABLE_TITLES), str, vec, en),
     speeds: buildSpeeds(tables.get(TABLE_EFFECTS), rows(TABLE_TECHS)),
     cityStats: buildCityStats(tables, str, vec, en),
+    clanBuildings: buildClanBuildings(tables, str, vecText, (vref) => str(vec(vref)?.[0] ?? null)),
   };
 }
 
@@ -1024,9 +1032,18 @@ export function nameTexts(
 
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t: ReturnType<typeof nameTexts>): unknown {
-  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, cityStats, ...rest } = t.names;
+  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, cityStats, clanBuildings, ...rest } = t.names;
   // cityStats' tens of thousands of effects are numbers: only its labels are text.
-  return { names: { ...rest, cityStatLabels: cityStats?.labels ?? {} }, trees: t.trees, tabs: t.tabs };
+  // The clan buildings' text is their names and the garrison units'; the rest is numbers.
+  return {
+    names: {
+      ...rest,
+      cityStatLabels: cityStats?.labels ?? {},
+      clanBuildingNames: { types: clanBuildings?.types ?? {}, units: clanBuildings?.units ?? {} },
+    },
+    trees: t.trees,
+    tabs: t.tabs,
+  };
 }
 
 /**

@@ -32,6 +32,7 @@ const static_data_js_1 = require("../../game-protocol/static-data.js");
 const index_js_2 = require("../../game-art/index.js");
 const selection_js_1 = require("../../game-art/selection.js");
 const clan_logo_js_1 = require("../../game-art/clan-logo.js");
+const clan_buildings_view_js_1 = require("../../data/clan-buildings-view.js");
 const clan_announcement_repo_js_1 = require("../../data/repositories/clan-announcement-repo.js");
 const translate_js_1 = require("../../external/translate.js");
 const item_icons_js_1 = require("../../game-art/item-icons.js");
@@ -524,6 +525,19 @@ function createGameRouter() {
             techs: { ...(0, game_clan_repo_js_1.getClanTechs)(clanId), changes: (0, game_clan_repo_js_1.getClanTechChanges)(clanId, since) },
             latestAnnouncement: latestAnnouncement(clanId),
         });
+    });
+    /**
+     * The clan's buildings as the game's own Buildings tab lists them — the
+     * Clan Capital, Forts, the production buildings and (Seasonal Kingdoms) the
+     * Clan Altar — read every scan (game-protocol/clan-buildings.ts): level,
+     * where, on fire / Conflagration / shield, a production building's
+     * warehouse against the game's production modes, the Altar's Forest Essence
+     * and bonus, and what happened to them lately. My Clan → Buildings.
+     */
+    router.get('/clan/buildings', async (req, res) => {
+        const clanId = req.clanId;
+        const names = await (0, static_data_js_1.loadGameNames)().catch(() => null);
+        res.json(await (0, clan_buildings_view_js_1.clanBuildingsView)(clanId, names));
     });
     /**
      * The clan's announcements, read from the scanner account's own journal

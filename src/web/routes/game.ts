@@ -59,6 +59,7 @@ import { loadGameNames, type GameNames } from '../../game-protocol/static-data.j
 import { currentGameArt, gameArtUrl } from '../../game-art/index.js';
 import { CLAN_RANKING_ICONS, safeArtName } from '../../game-art/selection.js';
 import { clanLogoUrl } from '../../game-art/clan-logo.js';
+import { clanBuildingsView } from '../../data/clan-buildings-view.js';
 import { getAnnouncementText, listAnnouncements } from '../../data/repositories/clan-announcement-repo.js';
 import { SITE_LANGUAGES, TranslateUnavailableError, translateChatLine } from '../../external/translate.js';
 import { itemIconUrls } from '../../game-art/item-icons.js';
@@ -564,6 +565,20 @@ export function createGameRouter(): Router {
       techs: { ...getClanTechs(clanId), changes: getClanTechChanges(clanId, since) },
       latestAnnouncement: latestAnnouncement(clanId),
     });
+  });
+
+  /**
+   * The clan's buildings as the game's own Buildings tab lists them — the
+   * Clan Capital, Forts, the production buildings and (Seasonal Kingdoms) the
+   * Clan Altar — read every scan (game-protocol/clan-buildings.ts): level,
+   * where, on fire / Conflagration / shield, a production building's
+   * warehouse against the game's production modes, the Altar's Forest Essence
+   * and bonus, and what happened to them lately. My Clan → Buildings.
+   */
+  router.get('/clan/buildings', async (req, res) => {
+    const clanId = req.clanId!;
+    const names = await loadGameNames().catch(() => null);
+    res.json(await clanBuildingsView(clanId, names));
   });
 
   /**

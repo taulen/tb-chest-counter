@@ -171,6 +171,11 @@
   },
   {
     "type": "index",
+    "name": "idx_game_clan_object_events_at",
+    "sql": "CREATE INDEX idx_game_clan_object_events_at ON game_clan_object_events (clan_id, at)"
+  },
+  {
+    "type": "index",
     "name": "idx_game_clan_rankings_day",
     "sql": "CREATE INDEX idx_game_clan_rankings_day ON game_clan_rankings (clan_id, kind, game_date)"
   },
@@ -708,6 +713,21 @@
     "type": "table",
     "name": "game_clan_medals",
     "sql": "CREATE TABLE game_clan_medals ( clan_id INTEGER NOT NULL REFERENCES clans(id), medal_id INTEGER NOT NULL, earned_at TEXT, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY (clan_id, medal_id) )"
+  },
+  {
+    "type": "table",
+    "name": "game_clan_object_events",
+    "sql": "CREATE TABLE game_clan_object_events ( clan_id INTEGER NOT NULL REFERENCES clans(id), object_id INTEGER NOT NULL, type INTEGER NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, level INTEGER, until_at INTEGER, PRIMARY KEY (clan_id, object_id, at, event) )"
+  },
+  {
+    "type": "table",
+    "name": "game_clan_object_stock",
+    "sql": "CREATE TABLE game_clan_object_stock ( clan_id INTEGER NOT NULL REFERENCES clans(id), object_id INTEGER NOT NULL, game_date TEXT NOT NULL, stock INTEGER NOT NULL, captured_at TEXT NOT NULL, PRIMARY KEY (clan_id, object_id, game_date) )"
+  },
+  {
+    "type": "table",
+    "name": "game_clan_objects",
+    "sql": "CREATE TABLE game_clan_objects ( clan_id INTEGER NOT NULL REFERENCES clans(id), object_id INTEGER NOT NULL, type INTEGER NOT NULL, level INTEGER, realm INTEGER, x INTEGER, y INTEGER, created_at INTEGER, placed_at INTEGER, on_fire INTEGER NOT NULL DEFAULT 0, conflagration_until INTEGER, shield_active INTEGER NOT NULL DEFAULT 0, shield_start INTEGER, shield_end INTEGER, guests INTEGER NOT NULL DEFAULT 0, garrison TEXT, items TEXT, mine_id INTEGER, stock INTEGER, stock_at INTEGER, dry_at INTEGER, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, gone_at TEXT, PRIMARY KEY (clan_id, object_id) )"
   },
   {
     "type": "table",

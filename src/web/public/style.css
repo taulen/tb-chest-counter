@@ -11724,6 +11724,94 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .clan-history-table col.col-members { width: 110px; }
 .clan-history-table col.col-rank { width: 140px; }
 
+/* My Clan → Buildings (pages/clan-buildings.js): the Capital and Altar as
+   tiles, production buildings and Forts as table cards, the game's
+   production modes folded under them. */
+.cb-icon { flex: none; object-fit: contain; }
+.cb-cell,
+.cb-item,
+.cb-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.cb-cell { gap: 8px; }
+.cb-cell .mrow-name { overflow: hidden; text-overflow: ellipsis; }
+.cb-cell-text { display: flex; flex-direction: column; min-width: 0; }
+.cb-cell-text .ui-sub { font-size: 12px; }
+.cb-pills,
+.cb-garrison { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.cb-head { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.cb-head-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cb-head .game-facts { margin: 0; }
+.cb-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
+.cb-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.cb-change.is-up { color: var(--accent-green); }
+.cb-change.is-down { color: var(--accent-red); }
+.cb-mines-table,
+.cb-forts-table,
+.cb-events-table,
+.cb-modes-table,
+.cb-altar-table { table-layout: fixed; }
+.cb-mines-table col.col-level,
+.cb-forts-table col.col-level { width: 70px; }
+.cb-mines-table col.col-stock { width: 140px; }
+.cb-mines-table col.col-change { width: 150px; }
+.cb-mines-table col.col-mode { width: 120px; }
+.cb-mines-table col.col-make { width: 170px; }
+.cb-mines-table col.col-lasts { width: 160px; }
+.cb-mines-table td:last-child { white-space: nowrap; }
+.cb-forts-table col.col-coords { width: 130px; }
+.cb-forts-table col.col-state { width: 220px; }
+.cb-forts-table col.col-garrison { width: 270px; }
+.cb-events-table col.col-date { width: 190px; }
+.cb-events-table td:first-child { white-space: nowrap; }
+.cb-events-table col.col-what { width: 40%; }
+.cb-modes-table col.col-n,
+.cb-altar-table col.col-n { width: 40px; }
+.cb-altar-table col.col-from,
+.cb-altar-table col.col-use { width: 150px; }
+.cb-mines-table td.num .cb-item,
+.cb-modes-table td.num .cb-item,
+.cb-altar-table td.num .cb-item { justify-content: flex-end; }
+.cb-modes-table tr.is-own td,
+.cb-altar-table tr.is-own td { background: var(--accent-gold-bg); font-weight: 600; }
+.cb-fold { padding: 0 16px 16px; }
+.cb-modes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-top: 10px; }
+.cb-modes { min-width: 0; }
+/* The modes and Altar tables scroll inside themselves rather than the page. */
+.cb-table-scroll { overflow-x: auto; max-width: 100%; }
+/* Three or four short columns: they fit a phone without the phone-wide
+   table:not(.table-responsive) minimum (520px), so the same specificity. */
+table.cb-modes-table,
+table.cb-altar-table { min-width: 0; }
+.cb-modes-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+  .cb-mines-table col.col-level,
+  .cb-mines-table col.col-stock,
+  .cb-mines-table col.col-change,
+  .cb-mines-table col.col-mode,
+  .cb-mines-table col.col-make,
+  .cb-mines-table col.col-lasts,
+  .cb-forts-table col.col-level,
+  .cb-forts-table col.col-coords,
+  .cb-forts-table col.col-state,
+  .cb-forts-table col.col-garrison,
+  .cb-events-table col.col-date,
+  .cb-events-table col.col-what,
+  .cb-altar-table col.col-from,
+  .cb-altar-table col.col-use { width: auto; }
+  .cb-modes-grid { grid-template-columns: minmax(0, 1fr); }
+  .cb-fold { padding: 0 10px 12px; }
+  .cb-modes-table th,
+  .cb-modes-table td,
+  .cb-altar-table th,
+  .cb-altar-table td { padding-left: 8px; padding-right: 8px; }
+}
+
 @media (max-width: 640px) {
   .clan-head-name { font-size: 19px; }
   .clan-medals { grid-template-columns: 1fr; }

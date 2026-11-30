@@ -16,7 +16,9 @@
 //           five categories, the top 100 with logos, this clan highlighted
 //           (pinned under the list when outside it), its rank by day; loaded
 //           when the tab opens (/api/game/clan/rankings). Treasury: the
-//           capital's stock per item, each with its own game icon. Resources:
+//           capital's stock per item, each with its own game icon. Buildings:
+//           the Clan Capital, Forts, production buildings and Altar
+//           (pages/clan-buildings.js). Resources:
 //           what members donated to the Clan Capital (#resources, /totals,
 //           /admin — pages/resources-*.js). History: one row per game day.
 //           Joins & leaves: who joined, left or came back
@@ -42,6 +44,7 @@ import { loadTreeStatus, notLiveNoteHtml, notLiveTagHtml, wireTreeLevels } from 
 import { renderTriumphal } from './triumphal.js';
 import { mountRoster, rosterPanelHtml } from './clan-roster.js';
 import { announcementsPanelHtml, latestAnnouncementHtml, mountAnnouncements } from './clan-announcements.js';
+import { buildingsPanelHtml, mountBuildings, resetBuildings } from './clan-buildings.js';
 import { renderResourcesOverview } from './resources-overview.js';
 import { renderResourcesTotals } from './resources-totals.js';
 import { renderResourcesAdmin } from './resources.js';
@@ -63,6 +66,7 @@ const CLAN_TABS = [
   { key: 'research', label: () => t('Research') },
   { key: 'announcements', label: () => t('Announcements') },
   { key: 'rankings', label: () => t('Rankings') },
+  { key: 'buildings', label: () => t('Buildings') },
   { key: 'treasury', label: () => t('Treasury') },
   { key: 'resources', label: () => t('Resources') },
   { key: 'history', label: () => t('History') },
@@ -139,6 +143,7 @@ let clanData = null;
 async function mountPanel(content, key) {
   if (key === 'rankings' && clanData) await mountRankings(content, clanData);
   else if (key === 'roster') await mountRoster(content);
+  else if (key === 'buildings') await mountBuildings(content);
   else if (key === 'announcements') await mountAnnouncements(content);
   else if (key === 'triumphal') await mountTriumphal(content);
   else if (key === 'resources') await mountResources(content);
@@ -193,6 +198,7 @@ function noteTile(text) {
 
 export async function renderClan(content) {
   rankingsPromise = null;
+  resetBuildings();
   clanData = null;
   content.innerHTML = `<div class="ui-tile span-12 clan-note"><p class="ui-sub">${t('Loading…')}</p></div>`;
   let data;
@@ -251,6 +257,7 @@ export async function renderClan(content) {
       ${panel('research', researchHtml(clanTrees, levels, data.techs))}
       ${panel('announcements', announcementsPanelHtml())}
       ${panel('rankings', '<div data-clan-rankings></div>')}
+      ${panel('buildings', buildingsPanelHtml())}
       ${panel('treasury', treasuryHtml(data.treasury))}
       ${panel('resources', ownDataBoxHtml('resources'))}
       ${panel('history', historyHtml(asList(data.history)))}

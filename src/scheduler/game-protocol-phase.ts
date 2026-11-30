@@ -113,6 +113,14 @@ import { captainEquipment, HERO_ENTRY_ID } from '../game-protocol/equipment.js';
 import { currentGameDate } from '../utils/game-day.js';
 import { READ_GAP, requestGap } from '../utils/request-gap.js';
 import { loadTechTrees } from '../game-protocol/tech-trees.js';
+import {
+  CLAN_OBJECT_TYPES,
+  altarView,
+  parseClanMines,
+  parseClanObject,
+  type GameClanBuildings,
+} from '../game-protocol/clan-buildings.js';
+import { hasClanObjects, saveClanObjects, type ClanObjectInput } from '../data/repositories/game-clan-buildings-repo.js';
 
 const log = childLogger('game-protocol');
 
@@ -473,7 +481,7 @@ async function collectEvents(clanId: number, d: CaptureData, now: string): Promi
   return { note: `events: ${running.length} running, ${read} read, ${rows} member rows (${moved} moved)${summons}${notes}`, treasure };
 }
 
-async function collectClan(clanId: number, d: CaptureData, now: string): Promise<string> {
+async function collectClan(clanId: number, d: CaptureData, now: string, capitalFrame: Frame | null = null): Promise<string> {
   const rec = d.record;
   const notes: string[] = [];
   const capitalId = rec.capitalId;
@@ -493,7 +501,8 @@ async function collectClan(clanId: number, d: CaptureData, now: string): Promise
       }
     }
     try {
-      const capital = parseClanCapital(await d.client.city(capitalId));
+      // The buildings read (collectClanObjects) already holds the capital's reply.
+      const capital = parseClanCapital(capitalFrame ?? await d.client.city(capitalId));
       if (capital) {
         position = capital.position;
         if (Object.keys(capital.techs).length) techChanges = saveClanTechs(clanId, capital.techs, now);
@@ -543,6 +552,87 @@ async function collectClan(clanId: number, d: CaptureData, now: string): Promise
     raw,
   }, now);
   return `clan: ${techChanges} research changes, ${rankings.size} rankings${notes.length ? ` (${notes.join('; ')})` : ''}`;
+}
+
+/** Archived clan-object replies are replayed into the buildings once per version (game_parse_markers). */
+const CLAN_OBJECTS_PARSER = 'clan_objects';
+const CLAN_OBJECTS_PARSER_VERSION = 1;
+
+/** A single-object 601 body as the Frame the message parsers take. */
+const frameOf = (body: Wire[]): Frame => ({ type: 601, seq: 0, head: [601, 0], body, children: [], events: [] });
+
+/**
+ * One read of the clan's objects → what to store: each object, with its
+ * warehouse from the Capital's ClanMines (production buildings) or from the
+ * Altar's bonus schedule (its essence, when it runs dry). `at` = unix s of the read.
+ */
+function clanObjectsFromBodies(bodies: Iterable<Wire[]>, cb: GameClanBuildings | undefined, at: number): ClanObjectInput[] {
+  const read = [...bodies].map((body) => ({ body, o: parseClanObject(body) }));
+  const capital = read.find((r) => r.o?.type === CLAN_OBJECT_TYPES.capital);
+  const mines = new Map((capital ? parseClanMines(capital.body) : []).map((m) => [m.objectId, m]));
+  const out: ClanObjectInput[] = [];
+  for (const { o } of read) {
+    if (!o) continue;
+    const mine = mines.get(o.objectId);
+    const altar = o.type === CLAN_OBJECT_TYPES.altar && cb && capital?.o ? altarView(cb, o.level, capital.o.buffs, at) : null;
+    out.push({
+      ...o,
+      mineId: mine?.mineId ?? altar?.altarId ?? null,
+      stock: mine?.itemsLeft ?? altar?.itemsLeft ?? null,
+      stockAt: mine ? (mine.recountAt ?? at) : altar?.itemsLeft != null ? at : null,
+      dryAt: altar?.dryAt ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * The clan's buildings — Capital, Forts, the production buildings, the Altar —
+ * every scan: all of them in one 601 request (two past CITY_BATCH), the way
+ * the game client reads them. Burning, a Conflagration or a shield shows
+ * within one scan. The archived daily replies (kept since Nov 16 2026) are
+ * replayed once first, oldest day first, so level-ups and warehouses have
+ * history from the first archived read. Returns the replies (for the raw
+ * archive and the Capital's research and treasury) and a note for the log.
+ */
+async function collectClanObjects(clanId: number, d: CaptureData, now: string): Promise<{ bodies: Map<number, Wire[]>; note: string }> {
+  const cb = d.names.clanBuildings;
+  const notes: string[] = [];
+  // Into an empty table only: replayed over live reads, old days would read as
+  // level changes. Without the static tables (names.json older than format 23)
+  // the Altar's essence can't be worked out — wait for them.
+  if (cb && getParseMarker(clanId, CLAN_OBJECTS_PARSER) < CLAN_OBJECTS_PARSER_VERSION && !hasClanObjects(clanId)) {
+    const days = new Map<string, { capturedAt: string; bodies: Wire[][] }>();
+    for (const raw of rawSnapshotsOldestFirst(clanId, 'clan_object')) {
+      const day = days.get(raw.gameDate) ?? { capturedAt: raw.capturedAt, bodies: [] };
+      day.bodies.push(raw.body as Wire[]);
+      if (raw.capturedAt > day.capturedAt) day.capturedAt = raw.capturedAt;
+      days.set(raw.gameDate, day);
+    }
+    let events = 0;
+    for (const [gameDate, day] of [...days].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const at = Math.floor(Date.parse(day.capturedAt) / 1000);
+      events += saveClanObjects(clanId, gameDate, clanObjectsFromBodies(day.bodies, cb, at), { now: day.capturedAt }).events;
+    }
+    if (days.size) notes.push(`${days.size} archived days replayed (${events} events)`);
+  }
+  if (cb && getParseMarker(clanId, CLAN_OBJECTS_PARSER) < CLAN_OBJECTS_PARSER_VERSION) {
+    setParseMarker(clanId, CLAN_OBJECTS_PARSER, CLAN_OBJECTS_PARSER_VERSION, now);
+  }
+
+  const ids = d.record.objects;
+  const bodies = new Map<number, Wire[]>();
+  for (let i = 0; i < ids.length; i += CITY_BATCH) {
+    if (i) await pause();
+    for (const c of splitCityReply(await d.client.cities(ids.slice(i, i + CITY_BATCH)))) bodies.set(c.cityId, c.body);
+  }
+  const objects = clanObjectsFromBodies(bodies.values(), cb, Math.floor(Date.parse(now) / 1000));
+  // Only a read of every listed object may call one gone.
+  const whole = objects.length === ids.length;
+  const saved = saveClanObjects(clanId, d.gameDate, objects, { now, listed: whole ? ids : undefined });
+  const burning = objects.filter((o) => o.onFire).length;
+  notes.push(`${objects.length}/${ids.length} read, ${saved.events} events${burning ? `, ${burning} on fire` : ''}`);
+  return { bodies, note: `buildings: ${notes.join('; ')}` };
 }
 
 /**
@@ -630,6 +720,7 @@ async function readMapPass(clanId: number, d: CaptureData, now: string, treasure
 /**
  * Collect what we don't display yet but want history of — each part isolated,
  * so one failing never costs the others or the capture:
+ *   - every scan: the clan's buildings (collectClanObjects);
  *   - daily: every member's city (research + hero talents, buildings, hero),
  *     the raw clan record, and every clan-owned object (Clan Capital) raw;
  *   - every cycle: the map around members' cities (readMapPass).
@@ -646,15 +737,33 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
     parts.push(`tech trees unavailable: ${String(err)}`);
   }
 
+  // The clan's buildings, every scan (one request); the archive and the clan
+  // pass below reuse these replies.
+  let objectBodies = new Map<number, Wire[]>();
+  try {
+    const got = await collectClanObjects(clanId, d, now);
+    objectBodies = got.bodies;
+    parts.push(got.note);
+  } catch (err) {
+    parts.push(`clan buildings failed: ${String(err)}`);
+  }
+
   try {
     if (!hasRawSnapshot(clanId, 'clan_record', 0, d.gameDate)) {
       saveRawSnapshot(clanId, 'clan_record', 0, d.gameDate, clanFrame.body, now);
       let objects = 0;
-      // All of the clan's objects in one request (two past CITY_BATCH), the way
-      // the game client reads them.
       const wanted = d.record.objects.filter((id) => !hasRawSnapshot(clanId, 'clan_object', id, d.gameDate));
-      for (let i = 0; i < wanted.length; i += CITY_BATCH) {
-        for (const c of splitCityReply(await d.client.cities(wanted.slice(i, i + CITY_BATCH)))) {
+      for (const id of wanted) {
+        const body = objectBodies.get(id);
+        if (!body) continue;
+        saveRawSnapshot(clanId, 'clan_object', id, d.gameDate, body, now);
+        objects++;
+      }
+      // Anything the buildings read missed: all of them in one request (two
+      // past CITY_BATCH), the way the game client reads them.
+      const missing = wanted.filter((id) => !objectBodies.has(id));
+      for (let i = 0; i < missing.length; i += CITY_BATCH) {
+        for (const c of splitCityReply(await d.client.cities(missing.slice(i, i + CITY_BATCH)))) {
           saveRawSnapshot(clanId, 'clan_object', c.cityId, d.gameDate, c.body, now);
           objects++;
         }
@@ -667,7 +776,8 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
   }
 
   try {
-    parts.push(await collectClan(clanId, d, now));
+    const capitalBody = d.record.capitalId !== null ? objectBodies.get(d.record.capitalId) : undefined;
+    parts.push(await collectClan(clanId, d, now, capitalBody ? frameOf(capitalBody) : null));
   } catch (err) {
     parts.push(`clan pass failed: ${String(err)}`);
   }

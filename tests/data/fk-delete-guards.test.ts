@@ -121,6 +121,10 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     // The clan's own game data (v111).
     'game_clan_info.clan_id',
     'game_clan_medals.clan_id',
+    // The clan's buildings (v148).
+    'game_clan_object_events.clan_id',
+    'game_clan_object_stock.clan_id',
+    'game_clan_objects.clan_id',
     'game_clan_ranking_lists.clan_id',
     'game_clan_rankings.clan_id',
     'game_clan_stats.clan_id',
@@ -474,6 +478,15 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
   db.prepare(
     `INSERT INTO game_clan_medals (clan_id, medal_id, earned_at, first_seen, last_seen) VALUES (?, 27, ?, ?, ?)`,
   ).run(clanId, now, now, now);
+  db.prepare(
+    `INSERT INTO game_clan_objects (clan_id, object_id, type, level, first_seen, last_seen) VALUES (?, 1297120823372, 10007, 25, ?, ?)`,
+  ).run(clanId, now, now);
+  db.prepare(
+    `INSERT INTO game_clan_object_events (clan_id, object_id, type, at, event, level) VALUES (?, 1297120823372, 10007, ?, 'level', 25)`,
+  ).run(clanId, now);
+  db.prepare(
+    `INSERT INTO game_clan_object_stock (clan_id, object_id, game_date, stock, captured_at) VALUES (?, 1297120823372, '2026-11-29', 24500023578, ?)`,
+  ).run(clanId, now);
   db.prepare(
     `INSERT INTO game_clan_rankings (clan_id, captured_at, game_date, kind, rank, value) VALUES (?, ?, '2026-11-17', 7, 17, 297852373)`,
   ).run(clanId, now);
