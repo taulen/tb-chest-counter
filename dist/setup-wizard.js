@@ -11,6 +11,7 @@ const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const database_js_1 = require("./data/database.js");
 const user_repo_js_1 = require("./data/repositories/user-repo.js");
+const app_settings_repo_js_1 = require("./data/repositories/app-settings-repo.js");
 exports.SETUP_DEFAULTS = {
     scanInterval: 120,
     webPort: 3000,
@@ -31,8 +32,7 @@ function buildEnvLines(answers) {
         '# TB Chest Counter Configuration',
         `# Generated on ${new Date().toISOString()}`,
         '',
-        '# Scan settings (game URL is hardcoded to totalbattle.com)',
-        `SCAN_INTERVAL_MS=${answers.scanInterval * 60 * 1000}`,
+        '# The scan interval is saved in the database (app_settings), not here.',
         '',
         '# Web Dashboard',
         'WEB_ENABLED=true',
@@ -104,6 +104,11 @@ function applyRestoredDatabase(input) {
             throw new Error('Restored database has no user accounts');
         }
         const superadmins = (0, user_repo_js_1.superadminCount)();
+        // A backup from v149 on carries its own scan interval; an older one takes
+        // the form's (it used to sit in app.env, which a backup never held).
+        if (input.scanInterval !== undefined && (0, app_settings_repo_js_1.getAppSetting)(app_settings_repo_js_1.SCAN_INTERVAL_KEY) === null) {
+            (0, app_settings_repo_js_1.setGlobalScanIntervalMs)(input.scanInterval * 60_000);
+        }
         const envPath = writeSetupEnv({
             adminUsername: '',
             adminPassword: '',
@@ -147,6 +152,7 @@ function applySetupFromInput(input) {
     }
     const envPath = writeSetupEnv({ ...input, adminUsername: normalizedUsername });
     (0, database_js_1.initDatabase)(input.dbPath);
+    (0, app_settings_repo_js_1.setGlobalScanIntervalMs)(input.scanInterval * 60_000);
     let user = null;
     if ((0, user_repo_js_1.userCount)() === 0) {
         user = (0, user_repo_js_1.createUser)(normalizedUsername, input.adminPassword, 'superadmin');

@@ -11,6 +11,7 @@ import {
   normalizeUsername,
   type User,
 } from './data/repositories/user-repo.js';
+import { getAppSetting, SCAN_INTERVAL_KEY, setGlobalScanIntervalMs } from './data/repositories/app-settings-repo.js';
 
 // The interactive CLI wizard (formerly `runSetupWizard`) was retired in
 // favour of the web-based `/setup` flow handled by `src/web/routes/setup.ts`.
@@ -50,8 +51,7 @@ function buildEnvLines(answers: SetupAnswers): string[] {
     '# TB Chest Counter Configuration',
     `# Generated on ${new Date().toISOString()}`,
     '',
-    '# Scan settings (game URL is hardcoded to totalbattle.com)',
-    `SCAN_INTERVAL_MS=${answers.scanInterval * 60 * 1000}`,
+    '# The scan interval is saved in the database (app_settings), not here.',
     '',
     '# Web Dashboard',
     'WEB_ENABLED=true',
@@ -134,6 +134,11 @@ export function applyRestoredDatabase(input: {
       throw new Error('Restored database has no user accounts');
     }
     const superadmins = superadminCount();
+    // A backup from v149 on carries its own scan interval; an older one takes
+    // the form's (it used to sit in app.env, which a backup never held).
+    if (input.scanInterval !== undefined && getAppSetting(SCAN_INTERVAL_KEY) === null) {
+      setGlobalScanIntervalMs(input.scanInterval * 60_000);
+    }
 
     const envPath = writeSetupEnv({
       adminUsername: '',
@@ -182,6 +187,7 @@ export function applySetupFromInput(input: SetupAnswers): { envPath: string; adm
   const envPath = writeSetupEnv({ ...input, adminUsername: normalizedUsername });
 
   initDatabase(input.dbPath);
+  setGlobalScanIntervalMs(input.scanInterval * 60_000);
   let user: User | null = null;
   if (userCount() === 0) {
     user = createUser(normalizedUsername, input.adminPassword, 'superadmin');

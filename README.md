@@ -231,7 +231,9 @@ Key deployment facts:
   committed `dist/` doesn't match a fresh build.
 - **Volume:** `tb-chest-data` → `/app/data` holds everything persistent: the
   SQLite DB, per-clan logins (`data/clans/<id>/`), the cached game data
-  (`data/game-static/`), runtime settings (`data/app.env`), and gzip backups.
+  (`data/game-static/`), the bootstrap config setup writes (`data/app.env`:
+  DB path, port, log level — settings changed from the site live in the DB),
+  and gzip backups.
 - **Resources:** memory limit `5g`, CPU reservation `2` (override with
   `MEMORY_LIMIT` / `CPU_RESERVATION`).
 - **Deploy verification:** `GET /api/health` (public) returns `builtAt` and a

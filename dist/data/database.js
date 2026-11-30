@@ -3149,6 +3149,22 @@ const MIGRATIONS = [
       );
     `,
     },
+    {
+        // v149 — Instance-wide settings in the database (Nov 30 2026;
+        // repositories/app-settings-repo.ts): the global scan interval and the
+        // invite site name lived in data/app.env, which the in-app backup (a copy
+        // of this file) doesn't carry, so a restore on a new host lost them.
+        // app.env keeps only what is needed before the database opens (DB_PATH,
+        // WEB_PORT, LOG_LEVEL…); index.ts moves the two old keys over once.
+        version: 149,
+        sql: `
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `,
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

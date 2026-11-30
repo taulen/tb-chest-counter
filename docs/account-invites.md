@@ -96,7 +96,8 @@ The messages carry **no link**: the game blocks them. The site is written as
 its host with a space around each dot — "Go to cwb . fyi and pick "Have a
 code? Join here"" — from the public address (the clan's own domain, else
 `WEB_EXTERNAL_URL`), or the instance-wide override set by the superadmin
-(*Site name in messages*, stored as `INVITE_SITE_NAME` in `data/app.env`). The
+(*Site name in messages*, stored as `invite_site_name` in `app_settings` — in
+`data/app.env` until v149). The
 sign-in page has the **Have a code? Join here** button (keep its English in
 step with `JOIN_ENTRY_LABEL`), which leads to `/join`.
 

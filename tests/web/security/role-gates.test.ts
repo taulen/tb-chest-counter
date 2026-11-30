@@ -109,7 +109,6 @@ vi.mock('../../../src/config/index.js', () => ({
 
 vi.mock('../../../src/config/persistent-env.js', () => ({
   readEnvValue: () => null,
-  updateEnvValue: vi.fn(),
   deleteEnvValue: vi.fn(),
 }));
 

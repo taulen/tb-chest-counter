@@ -5,10 +5,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPersistentEnvPath = getPersistentEnvPath;
 exports.readEnvValue = readEnvValue;
-exports.updateEnvValue = updateEnvValue;
 exports.deleteEnvValue = deleteEnvValue;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
+/**
+ * data/app.env holds only what is needed before the database opens (DB_PATH,
+ * WEB_PORT, LOG_LEVEL…), written whole by setup. Settings changed from the
+ * site live in the database (app_settings, v149); this module only reads the
+ * two keys that used to sit here so startup can move them over
+ * (importAppEnvSettings in repositories/app-settings-repo.ts).
+ */
 /**
  * Resolve the persistent env file path. APP_CONFIG_PATH overrides; otherwise
  * defaults to data/app.env on the mounted volume.
@@ -31,40 +37,20 @@ function readEnvValue(key) {
     return match ? match[1] : null;
 }
 /**
- * Write or update a key=value pair in the persistent env file. Creates the
- * file if it doesn't exist. Survives container redeploys because the file
- * lives on the mounted data volume.
- */
-function updateEnvValue(key, value) {
-    const envPath = getPersistentEnvPath();
-    const line = `${key}=${value}`;
-    if (!fs_1.default.existsSync(envPath)) {
-        const dir = path_1.default.dirname(envPath);
-        if (!fs_1.default.existsSync(dir))
-            fs_1.default.mkdirSync(dir, { recursive: true });
-        fs_1.default.writeFileSync(envPath, `${line}\n`);
-        return;
-    }
-    const content = fs_1.default.readFileSync(envPath, 'utf8');
-    const regex = new RegExp(`^${key}=.*$`, 'm');
-    if (regex.test(content)) {
-        fs_1.default.writeFileSync(envPath, content.replace(regex, line));
-        return;
-    }
-    const suffix = content.endsWith('\n') ? '' : '\n';
-    fs_1.default.writeFileSync(envPath, `${content}${suffix}${line}\n`);
-}
-/**
- * Remove a key from the persistent env file (no-op if missing).
+ * Remove a key from the persistent env file (no-op if missing). Written to a
+ * temp file and renamed over, so a crash mid-write never leaves app.env
+ * empty — setup decides whether to run again from that file.
  */
 function deleteEnvValue(key) {
     const envPath = getPersistentEnvPath();
     if (!fs_1.default.existsSync(envPath))
         return;
     const content = fs_1.default.readFileSync(envPath, 'utf8');
-    const regex = new RegExp(`^${key}=.*$\\n?`, 'm');
-    if (regex.test(content)) {
-        fs_1.default.writeFileSync(envPath, content.replace(regex, ''));
-    }
+    const regex = new RegExp(`^${key}=.*$\\r?\\n?`, 'm');
+    if (!regex.test(content))
+        return;
+    const tmp = `${envPath}.tmp-${process.pid}`;
+    fs_1.default.writeFileSync(tmp, content.replace(regex, ''), { mode: 0o600 });
+    fs_1.default.renameSync(tmp, envPath);
 }
 //# sourceMappingURL=persistent-env.js.map

@@ -667,9 +667,9 @@ function digestKindsFor(ctx, rollover) {
  * clan's own interval when it has one: each clan scans on its own schedule.
  */
 async function digestFallbackMs(clanId) {
-    const { loadConfig } = await import('../config/index.js');
+    const { getGlobalScanIntervalMs } = await import('../data/repositories/app-settings-repo.js');
     const { clanIntervalMs } = await import('../scheduler/scan-due.js');
-    const intervalMs = clanIntervalMs((0, clan_repo_js_1.getClanById)(clanId)?.scanIntervalMinutes ?? null, loadConfig().scanIntervalMs);
+    const intervalMs = clanIntervalMs((0, clan_repo_js_1.getClanById)(clanId)?.scanIntervalMinutes ?? null, getGlobalScanIntervalMs());
     return Math.max(60 * 60 * 1000, intervalMs * 2);
 }
 /**

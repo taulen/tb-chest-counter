@@ -68,7 +68,7 @@ const scan_account_repo_js_1 = require("../../data/repositories/scan-account-rep
 const resourceRepo = __importStar(require("../../data/repositories/resource-repo.js"));
 const chest_rewards_js_1 = require("../../data/chest-rewards.js");
 const reward_items_js_1 = require("../../data/reward-items.js");
-const persistent_env_js_1 = require("../../config/persistent-env.js");
+const app_settings_repo_js_1 = require("../../data/repositories/app-settings-repo.js");
 const parse_int_js_1 = require("../../utils/parse-int.js");
 const ttl_cache_js_1 = require("../../utils/ttl-cache.js");
 const chest_repo_js_1 = require("../../data/repositories/chest-repo.js");
@@ -218,9 +218,7 @@ function createApiRouter(scanLoop) {
     });
     // GET /api/admin/settings - superadmin settings snapshot
     router.get('/admin/settings', auth_js_1.requireSuperAdmin, (_req, res) => {
-        (0, index_js_1.resetConfig)();
-        const config = (0, index_js_1.loadConfig)();
-        const intervalMs = scanLoop?.getScanIntervalMs() ?? config.scanIntervalMs;
+        const intervalMs = scanLoop?.getScanIntervalMs() ?? (0, app_settings_repo_js_1.getGlobalScanIntervalMs)();
         res.json({
             scanIntervalMs: intervalMs,
             scanIntervalMinutes: Math.round(intervalMs / 60_000),
@@ -370,7 +368,7 @@ function createApiRouter(scanLoop) {
     router.put('/admin/settings/scan-interval', auth_js_1.requireSuperAdmin, (req, res) => {
         const minutes = (0, parse_int_js_1.parseBoundedInt)(req.body?.scanIntervalMinutes, 5, { min: 1, max: 1440 });
         const intervalMs = minutes * 60_000;
-        (0, persistent_env_js_1.updateEnvValue)('SCAN_INTERVAL_MS', String(intervalMs));
+        (0, app_settings_repo_js_1.setGlobalScanIntervalMs)(intervalMs);
         if (scanLoop) {
             scanLoop.setScanIntervalMs(intervalMs);
         }

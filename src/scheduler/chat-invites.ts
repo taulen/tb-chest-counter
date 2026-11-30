@@ -66,7 +66,7 @@ import { chatSenderPlayerId } from '../game-protocol/chat-text.js';
 import { MAX_INVITE_REPLY_CHARS, assertCommandGroupChannel, assertInviteChannel, chatSendingDisabled, isMutedRefusal, sendInviteMessage, type SendOutcome, type SocketSender } from '../game-protocol/chat-send.js';
 import { chatPausedUntil, getChatSendState, noteChatMuted, noteChatSendAttempt, noteChatSent, noteMuteEnd, noteMuteSeen } from '../data/repositories/chat-send-state-repo.js';
 import { loadConfig } from '../config/index.js';
-import { readEnvValue } from '../config/persistent-env.js';
+import { getInviteSiteName } from '../data/repositories/app-settings-repo.js';
 import { resolveEntries } from '../utils/log-buffer.js';
 import { childLogger } from '../utils/logger.js';
 import { createCoalescedWarner } from '../utils/log-throttle.js';
@@ -195,13 +195,9 @@ export function spacedSiteName(input: string): string {
   return host.split('.').map((p) => p.trim().toLowerCase()).filter((p) => /^[a-z0-9-]+$/.test(p)).join(' . ');
 }
 
-/**
- * Instance-wide override of the site name in messages, '' when unset. Read
- * from the persistent app.env file each time (the settings save writes it
- * there), never process.env, which keeps a removed value until a restart.
- */
+/** Instance-wide override of the site name in messages (app_settings, v149), '' when unset. */
 export function siteNameOverride(): string {
-  return (readEnvValue('INVITE_SITE_NAME') ?? '').trim();
+  return getInviteSiteName();
 }
 
 /**

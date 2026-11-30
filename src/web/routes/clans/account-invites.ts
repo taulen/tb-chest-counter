@@ -25,7 +25,7 @@ import {
   type ManualCodeBlocker,
 } from '../../../data/repositories/account-invite-repo.js';
 import { getUserById, logAction } from '../../../data/repositories/user-repo.js';
-import { deleteEnvValue, updateEnvValue } from '../../../config/persistent-env.js';
+import { setInviteSiteName } from '../../../data/repositories/app-settings-repo.js';
 import { chatSendingDisabled } from '../../../game-protocol/chat-send.js';
 import { chatPausedUntil, getChatSendState } from '../../../data/repositories/chat-send-state-repo.js';
 import { INVITE_KEYWORDS, JOIN_ENTRY_LABEL, defaultSiteNameFor, inviteReplyText, siteNameFor, siteNameOverride, spacedSiteName } from '../../../scheduler/chat-invites.js';
@@ -194,7 +194,7 @@ export function createAccountInvitesRouter(): Router {
   });
 
   /**
-   * How messages name the site, for every clan (app.env INVITE_SITE_NAME):
+   * How messages name the site, for every clan (app_settings invite_site_name):
    * "cwb.fyi" is stored and written as "cwb . fyi"; empty = the host of the
    * public address. Superadmin only — it is the whole instance's.
    */
@@ -212,8 +212,7 @@ export function createAccountInvitesRouter(): Router {
     // typing the public address's own host — keeps following that address
     // instead of freezing it as an override.
     const custom = raw && spacedSiteName(raw) !== defaultSiteNameFor(req.parsedClanId!) ? spacedSiteName(raw) : '';
-    if (custom) updateEnvValue('INVITE_SITE_NAME', custom.replace(/ \. /g, '.'));
-    else deleteEnvValue('INVITE_SITE_NAME');
+    setInviteSiteName(custom.replace(/ \. /g, '.'));
     logAction(req.user!.id, 'update_invite_site_name', { siteName: custom });
     res.json({ ok: true, siteName: siteNameFor(req.parsedClanId!) });
   });

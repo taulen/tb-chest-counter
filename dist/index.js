@@ -67,6 +67,13 @@ async function main() {
     // created here and any existing sibling file gets absorbed during
     // migration, so no second open() is needed.
     (0, database_js_1.initDatabase)(config.dbPath);
+    // The global scan interval and the invite site name moved from data/app.env
+    // into the database (v149); bring an older install's values over once.
+    const { importAppEnvSettings, getGlobalScanIntervalMs } = await import('./data/repositories/app-settings-repo.js');
+    const movedSettings = importAppEnvSettings();
+    if (movedSettings.length > 0) {
+        log.info(`Moved ${movedSettings.join(', ')} from app.env into the database`);
+    }
     // Mark any leftover PENDING scan sessions from previous runs as FAILED.
     // These are from scans interrupted by container restarts / crashes.
     const sessionRepo = await import('./data/repositories/session-repo.js');
@@ -113,7 +120,9 @@ async function main() {
     }
     let scanLoop;
     try {
-        scanLoop = new loop_js_1.ScanLoop(config, (result, clanId) => {
+        // Its own copy of the config: the global interval is the saved one
+        // (app_settings), and the System page changes it on the loop live.
+        scanLoop = new loop_js_1.ScanLoop({ ...config, scanIntervalMs: getGlobalScanIntervalMs() }, (result, clanId) => {
             // Called after each scan completes for one clan. Routes the report
             // to that clan's Discord bot — a no-op when the clan has Discord
             // disabled, no token, or the bot isn't yet running.

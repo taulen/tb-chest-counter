@@ -496,6 +496,11 @@
   },
   {
     "type": "table",
+    "name": "app_settings",
+    "sql": "CREATE TABLE app_settings ( key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL )"
+  },
+  {
+    "type": "table",
     "name": "audit_log",
     "sql": "CREATE TABLE audit_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id), clan_id INTEGER REFERENCES clans(id), action TEXT NOT NULL, details TEXT, created_at TEXT NOT NULL )"
   },

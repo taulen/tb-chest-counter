@@ -66,7 +66,7 @@ const chat_text_js_1 = require("../game-protocol/chat-text.js");
 const chat_send_js_1 = require("../game-protocol/chat-send.js");
 const chat_send_state_repo_js_1 = require("../data/repositories/chat-send-state-repo.js");
 const index_js_1 = require("../config/index.js");
-const persistent_env_js_1 = require("../config/persistent-env.js");
+const app_settings_repo_js_1 = require("../data/repositories/app-settings-repo.js");
 const log_buffer_js_1 = require("../utils/log-buffer.js");
 const logger_js_1 = require("../utils/logger.js");
 const log_throttle_js_1 = require("../utils/log-throttle.js");
@@ -177,13 +177,9 @@ function spacedSiteName(input) {
         .replace(/^www\s*\.\s*/i, '');
     return host.split('.').map((p) => p.trim().toLowerCase()).filter((p) => /^[a-z0-9-]+$/.test(p)).join(' . ');
 }
-/**
- * Instance-wide override of the site name in messages, '' when unset. Read
- * from the persistent app.env file each time (the settings save writes it
- * there), never process.env, which keeps a removed value until a restart.
- */
+/** Instance-wide override of the site name in messages (app_settings, v149), '' when unset. */
 function siteNameOverride() {
-    return ((0, persistent_env_js_1.readEnvValue)('INVITE_SITE_NAME') ?? '').trim();
+    return (0, app_settings_repo_js_1.getInviteSiteName)();
 }
 /**
  * How messages name the site for this clan: the instance override if set,

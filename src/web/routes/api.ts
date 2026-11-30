@@ -29,13 +29,13 @@ import { exportCatalog } from '../../output/catalog-export.js';
 import Database from 'better-sqlite3';
 import { getDb, closeDb, initDatabase } from '../../data/database.js';
 import type { ScanLoop } from '../../scheduler/loop.js';
-import { loadConfig, resetConfig } from '../../config/index.js';
+import { loadConfig } from '../../config/index.js';
 import { getClanById, getClanWeekStart } from '../../data/repositories/clan-repo.js';
 import { clearClanScanAccount, setClanScanAccount } from '../../data/repositories/scan-account-repo.js';
 import * as resourceRepo from '../../data/repositories/resource-repo.js';
 import { loadSessionClaims, rewardItemIds, sumRewards } from '../../data/chest-rewards.js';
 import { describeRewardItems, rewardGameNames } from '../../data/reward-items.js';
-import { updateEnvValue } from '../../config/persistent-env.js';
+import { getGlobalScanIntervalMs, setGlobalScanIntervalMs } from '../../data/repositories/app-settings-repo.js';
 import { parseBoundedInt } from '../../utils/parse-int.js';
 import { cached } from '../../utils/ttl-cache.js';
 import { ANALYTICS_CACHE_TTL_MS } from '../../data/repositories/chest-repo.js';
@@ -208,9 +208,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
 
   // GET /api/admin/settings - superadmin settings snapshot
   router.get('/admin/settings', requireSuperAdmin, (_req, res) => {
-    resetConfig();
-    const config = loadConfig();
-    const intervalMs = scanLoop?.getScanIntervalMs() ?? config.scanIntervalMs;
+    const intervalMs = scanLoop?.getScanIntervalMs() ?? getGlobalScanIntervalMs();
     res.json({
       scanIntervalMs: intervalMs,
       scanIntervalMinutes: Math.round(intervalMs / 60_000),
@@ -359,7 +357,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
     const minutes = parseBoundedInt(req.body?.scanIntervalMinutes, 5, { min: 1, max: 1440 });
     const intervalMs = minutes * 60_000;
 
-    updateEnvValue('SCAN_INTERVAL_MS', String(intervalMs));
+    setGlobalScanIntervalMs(intervalMs);
 
     if (scanLoop) {
       scanLoop.setScanIntervalMs(intervalMs);

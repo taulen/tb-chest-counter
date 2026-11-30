@@ -5,7 +5,7 @@ const database_js_1 = require("../../../data/database.js");
 const clan_repo_js_1 = require("../../../data/repositories/clan-repo.js");
 const account_invite_repo_js_1 = require("../../../data/repositories/account-invite-repo.js");
 const user_repo_js_1 = require("../../../data/repositories/user-repo.js");
-const persistent_env_js_1 = require("../../../config/persistent-env.js");
+const app_settings_repo_js_1 = require("../../../data/repositories/app-settings-repo.js");
 const chat_send_js_1 = require("../../../game-protocol/chat-send.js");
 const chat_send_state_repo_js_1 = require("../../../data/repositories/chat-send-state-repo.js");
 const chat_invites_js_1 = require("../../../scheduler/chat-invites.js");
@@ -167,7 +167,7 @@ function createAccountInvitesRouter() {
         res.json({ ok: true, settings });
     });
     /**
-     * How messages name the site, for every clan (app.env INVITE_SITE_NAME):
+     * How messages name the site, for every clan (app_settings invite_site_name):
      * "cwb.fyi" is stored and written as "cwb . fyi"; empty = the host of the
      * public address. Superadmin only — it is the whole instance's.
      */
@@ -185,10 +185,7 @@ function createAccountInvitesRouter() {
         // typing the public address's own host — keeps following that address
         // instead of freezing it as an override.
         const custom = raw && (0, chat_invites_js_1.spacedSiteName)(raw) !== (0, chat_invites_js_1.defaultSiteNameFor)(req.parsedClanId) ? (0, chat_invites_js_1.spacedSiteName)(raw) : '';
-        if (custom)
-            (0, persistent_env_js_1.updateEnvValue)('INVITE_SITE_NAME', custom.replace(/ \. /g, '.'));
-        else
-            (0, persistent_env_js_1.deleteEnvValue)('INVITE_SITE_NAME');
+        (0, app_settings_repo_js_1.setInviteSiteName)(custom.replace(/ \. /g, '.'));
         (0, user_repo_js_1.logAction)(req.user.id, 'update_invite_site_name', { siteName: custom });
         res.json({ ok: true, siteName: (0, chat_invites_js_1.siteNameFor)(req.parsedClanId) });
     });

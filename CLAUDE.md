@@ -15,7 +15,7 @@
 - `src/web/public/` — Frontend (vanilla HTML/CSS/JS, no framework)
 - `src/scheduler/loop.ts` — Main scan orchestrator
 - `src/data/repositories/` — Database access layer (better-sqlite3)
-- `src/config/` — Config from env vars, persistent settings in `data/app.env`
+- `src/config/` — Config from env vars; `data/app.env` holds only the bootstrap values setup writes (DB path, port…)
 
 ## Rules that apply almost everywhere
 
@@ -28,7 +28,7 @@
 
 ## Key Behaviors
 
-- Scan interval and other runtime settings persist to `data/app.env` (mounted volume), not `.env` (container-local).
+- **Settings changed from the site live in the database**, never in a file: per-clan ones in their own tables, instance-wide ones (the global scan interval, the invite site name) in `app_settings` via [app-settings-repo.ts](src/data/repositories/app-settings-repo.ts) (v149, Nov 30 2026). The in-app backup is a copy of the DB, so a setting kept in `data/app.env` was lost on a restore. `app.env` keeps only what is needed before the DB opens; `SCAN_INTERVAL_MS` from the environment is just the fallback.
 - On startup, any PENDING scan sessions from prior crashes are marked FAILED.
 - **Scans read the game directly** ([protocol-scan.ts](src/scheduler/protocol-scan.ts), Nov 2026): capture → record every gift keyed by `game_gift_id` → claim it (15013) → ledger rows keyed by `game_entry_id`. Recording comes BEFORE claiming, and a claim is permanent in-game, so a scan that fails or is aborted **keeps every chest it already saved**; the session is only rolled back when it has nothing on disk. Decide that from a DB row count (`persistedChestCount` in [scan-finalize.ts](src/scheduler/scan-finalize.ts)), never from `result.newChests`.
 - A scan-in-progress guard prevents concurrent scans.
