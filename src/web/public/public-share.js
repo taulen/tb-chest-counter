@@ -256,49 +256,19 @@ function start() {
     }
   }
 
-  // Hero portraits for the podium, by member id. The board's rows carry no
-  // pictures, but the breakdown answer (the hover card's) does — game art,
-  // public like the board. A portrait doesn't depend on the window, so each
-  // member is asked once per visit; null = asked, nobody linked.
-  const portraits = new Map();
-
-  /** The member's framed hero portrait when known, else their initial. */
-  function podiumPicHtml(r) {
-    const game = portraits.get(r.id);
-    return (game && heroAvatarHtml(game, 44)) || avatarHtml({ username: r.name, avatar: null }, { size: 'lg' });
-  }
-
   // How a member looks and opens on this board: no profile to link to here
   // (no auth, no router), so the row and the podium card are buttons that open
-  // the player's chest breakdown, and hovering a row previews it. The podium
-  // fills in hero portraits (loadPodiumPortraits); rows keep the initial.
+  // the player's chest breakdown, and hovering a row previews it. The picture
+  // is the member's in-game hero portrait, which every /leaderboard row
+  // carries (`hero`), framed on the podium — never a photo someone uploaded
+  // (those are for signed-in viewers only) — else their initial.
   const LOOK = {
     tag: 'button',
     attrs: (r) => `type="button" data-breakdown-member="${Number(r.id)}" aria-haspopup="dialog"`,
     pic: (r, size) => (size === 'lg'
-      ? `<span class="share-podium-pic" data-podium-pic="${Number(r.id)}">${podiumPicHtml(r)}</span>`
-      : avatarHtml({ username: r.name, avatar: null }, { size })),
+      ? `<span class="share-podium-pic">${heroAvatarHtml(r.hero, 44) || avatarHtml({ username: r.name, avatar: r.avatar }, { size })}</span>`
+      : avatarHtml({ username: r.name, avatar: r.avatar }, { size })),
   };
-
-  /** Fill the podium's portraits the board doesn't carry, once per member. */
-  function loadPodiumPortraits(root, win) {
-    for (const slot of root.querySelectorAll('[data-podium-pic]')) {
-      const id = Number(slot.dataset.podiumPic);
-      if (portraits.has(id)) continue;
-      portraits.set(id, null);
-      const params = new URLSearchParams();
-      if (win) { params.set('from', win.from); params.set('to', win.to); }
-      const qs = params.toString();
-      fetchJson(`${API}/leaderboard/${id}/breakdown${qs ? `?${qs}` : ''}`)
-        .then((data) => {
-          if (!data?.game?.avatarUrl) return;
-          portraits.set(id, data.game);
-          const html = heroAvatarHtml(data.game, 44);
-          document.querySelectorAll(`[data-podium-pic="${id}"]`).forEach((s) => { s.innerHTML = html; });
-        })
-        .catch(() => { /* the initial stays */ });
-    }
-  }
 
   // quiet: a background refresh — no "Loading…" swap, and a failed fetch
   // leaves the board on screen instead of replacing it with an error.
@@ -349,6 +319,10 @@ function start() {
       prevEntries: Array.isArray(prevRows) ? prevRows : null,
       goal: goalInfo,
       period, offset, rolloverHr, weekStart, windows,
+      extra: (e) => ({
+        hero: e.hero ?? null,
+        avatar: e.hero?.avatarUrl ? { kind: 'hero', url: e.hero.avatarUrl, initial: null } : null,
+      }),
     });
 
     // A background refresh mid-search keeps the visitor typing where they were.
@@ -390,7 +364,6 @@ function start() {
       input?.focus();
       input?.setSelectionRange(input.value.length, input.value.length);
     }
-    loadPodiumPortraits(el, win);
   }
 
   function openFaq(initialTab) {

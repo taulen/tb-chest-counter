@@ -12,9 +12,21 @@
 //   3. only safe read-only aggregates are exposed; no secrets/PII.
 //   4. the external snapshot detail route refuses cross-clan ids.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+
+// Hero art comes from the extracted game bundles, which tests don't have:
+// a hero portrait id resolves to a stand-in /game-art URL.
+vi.mock('../../../src/game-art/index.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/game-art/index.js')>();
+  return {
+    ...real,
+    heroAvatarImage: (id: number | null | undefined) => (id ? `test-hero-${id}` : null),
+    gameArtUrl: (name: string, ...rest: [string?]) =>
+      (name.startsWith('test-hero-') ? `/game-art/test/${name}.png` : real.gameArtUrl(name, ...rest)),
+  };
+});
 
 import {
   createPublicShareApiRouter,
@@ -36,6 +48,10 @@ import { insertSnapshot } from '../../../src/data/repositories/external-repo.js'
 import { setInvitesEnabled } from '../../../src/data/repositories/account-invite-repo.js';
 import { setChatCommandsEnabled } from '../../../src/data/repositories/chat-command-repo.js';
 import { setClanScanAccount } from '../../../src/data/repositories/scan-account-repo.js';
+import { setPlayerAvatar } from '../../../src/data/repositories/avatar-repo.js';
+import { createUser } from '../../../src/data/repositories/user-repo.js';
+import { sniffImage } from '../../../src/utils/image-sniff.js';
+import { pngBytes } from '../../helpers/image-bytes.js';
 import { makeTestDb, seedTwoClans, seedChestData } from '../../helpers/test-db.js';
 import { getDb } from '../../../src/data/database.js';
 import type { ScanLoop } from '../../../src/scheduler/loop.js';
@@ -321,6 +337,34 @@ describe('public share surface (anonymous, token-gated)', () => {
       expect(compare.status).toBe(200);
       expect(compare.body).toEqual(board.body);
       expect(getShareLink(1, linkIdA)!.apiHitCount).toBe(1);
+    });
+  });
+
+  // ── the board's pictures: the game's hero portrait, never a photo ──
+  describe('/leaderboard row pictures', () => {
+    it('carries a linked member\'s in-game hero portrait, never the photo they uploaded', async () => {
+      const alice = (getDb().prepare('SELECT id FROM members WHERE clan_id = 1 AND name = ?').get('Alice') as { id: number }).id;
+      const now = new Date().toISOString();
+      getDb().prepare('UPDATE members SET game_player_id = 777 WHERE id = ?').run(alice);
+      getDb().prepare(
+        `INSERT INTO game_players (clan_id, player_id, name, hero_level, hero_avatar, first_seen, last_seen)
+         VALUES (1, 777, 'Alice', 150, 4, ?, ?)`,
+      ).run(now, now);
+      // Her own photo: the signed-in Members board shows it, the public one must not.
+      const user = createUser('alice', 'Test1234!aA', 'user', undefined, 1);
+      const bytes = pngBytes(512, 512);
+      const photo = setPlayerAvatar(777, user.id, bytes, sniffImage(bytes)!).url;
+
+      const r = await request(app).get('/api/public/aAaA11/leaderboard');
+      expect(r.status).toBe(200);
+      const rows = r.body as Array<{ memberId: number; memberName: string; hero: Record<string, unknown> | null }>;
+      const row = rows.find((e) => e.memberId === alice)!;
+      expect(row.hero).toMatchObject({ avatarUrl: '/game-art/test/test-hero-4.png', heroLevel: 150 });
+      expect(Object.keys(row.hero!).sort()).toEqual(['avatarUrl', 'frameUrl', 'heroLevel']);
+      expect(JSON.stringify(r.body)).not.toContain(photo);
+      expect(JSON.stringify(r.body)).not.toContain('/api/avatars/');
+      // A member not linked to a game player has no picture: the page shows the initial.
+      expect(rows.find((e) => e.memberName === 'Bob')!.hero).toBeNull();
     });
   });
 

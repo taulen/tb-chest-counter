@@ -14,6 +14,8 @@ One server-side resolver decides, `resolveAccountAvatar` in [avatar-repo.ts](../
 
 **Members (the other way round).** A member list shows a *member's* picture in the same order, seen from the player's side: `resolveMemberAvatar(name, heroUrl, photoUrl)`, with the linked accounts' photos for a clan from `linkedPhotoUrlsForClan(clanId)` (player id → photo URL). `GET /api/game/roster` attaches it per member as `avatar`, next to `isYou` (that member is the signed-in account's own player); the Members ranking board ([pages/members-board.js](../src/web/public/pages/members-board.js)) paints it with the same `avatarHtml`.
 
+**The public share board shows the hero, never a photo.** Photos are for signed-in viewers only, so the public board ([public-share.js](../src/web/public/public-share.js)) skips step 1: `GET /api/public/:token/leaderboard` adds each row's `hero` (`{ avatarUrl, frameUrl, heroLevel }` — game art, public in the game too — or null for a member not linked to a game player), painted round on the rows and framed on the podium, else the initial. A test in [public-share.test.ts](../tests/web/security/public-share.test.ts) pins that no `/api/avatars/` URL ever reaches it.
+
 The client only paints what it is given ([lib/avatar.js](../src/web/public/lib/avatar.js)). The picture is decorative (`alt=""`): the name always sits beside it.
 
 ## Uploading (account menu → Change photo)

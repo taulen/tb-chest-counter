@@ -28,7 +28,7 @@ import { parseBoundedInt } from '../../utils/parse-int.js';
 import { versionHtmlAssets } from '../asset-versioning.js';
 import { getLastCompletedSession } from '../../data/repositories/session-repo.js';
 import { getMemberSourceBreakdown } from '../../data/member-source-breakdown.js';
-import { gamePlayerIdForMember, getGamePlayer } from '../../data/repositories/game-profile-repo.js';
+import { gamePlayerIdForMember, getGamePlayer, getGamePlayersByMember } from '../../data/repositories/game-profile-repo.js';
 import { getClanInfo } from '../../data/repositories/game-clan-repo.js';
 import { clanLogoUrl } from '../../game-art/clan-logo.js';
 import type { Clan } from '../../data/repositories/clan-repo.js';
@@ -324,7 +324,18 @@ export function createPublicShareApiRouter(scanLoop?: ScanLoop): Router {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    res.json(queryLeaderboard(clan.id, parseLeaderboardQuery(req)));
+    // Each row carries the member's in-game hero portrait (game art, public in
+    // the game too), so the board shows the same faces the Members board does —
+    // but NEVER a photo someone uploaded: those are served to signed-in viewers
+    // only (routes/avatars.ts). Null for a member not linked to a game player.
+    const players = getGamePlayersByMember(clan.id);
+    res.json(queryLeaderboard(clan.id, parseLeaderboardQuery(req)).map((e) => {
+      const p = players.get(e.memberId);
+      return {
+        ...e,
+        hero: p?.avatarUrl ? { avatarUrl: p.avatarUrl, frameUrl: p.frameUrl, heroLevel: p.heroLevel } : null,
+      };
+    }));
   });
 
   // GET /:token/leaderboard/:memberId/breakdown — one board row's chests and

@@ -296,7 +296,18 @@ function createPublicShareApiRouter(scanLoop) {
             res.status(404).json({ error: 'Not found' });
             return;
         }
-        res.json((0, leaderboard_handler_js_1.queryLeaderboard)(clan.id, (0, leaderboard_handler_js_1.parseLeaderboardQuery)(req)));
+        // Each row carries the member's in-game hero portrait (game art, public in
+        // the game too), so the board shows the same faces the Members board does —
+        // but NEVER a photo someone uploaded: those are served to signed-in viewers
+        // only (routes/avatars.ts). Null for a member not linked to a game player.
+        const players = (0, game_profile_repo_js_1.getGamePlayersByMember)(clan.id);
+        res.json((0, leaderboard_handler_js_1.queryLeaderboard)(clan.id, (0, leaderboard_handler_js_1.parseLeaderboardQuery)(req)).map((e) => {
+            const p = players.get(e.memberId);
+            return {
+                ...e,
+                hero: p?.avatarUrl ? { avatarUrl: p.avatarUrl, frameUrl: p.frameUrl, heroLevel: p.heroLevel } : null,
+            };
+        }));
     });
     // GET /:token/leaderboard/:memberId/breakdown — one board row's chests and
     // points split by the source that paid them, for the window in ?from/?to
