@@ -1901,7 +1901,7 @@ export const ui = {
   "Kind of Crypt": "Type de Crypte",
   "{n} marches": { one: "{n} marche", other: "{n} marches" },
   "+{pct} more": "+{pct} de plus",
-  "One step already": "Déjà un seul pas",
+  "As cheap as it gets": "Impossible de payer moins",
   "Olympian Sigils a Crypt": "Sceaux Olympiens par Crypte",
   "Most Sigils per Lava Oil": "Le plus de Sceaux par Huile de Lave",
   "Next step": "Palier suivant",

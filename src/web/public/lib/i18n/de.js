@@ -1901,7 +1901,7 @@ export const ui = {
   "Kind of Crypt": "Art der Gruft",
   "{n} marches": { one: "{n} Marsch", other: "{n} Märsche" },
   "+{pct} more": "+{pct} mehr",
-  "One step already": "Schon ein Schritt",
+  "As cheap as it gets": "Billiger geht es nicht",
   "Olympian Sigils a Crypt": "Olympische Siegel pro Gruft",
   "Most Sigils per Lava Oil": "Die meisten Siegel pro Lavaöl",
   "Next step": "Nächste Stufe",

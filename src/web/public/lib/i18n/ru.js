@@ -1901,7 +1901,7 @@ export const ui = {
   "Kind of Crypt": "Тип склепа",
   "{n} marches": { one: "{n} поход", few: "{n} похода", many: "{n} походов", other: "{n} похода" },
   "+{pct} more": "ещё +{pct}",
-  "One step already": "Уже один шаг",
+  "As cheap as it gets": "Дешевле не бывает",
   "Olympian Sigils a Crypt": "Сигилов Олимпа за склеп",
   "Most Sigils per Lava Oil": "Больше всего Сигилов на лавовое масло",
   "Next step": "Следующая ступень",

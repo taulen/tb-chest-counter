@@ -334,7 +334,7 @@ function paintTable(root) {
     const marches = now.marches > 1 ? `<span class="mrow-sub">${esc(tn(now.marches, '{n} march', '{n} marches'))}</span>` : '';
     const nextCell = next
       ? `<span class="cr-next">${esc(pct(next.eff))}</span><span class="mrow-sub">${esc(t('+{pct} more', { pct: pct(next.eff - eff) }))}</span>`
-      : `<span class="mrow-sub">${esc(t('One step already'))}</span>`;
+      : `<span class="mrow-sub">${esc(t('As cheap as it gets'))}</span>`;
     const isBest = best && best.level === level;
     const sigilCell = withSigils
       ? `<td data-role="metric" class="num" data-label="${esc(t('Olympian Sigils a Crypt'))}"><span class="cr-perk">${isBest ? '★ ' : ''}${esc(num(paid))}</span>${isBest ? `<span class="cr-best">${esc(t('Most Sigils per Lava Oil'))}</span>` : ''}</td>`
