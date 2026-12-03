@@ -3,7 +3,7 @@
 // the game's own (T7 health, T22 strike / step / Tar per strike / max load).
 
 import { describe, expect, it } from 'vitest';
-import { cryptSigils, cryptTar, nextCryptStep, EXPLORE_BONUS } from '../../src/web/public/lib/crypt-tar.js';
+import { cheapestMix, cryptSigils, cryptTar, nextCryptStep, EXPLORE_BONUS } from '../../src/web/public/lib/crypt-tar.js';
 
 // [health, strike, step, tarPerStrike, maxTar]
 const COMMON_10: [number, number, number, number, number] = [7200, 200, 200, 200, 3000];
@@ -81,5 +81,38 @@ describe('cryptSigils', () => {
     // Tartaros 35: 870,000 health, 7,300 a step, 119 Sigils a step.
     expect(cryptSigils([870000, 7300, 7300, 7300, 95000], 119)).toBe(14182);
     expect(cryptSigils([10500, 660, 660, 660, 6000], 10)).toBe(159);
+  });
+});
+
+describe('cheapestMix', () => {
+  // Tartaros at 1,290 % efficiency and −24 % cost: Sigils and Lava Oil per full Crypt.
+  const TARTAROS = [
+    { level: 10, sigils: 159, oil: 1003 }, { level: 15, sigils: 307, oil: 2082 }, { level: 20, sigils: 1159, oil: 4910 },
+    { level: 25, sigils: 3009, oil: 11058 }, { level: 30, sigils: 5738, oil: 21888 }, { level: 35, sigils: 14182, oil: 44384 },
+  ];
+
+  it('mixes levels when that costs less: 14,500 Sigils = 1 × Level 35 + 2 × Level 10', () => {
+    expect(cheapestMix(TARTAROS, 14500)).toEqual({ counts: [{ level: 35, n: 1 }, { level: 10, n: 2 }], oil: 46390, sigils: 14500, crypts: 3 });
+    // 5 × Level 25, the thriftiest single level here, would take 55,290.
+  });
+
+  it('never costs more than any single level, and always pays the target', () => {
+    for (const need of [1, 159, 160, 5000, 40000, 120000]) {
+      const mix = cheapestMix(TARTAROS, need)!;
+      expect(mix.sigils).toBeGreaterThanOrEqual(need);
+      for (const o of TARTAROS) expect(mix.oil).toBeLessThanOrEqual(Math.ceil(need / o.sigils) * o.oil);
+    }
+  });
+
+  it('takes the bulk of a big target from the thriftiest Crypt', () => {
+    const mix = cheapestMix(TARTAROS, 5_000_000)!;
+    expect(mix.sigils).toBeGreaterThanOrEqual(5_000_000);
+    expect(mix.counts[0]).toMatchObject({ level: 35 });
+    expect(mix.oil).toBeLessThanOrEqual(Math.ceil(5_000_000 / 14182) * 44384);
+  });
+
+  it('is null without a target or without Crypts that pay', () => {
+    expect(cheapestMix(TARTAROS, 0)).toBeNull();
+    expect(cheapestMix([], 100)).toBeNull();
   });
 });

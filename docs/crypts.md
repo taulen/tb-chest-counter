@@ -104,12 +104,13 @@ tracker is `{"tracker_type":"item_in_reward","item_id":702044}`.
 
 **The Olympian Sigil planner** (the Tartaros tab) takes the Sigils the reader
 still needs, remembered per browser. It shows:
-- The answer first: the level that gets there on the least Lava Oil, with its
-  whole Crypts and Oil.
-- A card per level: Crypts, Oil, and a bar of Oil per Sigil.
-- One line when the thriftiest level isn't the one with the fewest Crypts.
-  Level 20 and 35 can be nearly as thrifty, while one 35 pays about twelve
-  20s' Sigils.
+- **The cheapest mix of whole Crypts** across the levels (`cheapestMix`, an
+  exact minimum-cost cover; ties go to fewer Crypts; a target over 200,000
+  takes the thriftiest Crypt for its bulk first). Mixing often beats repeating
+  one level: at 1,290 %, 14,500 Sigils are 1 × Level 35 + 2 × Level 10 (46,390
+  Oil), not 5 × Level 25 (55,290).
+- A card per level for that level alone: Crypts, Oil, and a bar of Oil per
+  Sigil, tagged "Best single level" and "Fewest Crypts".
 
 ## Per member (the estimate)
 

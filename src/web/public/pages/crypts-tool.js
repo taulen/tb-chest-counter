@@ -18,7 +18,7 @@ import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { asList, barHtml, errorStateHtml, foldHtml, notesHtml, refusalText, statTileHtml, statTilesHtml, wireRetry } from '../lib/ui-kit.js';
 import { gameArtUrl, loadGameArt } from '../lib/game-art.js';
-import { cryptSigils, cryptTar, nextCryptStep } from '../lib/crypt-tar.js';
+import { cheapestMix, cryptSigils, cryptTar, nextCryptStep } from '../lib/crypt-tar.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 
 /** Per-browser conveniences only. */
@@ -402,11 +402,11 @@ function paintBanner(root, fam, eff, cost, rows, best) {
 }
 
 /**
- * Tartaros only: the Olympian Sigil planner. The answer first — the level that
- * gets the reader there on the least Lava Oil, with the Crypts and Oil it
- * takes — then a card per level (Crypts, Oil, and a bar of Oil per Sigil, the
- * best one gold). Two levels can be nearly as thrifty while one takes a dozen
- * times the Crypts; one short line names that trade when it applies.
+ * Tartaros only: the Olympian Sigil planner. The answer first — with a
+ * target, the cheapest mix of whole Crypts across the levels (lib/crypt-tar.js
+ * cheapestMix: 14,500 Sigils = 1 × Level 35 + 2 × Level 10, not 5 × Level 25),
+ * without one the thriftiest level — then a card per level for that level
+ * alone (Crypts, Oil, a bar of Oil per Sigil; the best single level gold).
  */
 function paintPlanner(root, fam, rows, eff) {
   const el = root.querySelector('[data-cr-planner]');
@@ -442,27 +442,37 @@ function paintPlanner(root, fam, rows, eff) {
   const two = (v) => (Math.round(v * 100) / 100).toLocaleString();
   const oilIcon = art(fam.tarIcon, 'cr-plan-oil-icon');
 
-  const hero = `
+  // With a target: the cheapest MIX of whole Crypts (mixing levels often
+  // beats repeating one: 14,500 = 1 × Level 35 + 2 × Level 10).
+  const mix = need ? cheapestMix(plan.map((r) => ({ level: r.level, sigils: r.paid, oil: r.now.tar })), need) : null;
+  const saved = mix ? best.oil - mix.oil : 0;
+  const hero = mix
+    ? `
+    <div class="cr-plan-hero">
+      ${art(fam.icon, 'cr-plan-hero-art')}
+      <div class="cr-plan-hero-text">
+        <span class="ui-stat-label">${esc(t('Cheapest way'))}</span>
+        <span class="cr-plan-mix">${mix.counts.map((c) => `<span class="cr-plan-mix-part"><strong>${esc(`${c.n}×`)}</strong> ${esc(t('Level {n}', { n: c.level }))}</span>`).join('<span class="cr-plan-plus">+</span>')}</span>
+        <span class="cr-plan-hero-line"><strong>${esc(tn(mix.crypts, '{n} Crypt', '{n} Crypts'))}</strong><span class="cr-plan-dot">·</span>${oilIcon}<strong title="${esc(num(mix.oil))}">${esc(formatCompact(mix.oil))}</strong> ${esc(tar)}</span>
+        ${saved > 0
+          ? `<span class="cr-plan-hero-sub">${esc(t('{oil} less Lava Oil than only Level {n}', { oil: num(saved), n: best.level }))}</span>`
+          : `<span class="cr-plan-hero-sub">${esc(t('{n} Lava Oil per Sigil', { n: two(best.perSigil) }))}</span>`}
+      </div>
+    </div>`
+    : `
     <div class="cr-plan-hero">
       ${art(fam.icon, 'cr-plan-hero-art')}
       <div class="cr-plan-hero-text">
         <span class="ui-stat-label">${esc(t('Best level'))}</span>
         <span class="cr-plan-hero-level">${esc(t('Level {n}', { n: best.level }))}</span>
-        ${need
-          ? `<span class="cr-plan-hero-line"><strong>${esc(tn(best.crypts, '{n} Crypt', '{n} Crypts'))}</strong><span class="cr-plan-dot">·</span>${oilIcon}<strong title="${esc(num(best.oil))}">${esc(formatCompact(best.oil))}</strong> ${esc(tar)}</span>`
-          : `<span class="cr-plan-hero-line">${esc(t('Type the Sigils you still need to see the Crypts and Lava Oil.'))}</span>`}
+        <span class="cr-plan-hero-line">${esc(t('Type the Sigils you still need to see the Crypts and Lava Oil.'))}</span>
         <span class="cr-plan-hero-sub">${esc(t('{n} Lava Oil per Sigil', { n: two(best.perSigil) }))}</span>
       </div>
     </div>`;
-  const trade = need && fewest.level !== best.level
-    ? `<p class="cr-plan-trade">${esc(t('Level {a} uses {pct} less Lava Oil than Level {b}, but takes {n} more Crypts.', {
-      a: best.level, b: fewest.level, pct: pct(fewest.oil ? ((fewest.oil - best.oil) / fewest.oil) * 100 : 0), n: num(best.crypts - fewest.crypts),
-    }))}</p>`
-    : '';
   const cards = plan.map((r) => {
     const isBest = r.level === best.level;
     const tags = [
-      isBest ? `<span class="cr-tag is-gold">${esc(t('Least Lava Oil'))}</span>` : '',
+      isBest ? `<span class="cr-tag is-gold">${esc(need ? t('Best single level') : t('Least Lava Oil'))}</span>` : '',
       need && r.level === fewest.level ? `<span class="cr-tag">${esc(t('Fewest Crypts'))}</span>` : '',
     ].join('');
     const hover = t('Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt', { n: r.level, oil: num(r.now.tar), sigils: num(r.paid) });
@@ -483,9 +493,8 @@ function paintPlanner(root, fam, rows, eff) {
   }).join('');
   root.querySelector('[data-cr-plan]').innerHTML = `
     ${hero}
-    ${trade}
     <ul class="cr-plan-cards">${cards}</ul>
-    <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}).', { eff: pct(eff) }))}</p>`;
+    <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.', { eff: pct(eff) }))}</p>`;
 }
 
 function wire(root) {

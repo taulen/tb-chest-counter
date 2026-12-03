@@ -10123,12 +10123,14 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-plan-hero-art { width: 80px; height: 80px; flex: none; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
 .cr-plan-hero-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cr-plan-hero-level { font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--accent-gold); }
+.cr-plan-mix { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 22px; font-weight: 800; line-height: 1.2; color: var(--accent-gold); }
+.cr-plan-mix-part strong { font-variant-numeric: tabular-nums; }
+.cr-plan-plus { font-weight: 600; color: var(--text-muted); }
 .cr-plan-hero-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; color: var(--text-primary); }
 .cr-plan-hero-line strong { font-weight: 800; font-variant-numeric: tabular-nums; }
 .cr-plan-dot { color: var(--text-muted); }
 .cr-plan-hero-sub { font-size: 12.5px; color: var(--text-secondary); }
 .cr-plan-oil-icon { width: 20px; height: 20px; flex: none; object-fit: contain; }
-.cr-plan-trade { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--subtle-bg); font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
 .cr-plan-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .cr-plan-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
 .cr-plan-card.is-best { border-color: var(--accent-gold-border); }
@@ -10149,6 +10151,7 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   .cr-plan-hero { gap: 12px; padding: 12px; }
   .cr-plan-hero-art { width: 56px; height: 56px; }
   .cr-plan-hero-level { font-size: 22px; }
+  .cr-plan-mix { font-size: 18px; }
   .cr-need .input { width: 100%; }
 }
 
