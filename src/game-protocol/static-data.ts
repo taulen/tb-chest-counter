@@ -39,6 +39,7 @@ import zlib from 'zlib';
 import { WireReader, type Wire } from './codec.js';
 import { TABLE_CLIENT_CONFIG, academyTabs, readBranchDefs, type TextLookup } from './client-config.js';
 import { buildCityStats, type GameCityStats } from './city-stats.js';
+import { buildCrypts, TABLE_CRYPTS, TABLE_INSERT_EFFECTS, type GameCrypts } from './crypts.js';
 import { TROOP_EFFECTS_FILE, buildTroopEffects } from './troop-effects.js';
 import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, type BattleData } from './battle-data.js';
 import { TABLE_CLAN_ALTARS, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_MINES, buildClanBuildings, type GameClanBuildings } from './clan-buildings.js';
@@ -188,6 +189,8 @@ const NEEDED_TABLES = [
   TABLE_CLIENT_CONFIG,
   // Clan buildings: production modes, the Altar's tiers (clan-buildings.ts).
   TABLE_CLAN_MINES, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_ALTARS,
+  // Crypts (CryptStatic) and the gems' and enchantments' effects (crypts.ts).
+  TABLE_CRYPTS, TABLE_INSERT_EFFECTS,
 ];
 
 /**
@@ -256,6 +259,8 @@ export interface GameNames {
   cityStats?: GameCityStats;
   /** The clan's buildings: names and icons, production modes (T32), the Altar (T127/T128), garrison units. Format 23+. */
   clanBuildings?: GameClanBuildings;
+  /** Crypts: each kind's health, steps and Tar per level, and every Crypt efficiency and cost line (crypts.ts). Format 24+. */
+  crypts?: GameCrypts;
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
   format?: number;
   /**
@@ -516,10 +521,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * 19: format 3 — revival gold; 20: only live citadels, Elven and Cursed; 21:
  * format 4 — training silver, from T12; 22: format 5 — the Temple's revival
  * discount per level, from T14; 23: clanBuildings — the clan buildings' icons,
- * production modes and the Clan Altar, for My Clan → Buildings); a cached file
- * with an older format is rebuilt.
+ * production modes and the Clan Altar, for My Clan → Buildings; 24: crypts —
+ * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
+ * for Tools → Crypts); a cached file with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 23;
+export const NAMES_FORMAT = 24;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -961,6 +967,7 @@ export function buildNames(
     speeds: buildSpeeds(tables.get(TABLE_EFFECTS), rows(TABLE_TECHS)),
     cityStats: buildCityStats(tables, str, vec, en),
     clanBuildings: buildClanBuildings(tables, str, vecText, (vref) => str(vec(vref)?.[0] ?? null)),
+    crypts: buildCrypts(tables, str, vec),
   };
 }
 
@@ -1032,7 +1039,7 @@ export function nameTexts(
 
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t: ReturnType<typeof nameTexts>): unknown {
-  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, cityStats, clanBuildings, ...rest } = t.names;
+  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, cityStats, clanBuildings, ...rest } = t.names;
   // cityStats' tens of thousands of effects are numbers: only its labels are text.
   // The clan buildings' text is their names and the garrison units'; the rest is numbers.
   return {

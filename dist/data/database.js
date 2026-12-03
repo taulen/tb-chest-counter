@@ -3165,6 +3165,20 @@ const MIGRATIONS = [
       );
     `,
     },
+    {
+        // game_city_snapshots.crypts (Dec 3 2026, game-protocol/crypts.ts): the
+        // city's own part of every Crypt march — efficiency and exploration cost
+        // per kind of Crypt from research, titles, VIP and the clan's research,
+        // without the line-up captains' gear and artifacts (they go with their
+        // own marches). Tools → Crypts adds the exploring captain's. JSON or NULL.
+        // Guarded: runMigrations may replay this.
+        version: 150,
+        run: (database) => {
+            const cols = database.prepare('PRAGMA table_info(game_city_snapshots)').all();
+            if (!cols.some((c) => c.name === 'crypts'))
+                database.exec('ALTER TABLE game_city_snapshots ADD COLUMN crypts TEXT');
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

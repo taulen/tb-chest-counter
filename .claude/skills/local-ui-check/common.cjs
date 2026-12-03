@@ -33,6 +33,7 @@ const PAGES = {
   monsters: '/#tools/monsters',
   stacks: '/#tools/stacks',
   costs: '/#tools/costs',
+  crypts: '/#tools/crypts',
   rewards: '/#tools/rewards',
   whatsnew: '/#tools/whats-new',
   triumphal: '/#triumphal',

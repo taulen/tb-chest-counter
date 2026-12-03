@@ -10009,6 +10009,58 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   .costs-ladder-lv { font-size: 10px; font-weight: 600; color: var(--text-muted); }
 }
 
+/* ─── Tools → Crypts (pages/crypts-tool.js) ──────────────────────────
+   The exploring captain's eight numbers laid out like the game's lines (one
+   row each for efficiency and cost: all Crypts, Common, Rare, Epic), then the
+   Tar per Crypt level. On a phone each row's label sits above its four boxes. */
+.crypts-tool .cr-setup, .crypts-tool .cr-result { display: flex; flex-direction: column; gap: 14px; }
+.cr-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 36px; }
+.cr-who-name { font-size: 15px; font-weight: 800; color: var(--text-primary); }
+.cr-pick { min-height: 36px; min-width: 0; max-width: 220px; font-size: 15px; font-weight: 700; }
+.cr-who-read { font-size: 12.5px; color: var(--text-secondary); }
+.cr-who-note { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.cr-who-state, .cr-who [data-cr-reset] { margin-left: auto; }
+.cr-who-state { font-size: 12.5px; font-weight: 600; color: var(--accent-green-soft-text); }
+.cr-grid { display: flex; flex-direction: column; gap: 12px; }
+.cr-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.cr-row-label { display: flex; flex-direction: column; gap: 2px; padding-bottom: 9px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.cr-row-label small { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); }
+.cr-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cr-cell-label { overflow: hidden; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.cr-input { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cr-input .input { width: 100%; min-width: 0; min-height: 36px; padding-left: 6px; padding-right: 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.cr-input > span { font-size: 13px; color: var(--text-secondary); }
+.cr-sources-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cr-sources-table { width: 100%; }
+.cr-sources-table th[scope="row"] { font-size: 13px; font-weight: 500; letter-spacing: 0; text-align: left; text-transform: none; color: var(--text-primary); }
+.cr-sources-cost > * { border-top: 1px solid var(--border); }
+.cr-sources-note, .cr-total { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.cr-result .ui-seg { align-self: flex-start; }
+.cr-table { width: 100%; table-layout: fixed; }
+.cr-col-level { width: 28%; }
+.cr-col-tar { width: 26%; }
+.cr-col-next { width: 26%; }
+.cr-col-saves { width: 20%; }
+.cr-tar { font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.cr-next { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cr-table .mrow-sub { display: block; }
+.cr-table.has-sigils .cr-col-level { width: 30%; }
+.cr-table.has-sigils .cr-col-tar,
+.cr-table.has-sigils .cr-col-sigils,
+.cr-table.has-sigils .cr-col-next { width: 19%; }
+.cr-table.has-sigils .cr-col-saves { width: 13%; }
+.cr-perk { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cr-best { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 700; color: var(--accent-gold); }
+@media (min-width: 761px) { .cr-table tr.is-best > td { background: var(--subtle-bg); } }
+@media (max-width: 760px) {
+  .cr-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cr-row-label { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding-bottom: 0; }
+  /* Four boxes to a phone row: the labels in plain case, the "%" left to the row's label. */
+  .cr-cell-label { font-size: 11px; letter-spacing: 0; text-transform: none; }
+  .cr-input > span { display: none; }
+  .cr-result .ui-seg { flex-wrap: wrap; }
+}
+
 /* ─── Tools → Rewards ────────────────────────────────────────────────
    Pick the run (event chips, run, basis, day) and type the pots side by
    side; the distribution table below. Chips reuse the Points board's

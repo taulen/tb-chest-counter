@@ -43,6 +43,7 @@ const member_sync_js_1 = require("../game-protocol/member-sync.js");
 const artifacts_js_1 = require("../game-protocol/artifacts.js");
 const city_speeds_js_1 = require("../game-protocol/city-speeds.js");
 const city_stats_js_1 = require("../game-protocol/city-stats.js");
+const crypts_js_1 = require("../game-protocol/crypts.js");
 const equipment_js_1 = require("../game-protocol/equipment.js");
 const game_day_js_1 = require("../utils/game-day.js");
 const request_gap_js_1 = require("../utils/request-gap.js");
@@ -192,7 +193,9 @@ const CITY_BATCH = 20;
 // titles (Nov 2026): field 21, the titles a player holds (game-protocol/titles.ts)
 // — the player record carries them every scan from now on; the archive gives
 // them history from the first archived read, with each grant's event id.
-exports.CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1 };
+// crypts (Dec 2026): the city's part of a Crypt march (crypts.ts cryptCity),
+// so Tools → Crypts has every member's from their last archived read on.
+exports.CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1, crypts: 1 };
 const HERO_ONLY = new Set([equipment_js_1.HERO_ENTRY_ID]);
 /** Artifacts (field 14) and the hero's and captains' equipment (fields 9 + 10) of one city read. */
 function saveCityGear(clanId, playerId, city, names, at, only) {
@@ -699,6 +702,8 @@ async function collectExtras(clanId, d, clanFrame) {
             due.delete('speeds');
         if (!d.names.cityStats)
             due.delete('stats');
+        if (!d.names.crypts)
+            due.delete('crypts');
         if (due.size) {
             let replies = 0;
             let rows = 0;
@@ -716,7 +721,7 @@ async function collectExtras(clanId, d, clanFrame) {
                 }
                 if (due.has('titles') && city.titles)
                     rows += (0, game_protocol_repo_js_1.saveTitles)(clanId, raw.refId, city.titles, raw.capturedAt);
-                if ((due.has('speeds') && d.names.speeds) || (due.has('stats') && d.names.cityStats)) {
+                if ((due.has('speeds') && d.names.speeds) || (due.has('stats') && d.names.cityStats) || (due.has('crypts') && d.names.crypts)) {
                     // VIP and the clan's research as they were when the city was read.
                     const extra = { vip: (0, game_protocol_repo_js_1.vipAt)(clanId, raw.refId, raw.capturedAt), clanLevels: (0, game_protocol_repo_js_1.clanTechLevelsAt)(clanId, raw.capturedAt) };
                     const speeds = due.has('speeds') && d.names.speeds ? (0, city_speeds_js_1.citySpeeds)(city.effects, d.names.speeds, extra) : null;
@@ -724,6 +729,9 @@ async function collectExtras(clanId, d, clanFrame) {
                         rows++;
                     const stats = due.has('stats') && d.names.cityStats ? (0, city_stats_js_1.cityStats)(city.effects, d.names.cityStats, extra) : null;
                     if (stats && (0, game_protocol_repo_js_1.updateCityStats)(clanId, raw.refId, raw.gameDate, stats))
+                        rows++;
+                    const crypts = due.has('crypts') && d.names.crypts ? (0, crypts_js_1.cryptCity)(city.effects, d.names.crypts, d.names.cityStats?.techs, extra) : null;
+                    if (crypts && (0, game_protocol_repo_js_1.updateCityCrypts)(clanId, raw.refId, raw.gameDate, crypts))
                         rows++;
                 }
                 replies++;
@@ -836,7 +844,9 @@ async function collectExtras(clanId, d, clanFrame) {
                     const speeds = d.names.speeds ? (0, city_speeds_js_1.citySpeeds)(city.effects, d.names.speeds, { vip: p.vip, clanLevels }) : null;
                     // Every other bonus too (city-stats.ts): production, army, crypts…
                     const stats = d.names.cityStats ? (0, city_stats_js_1.cityStats)(city.effects, d.names.cityStats, { vip: p.vip, clanLevels }) : null;
-                    (0, game_protocol_repo_js_1.saveCitySnapshot)(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats }, now);
+                    // The city's part of every Crypt march (crypts.ts), for Tools → Crypts.
+                    const crypts = d.names.crypts ? (0, crypts_js_1.cryptCity)(city.effects, d.names.crypts, d.names.cityStats?.techs, { vip: p.vip, clanLevels }) : null;
+                    (0, game_protocol_repo_js_1.saveCitySnapshot)(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts }, now);
                     // Field 9 also holds the hero (id 1, no T75 row): kept for its level
                     // and XP (no history row); otherwise named captains only.
                     const captains = city.captains.filter((c) => c.id === equipment_js_1.HERO_ENTRY_ID || d.names.captains?.[String(c.id)]);

@@ -10,6 +10,7 @@ import { avatarFrameImage, gameArtUrl, heroAvatarImage } from '../../game-art/in
 import { HERO_ENTRY_ID } from '../../game-protocol/equipment.js';
 import type { CitySpeeds } from '../../game-protocol/city-speeds.js';
 import type { CityStats } from '../../game-protocol/city-stats.js';
+import type { CryptBonus } from '../../game-protocol/crypts.js';
 
 export interface GamePlayerProfile {
   playerId: number;
@@ -167,6 +168,22 @@ export function getPlayerStats(clanId: number, playerId: number): Array<{ gameDa
     } catch { /* a damaged row is skipped */ }
   }
   return out;
+}
+
+/** A player's newest city read with its Crypt part (crypts.ts cryptCity, v150), or null. */
+export function getLatestCityCrypts(clanId: number, playerId: number): { gameDate: string; capturedAt: string; crypts: CryptBonus } | null {
+  const r = getDb().prepare(
+    `SELECT game_date, captured_at, crypts FROM game_city_snapshots
+      WHERE clan_id = ? AND player_id = ? AND crypts IS NOT NULL ORDER BY game_date DESC LIMIT 1`,
+  ).get(clanId, playerId) as { game_date: string; captured_at: string; crypts: string } | undefined;
+  if (!r) return null;
+  try {
+    const crypts = JSON.parse(r.crypts) as CryptBonus;
+    if (!Array.isArray(crypts?.eff) || !Array.isArray(crypts?.cost)) return null;
+    return { gameDate: r.game_date, capturedAt: r.captured_at, crypts };
+  } catch {
+    return null;
+  }
 }
 
 /** techId → level, plus when the levels were last read. */

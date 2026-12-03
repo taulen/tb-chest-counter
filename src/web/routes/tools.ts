@@ -19,7 +19,8 @@ import { latestCityReads, latestLeaders } from '../../data/repositories/game-pro
 import type { CityStats } from '../../game-protocol/city-stats.js';
 import { cachedGameNames, loadGameNames } from '../../game-protocol/static-data.js';
 import { waitingReportCount } from '../../data/repositories/battle-report-repo.js';
-import { linksForUser } from '../../data/repositories/account-invite-repo.js';
+import { linksForUser, linksInClan, mainLink } from '../../data/repositories/account-invite-repo.js';
+import { cryptEstimate, cryptFamilies } from '../../data/crypt-estimate.js';
 import { getAncientRoster } from '../../data/ancient-roster.js';
 import { getClanAncientDefaults, setClanAncientDefaults } from '../../data/repositories/clan-repo.js';
 import {
@@ -148,6 +149,31 @@ export function createToolsRouter(): Router {
           march: playerMarch((r?.stats as CityStats | null) ?? null, leaders.get(l.playerId), names),
         };
       }),
+    });
+  });
+
+  /**
+   * Tools → Crypts (data/crypt-estimate.ts, docs/crypts.md): every kind of
+   * Crypt per level from the game's files, and — for the viewer's own player
+   * in this clan (?player= picks another of theirs) — the efficiency and cost
+   * the calculator starts from: the city's part from the last scan, the best
+   * Crypt captain's own, the best Crypt artifact as last seen.
+   */
+  router.get('/crypts', async (req, res) => {
+    const clanId = req.clanId!;
+    const names = await loadGameNames().catch(() => cachedGameNames());
+    const families = cryptFamilies(names);
+    if (!families.length) {
+      res.status(503).json({ error: 'Crypt data is not available yet' });
+      return;
+    }
+    const links = linksInClan(req.user!.id, clanId);
+    const asked = Number.parseInt(String(req.query.player ?? ''), 10);
+    const link = links.find((l) => l.playerId === asked) ?? mainLink(req.user!.id, clanId);
+    res.json({
+      families,
+      players: links.map((l) => ({ playerId: l.playerId, name: l.playerName })),
+      player: link ? { playerId: link.playerId, name: link.playerName, estimate: cryptEstimate(clanId, link.playerId, names) } : null,
     });
   });
 

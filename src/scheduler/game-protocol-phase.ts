@@ -89,6 +89,7 @@ import {
   updateCityDragon,
   updateCitySpeeds,
   updateCityStats,
+  updateCityCrypts,
   vipAt,
   clanTechLevelsAt,
   saveGifts,
@@ -109,6 +110,7 @@ import { syncMembersFromGame } from '../game-protocol/member-sync.js';
 import { artifactsFromEffects } from '../game-protocol/artifacts.js';
 import { citySpeeds } from '../game-protocol/city-speeds.js';
 import { cityStats } from '../game-protocol/city-stats.js';
+import { cryptCity } from '../game-protocol/crypts.js';
 import { captainEquipment, HERO_ENTRY_ID } from '../game-protocol/equipment.js';
 import { currentGameDate } from '../utils/game-day.js';
 import { READ_GAP, requestGap } from '../utils/request-gap.js';
@@ -302,7 +304,9 @@ const CITY_BATCH = 20;
 // titles (Nov 2026): field 21, the titles a player holds (game-protocol/titles.ts)
 // — the player record carries them every scan from now on; the archive gives
 // them history from the first archived read, with each grant's event id.
-export const CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1 } as const;
+// crypts (Dec 2026): the city's part of a Crypt march (crypts.ts cryptCity),
+// so Tools → Crypts has every member's from their last archived read on.
+export const CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1, crypts: 1 } as const;
 type CityParser = keyof typeof CITY_PARSERS;
 
 const HERO_ONLY: ReadonlySet<number> = new Set([HERO_ENTRY_ID]);
@@ -805,6 +809,7 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
     if (!d.names.artifacts) due.delete('artifacts');
     if (!d.names.speeds) due.delete('speeds');
     if (!d.names.cityStats) due.delete('stats');
+    if (!d.names.crypts) due.delete('crypts');
     if (due.size) {
       let replies = 0;
       let rows = 0;
@@ -818,13 +823,15 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
           if (hero) rows += saveHeroEntryFromArchive(clanId, raw.refId, hero, raw.capturedAt);
         }
         if (due.has('titles') && city.titles) rows += saveTitles(clanId, raw.refId, city.titles, raw.capturedAt);
-        if ((due.has('speeds') && d.names.speeds) || (due.has('stats') && d.names.cityStats)) {
+        if ((due.has('speeds') && d.names.speeds) || (due.has('stats') && d.names.cityStats) || (due.has('crypts') && d.names.crypts)) {
           // VIP and the clan's research as they were when the city was read.
           const extra = { vip: vipAt(clanId, raw.refId, raw.capturedAt), clanLevels: clanTechLevelsAt(clanId, raw.capturedAt) };
           const speeds = due.has('speeds') && d.names.speeds ? citySpeeds(city.effects, d.names.speeds, extra) : null;
           if (speeds && updateCitySpeeds(clanId, raw.refId, raw.gameDate, speeds)) rows++;
           const stats = due.has('stats') && d.names.cityStats ? cityStats(city.effects, d.names.cityStats, extra) : null;
           if (stats && updateCityStats(clanId, raw.refId, raw.gameDate, stats)) rows++;
+          const crypts = due.has('crypts') && d.names.crypts ? cryptCity(city.effects, d.names.crypts, d.names.cityStats?.techs, extra) : null;
+          if (crypts && updateCityCrypts(clanId, raw.refId, raw.gameDate, crypts)) rows++;
         }
         replies++;
       }
@@ -926,7 +933,9 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
           const speeds = d.names.speeds ? citySpeeds(city.effects, d.names.speeds, { vip: p.vip, clanLevels }) : null;
           // Every other bonus too (city-stats.ts): production, army, crypts…
           const stats = d.names.cityStats ? cityStats(city.effects, d.names.cityStats, { vip: p.vip, clanLevels }) : null;
-          saveCitySnapshot(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats }, now);
+          // The city's part of every Crypt march (crypts.ts), for Tools → Crypts.
+          const crypts = d.names.crypts ? cryptCity(city.effects, d.names.crypts, d.names.cityStats?.techs, { vip: p.vip, clanLevels }) : null;
+          saveCitySnapshot(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts }, now);
           // Field 9 also holds the hero (id 1, no T75 row): kept for its level
           // and XP (no history row); otherwise named captains only.
           const captains = city.captains.filter((c) => c.id === HERO_ENTRY_ID || d.names.captains?.[String(c.id)]);

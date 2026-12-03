@@ -71,6 +71,7 @@ const zlib_1 = __importDefault(require("zlib"));
 const codec_js_1 = require("./codec.js");
 const client_config_js_1 = require("./client-config.js");
 const city_stats_js_1 = require("./city-stats.js");
+const crypts_js_1 = require("./crypts.js");
 const troop_effects_js_1 = require("./troop-effects.js");
 const battle_data_js_1 = require("./battle-data.js");
 const clan_buildings_js_1 = require("./clan-buildings.js");
@@ -224,6 +225,9 @@ const NEEDED_TABLES = [
     clan_buildings_js_1.TABLE_CLAN_MINES,
     clan_buildings_js_1.TABLE_CLAN_ALTAR_BY_LEVEL,
     clan_buildings_js_1.TABLE_CLAN_ALTARS,
+    // Crypts (CryptStatic) and the gems' and enchantments' effects (crypts.ts).
+    crypts_js_1.TABLE_CRYPTS,
+    crypts_js_1.TABLE_INSERT_EFFECTS,
 ];
 /** Item kinds (T8 f1) whose f8 is a duration in seconds: Speedup, Clan Speedup. */
 exports.SPEEDUP_ITEM_KINDS = new Set([3, 11]);
@@ -254,10 +258,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * 19: format 3 — revival gold; 20: only live citadels, Elven and Cursed; 21:
  * format 4 — training silver, from T12; 22: format 5 — the Temple's revival
  * discount per level, from T14; 23: clanBuildings — the clan buildings' icons,
- * production modes and the Clan Altar, for My Clan → Buildings); a cached file
- * with an older format is rebuilt.
+ * production modes and the Clan Altar, for My Clan → Buildings; 24: crypts —
+ * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
+ * for Tools → Crypts); a cached file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 23;
+exports.NAMES_FORMAT = 24;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',
@@ -701,6 +706,7 @@ function buildNames(version, strings, vectors, tables, en) {
         speeds: buildSpeeds(tables.get(exports.TABLE_EFFECTS), rows(exports.TABLE_TECHS)),
         cityStats: (0, city_stats_js_1.buildCityStats)(tables, str, vec, en),
         clanBuildings: (0, clan_buildings_js_1.buildClanBuildings)(tables, str, vecText, (vref) => str(vec(vref)?.[0] ?? null)),
+        crypts: (0, crypts_js_1.buildCrypts)(tables, str, vec),
     };
 }
 /** Effect kinds (T20 f3 entry [0]) behind the Statistics page's three speeds. */
@@ -772,7 +778,7 @@ function nameTexts(version, strings, vectors, tables, lookup) {
 }
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t) {
-    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, cityStats, clanBuildings, ...rest } = t.names;
+    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, cityStats, clanBuildings, ...rest } = t.names;
     // cityStats' tens of thousands of effects are numbers: only its labels are text.
     // The clan buildings' text is their names and the garrison units'; the rest is numbers.
     return {

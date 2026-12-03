@@ -8,6 +8,7 @@ exports.getGamePlayersByMember = getGamePlayersByMember;
 exports.getLatestCity = getLatestCity;
 exports.getPlayerSpeeds = getPlayerSpeeds;
 exports.getPlayerStats = getPlayerStats;
+exports.getLatestCityCrypts = getLatestCityCrypts;
 exports.getPlayerTechs = getPlayerTechs;
 exports.getPlayerTechChanges = getPlayerTechChanges;
 exports.getPlayerGoldIngotsDaily = getPlayerGoldIngotsDaily;
@@ -119,6 +120,22 @@ function getPlayerStats(clanId, playerId) {
         catch { /* a damaged row is skipped */ }
     }
     return out;
+}
+/** A player's newest city read with its Crypt part (crypts.ts cryptCity, v150), or null. */
+function getLatestCityCrypts(clanId, playerId) {
+    const r = (0, database_js_1.getDb)().prepare(`SELECT game_date, captured_at, crypts FROM game_city_snapshots
+      WHERE clan_id = ? AND player_id = ? AND crypts IS NOT NULL ORDER BY game_date DESC LIMIT 1`).get(clanId, playerId);
+    if (!r)
+        return null;
+    try {
+        const crypts = JSON.parse(r.crypts);
+        if (!Array.isArray(crypts?.eff) || !Array.isArray(crypts?.cost))
+            return null;
+        return { gameDate: r.game_date, capturedAt: r.captured_at, crypts };
+    }
+    catch {
+        return null;
+    }
 }
 /** techId → level, plus when the levels were last read. */
 function getPlayerTechs(clanId, playerId) {

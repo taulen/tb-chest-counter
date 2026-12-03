@@ -31,6 +31,7 @@ import { renderCitadelTool } from './citadel-tool.js';
 import { renderMonsterTool } from './monster-tool.js';
 import { renderStacksTool } from './stacks-tool.js';
 import { renderCostsTool } from './costs-tool.js';
+import { renderCryptsTool } from './crypts-tool.js';
 import { renderRewardsTool } from './rewards-tool.js';
 import { renderWhatsNew } from './whats-new.js';
 
@@ -42,6 +43,7 @@ const TOOLS = [
   { key: 'monsters', name: t('Monsters') },
   { key: 'stacks', name: t('Stacks') },
   { key: 'costs', name: t('Costs') },
+  { key: 'crypts', name: t('Crypts') },
   { key: 'rewards', name: t('Rewards') },
   // What each game patch added (pages/whats-new.js): game data, the same for every clan.
   { key: 'whats-new', name: t("What's new") },
@@ -57,6 +59,7 @@ export async function renderTools(el, toolKey) {
   else if (tool.key === 'monsters') await renderMonsterTool(mount);
   else if (tool.key === 'stacks') await renderStacksTool(mount);
   else if (tool.key === 'costs') await renderCostsTool(mount);
+  else if (tool.key === 'crypts') await renderCryptsTool(mount);
   else if (tool.key === 'rewards') await renderRewardsTool(mount);
   else if (tool.key === 'whats-new') await renderWhatsNew(mount);
 }
