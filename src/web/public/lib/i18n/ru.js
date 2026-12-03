@@ -1923,7 +1923,6 @@ export const ui = {
   "Type the Sigils you still need to see the Crypts and Lava Oil.": "Введите, сколько Сигилов ещё нужно, чтобы увидеть склепы и лавовое масло.",
   "Best single level": "Лучший один уровень",
   "Least Lava Oil": "Меньше всего масла",
-  "Fewest Crypts": "Меньше всего склепов",
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Уровень {n}: {oil} лавового масла и {sigils} Сигилов Олимпа за склеп",
   "Lava Oil per Sigil": "Лавовое масло на Сигил",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Полные склепы с кнопкой бонуса, при эффективности выше ({eff}). Карточки: только один уровень.",

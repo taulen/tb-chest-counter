@@ -438,7 +438,6 @@ function paintPlanner(root, fam, rows, eff) {
   });
   const most = Math.max(...plan.map((r) => r.perSigil));
   const best = plan.reduce((a, r) => ((need ? r.oil < a.oil : r.perSigil < a.perSigil) ? r : a));
-  const fewest = need ? plan.reduce((a, r) => (r.crypts < a.crypts || (r.crypts === a.crypts && r.oil < a.oil) ? r : a)) : null;
   const two = (v) => (Math.round(v * 100) / 100).toLocaleString();
   const oilIcon = art(fam.tarIcon, 'cr-plan-oil-icon');
 
@@ -473,7 +472,6 @@ function paintPlanner(root, fam, rows, eff) {
     const isBest = r.level === best.level;
     const tags = [
       isBest ? `<span class="cr-tag is-gold">${esc(need ? t('Best single level') : t('Least Lava Oil'))}</span>` : '',
-      need && r.level === fewest.level ? `<span class="cr-tag">${esc(t('Fewest Crypts'))}</span>` : '',
     ].join('');
     const hover = t('Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt', { n: r.level, oil: num(r.now.tar), sigils: num(r.paid) });
     const main = need

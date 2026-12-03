@@ -110,7 +110,8 @@ still needs, remembered per browser. It shows:
   one level: at 1,290 %, 14,500 Sigils are 1 × Level 35 + 2 × Level 10 (46,390
   Oil), not 5 × Level 25 (55,290).
 - A card per level for that level alone: Crypts, Oil, and a bar of Oil per
-  Sigil, tagged "Best single level" and "Fewest Crypts".
+  Sigil, tagged "Best single level" (no "fewest Crypts" tag: that is Level 35 for
+  any real target, so it said nothing).
 
 ## Per member (the estimate)
 

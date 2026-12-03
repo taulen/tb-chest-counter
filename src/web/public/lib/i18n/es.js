@@ -1923,7 +1923,6 @@ export const ui = {
   "Type the Sigils you still need to see the Crypts and Lava Oil.": "Escribe las Insignias que aún te faltan para ver las criptas y el Aceite de lava.",
   "Best single level": "Mejor nivel único",
   "Least Lava Oil": "Menos Aceite de lava",
-  "Fewest Crypts": "Menos criptas",
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Nivel {n}: {oil} de Aceite de lava y {sigils} Insignias del Olimpo por cripta",
   "Lava Oil per Sigil": "Aceite de lava por Insignia",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Criptas completas con el botón de Bonificación, con la eficiencia de arriba ({eff}). Las tarjetas: un solo nivel.",

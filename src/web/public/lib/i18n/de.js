@@ -1923,7 +1923,6 @@ export const ui = {
   "Type the Sigils you still need to see the Crypts and Lava Oil.": "Gib die Siegel ein, die dir noch fehlen, um Grüfte und Lavaöl zu sehen.",
   "Best single level": "Beste einzelne Stufe",
   "Least Lava Oil": "Am wenigsten Lavaöl",
-  "Fewest Crypts": "Die wenigsten Grüfte",
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Stufe {n}: {oil} Lavaöl und {sigils} Olympische Siegel pro Gruft",
   "Lava Oil per Sigil": "Lavaöl pro Siegel",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Ganze Grüfte mit dem Bonus-Knopf, mit der Effizienz von oben ({eff}). Die Karten: nur eine Stufe.",
