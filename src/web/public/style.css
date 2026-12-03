@@ -10111,6 +10111,8 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
    hero card), then a card per level: Crypts, Lava Oil, a bar of Oil per Sigil
    (the kit's .ui-bar; gold on the best card). */
 .crypts-tool .cr-planner { display: flex; flex-direction: column; gap: 14px; }
+/* Tartaros only: the display above would otherwise beat [hidden]. */
+.crypts-tool .cr-planner[hidden] { display: none; }
 .cr-need { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .cr-need-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .cr-need-icon { width: 26px; height: 26px; flex: none; object-fit: contain; }

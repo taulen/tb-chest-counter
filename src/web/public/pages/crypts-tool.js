@@ -475,7 +475,7 @@ function paintPlanner(root, fam, rows, eff) {
         <span class="cr-plan-level">${esc(t('Level {n}', { n: r.level }))}</span>
         ${main}
         ${barHtml({ points: r.perSigil, max: most, cls: 'cr-oil-bar' })}
-        <span class="cr-plan-per">${esc(t('{n} Lava Oil per Sigil', { n: two(r.perSigil) }))}</span>
+        ${need ? `<span class="cr-plan-per">${esc(t('{n} Lava Oil per Sigil', { n: two(r.perSigil) }))}</span>` : ''}
         ${tags ? `<span class="cr-plan-tags">${tags}</span>` : ''}
       </li>`;
   }).join('');
