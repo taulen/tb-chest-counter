@@ -120,9 +120,12 @@ describe('cryptCity', () => {
     const city = cryptCity([
       { id: 100, source: 2, count: 1 }, { id: 101, source: 2, count: 1 }, { id: 102, source: 2, count: 1 },
       { id: 300, source: 16, count: 1 }, { id: 200, source: 128, count: 1 }, { id: 400, source: 16384, count: 1 },
+      // A line-up captain's Amber and Pioneer Enchantment (source 32): his, not the city's.
+      { id: 301, source: 32, count: 2 }, { id: 302, source: 32, count: 1 },
     ], table, undefined)!;
     expect(city).toEqual({ eff: [100, 110, 0, 0, 0], cost: [-15, -20, 0, 0, 0] });
     expect(CAPTAIN_SOURCE_BITS & 2).toBe(0);
+    expect(CAPTAIN_SOURCE_BITS & 32).toBe(32);
   });
 
   it('adds the clan\'s research only to lines the city has', () => {

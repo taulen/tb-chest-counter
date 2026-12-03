@@ -195,7 +195,9 @@ const CITY_BATCH = 20;
 // them history from the first archived read, with each grant's event id.
 // crypts (Dec 2026): the city's part of a Crypt march (crypts.ts cryptCity),
 // so Tools → Crypts has every member's from their last archived read on.
-exports.CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1, crypts: 1 };
+// 2: the gems and enchantments (source 32) left out too — a line-up Carter's
+// were counted twice.
+exports.CITY_PARSERS = { artifacts: 1, equipment: 1, heroEquipment: 1, dragon: 1, heroEntry: 1, titles: 1, speeds: 1, stats: 1, crypts: 2 };
 const HERO_ONLY = new Set([equipment_js_1.HERO_ENTRY_ID]);
 /** Artifacts (field 14) and the hero's and captains' equipment (fields 9 + 10) of one city read. */
 function saveCityGear(clanId, playerId, city, names, at, only) {

@@ -253,12 +253,15 @@ function rounded(b: CryptBonus): CryptBonus {
 }
 
 /**
- * Field 14 sources that belong to one captain, not the city: gear and its
- * inserts (16), captain levels and stars (128), an artifact's rolls, star
- * level and level (1, 8192, 16384). Kept out of the city part — they go with
- * that captain's march only.
+ * Field 14 sources that belong to one captain, not the city: gear (16), the
+ * gems and enchantments set into it (32 — T28 effects; the Barracks and walls
+ * share the bit but carry no Crypt line), captain levels and stars (128), an
+ * artifact's rolls, star level and level (1, 8192, 16384). Kept out of the
+ * city part — they go with that captain's march only. Missing 32 counted a
+ * line-up Carter's inserts twice (an SK account, Dec 3 2026: +168 %, Epic 25
+ * shown at 11 strikes, 13 in the game).
  */
-export const CAPTAIN_SOURCE_BITS = 1 | 16 | 128 | 8192 | 16384;
+export const CAPTAIN_SOURCE_BITS = 1 | 16 | 32 | 128 | 8192 | 16384;
 
 /**
  * The city's part of every Crypt march: field 14's effects (minus the

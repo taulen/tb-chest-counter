@@ -130,8 +130,11 @@ still needs, remembered per browser. It shows:
 
 **What each scan stores:** the city's part, `game_city_snapshots.crypts` (v150;
 `cryptCity`, the `crypts` CITY_PARSER replays the archive):
-- field 14's effects, without the captains' own sources (16 gear, 128 levels
-  and stars, 1/8192/16384 artifacts);
+- field 14's effects, without the captains' own sources (16 gear, 32 the
+  gems and enchantments in it, 128 levels and stars, 1/8192/16384 artifacts).
+  Source 32 was missed at first: with Carter in the line-up his inserts counted
+  twice (an SK account, Dec 3 2026: +168 %, Epic 25 shown at 11 strikes, 13 in
+  the game). CITY_PARSERS crypts 2 recomputed every stored row;
 - VIP and the clan's research. The clan's only adds to lines the city has, as
   on the Statistics page.
 
