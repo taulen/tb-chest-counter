@@ -1,13 +1,19 @@
 // How much Tar a full Crypt exploration costs, and how far the next step down is.
 //
-// Pure and import-free (Tools → Crypts and its tests). The rule was checked on
-// real explorations (Dec 3 2026, docs/crypts.md): a Crypt has health, a step of
-// Tar explores `step × strike / tarPerStrike × 1.1 × (1 + efficiency)` of it
-// (the 1.1 is the explore window's "Bonus +10%" button, which sends the
-// Crypt's maximum Tar at once and gets back what it didn't use), and the Tar
-// is the steps times the step's price after the exploration cost reductions.
-// Every efficiency line that applies to the Crypt ADDS: general + Common /
-// Rare / Epic + the exploring captain's own.
+// Pure and import-free (Tools → Crypts and its tests). Checked on real
+// explorations — the account's own (Dec 3 2026) and every Crypt report shared
+// in chat (docs/crypts.md):
+//   - a strike of `tarPerStrike` Tar explores `strike × 1.1 × (1 + efficiency)`
+//     of the Crypt's health (the 1.1 is the explore window's "Bonus +10%"
+//     button); the Crypt takes whole strikes — Epic ones too, though their
+//     window's step is two strikes (odd strike counts in shared reports);
+//   - the Tar is the strikes × tarPerStrike × (1 + cost), rounded DOWN
+//     (30,541 for 30,541.5);
+//   - a Bonus march carries the Crypt's maximum rounded UP to whole strikes
+//     (Common 25: 60,000 → 14 strikes, 63,000) and one that can't finish the
+//     Crypt spends it all; the one that finishes stops at the strike that does.
+// Every efficiency line that reaches the Crypt ADDS: general + Common / Rare /
+// Epic + the exploring captain's own.
 
 /** The explore window's "Bonus +10%" for sending the Crypt's maximum Tar at once. */
 export const EXPLORE_BONUS = 1.1;
@@ -16,52 +22,50 @@ const EPS = 1e-9;
 
 /**
  * One Crypt's numbers from names.json `crypts.families.<family>.levels[level]`:
- * [health, strike, step, tarPerStrike, maxTar] (maxTar = most one march carries,
- * before the cost reduction).
+ * [health, strike, step, tarPerStrike, maxTar] (step: the window's slider unit
+ * and the reward unit; maxTar: what the Bonus button sends, before the cost
+ * reduction).
  */
 function parts(spec) {
-  const [hp, strike, step, perStrike, max] = spec;
-  return { hp, step, max, perTar: strike / perStrike };
+  const [hp, strike, , perStrike, max] = spec;
+  return { hp, strike, perStrike, load: max > 0 ? Math.max(1, Math.ceil(max / perStrike - EPS)) : Infinity };
 }
 
 /**
  * Tar for a full exploration of one Crypt at `effPct` total efficiency and
  * `costPct` total cost change (negative: −44 for −24 % and −20 %), always
- * using the Bonus button. A march that can't finish the Crypt spends its whole
- * load; the one that finishes it stops at the step that does.
- * → { tar, steps, marches } (steps: of the finishing march's load and before).
+ * using the Bonus button. → { tar, steps (strikes, all marches), marches }.
  */
 export function cryptTar(spec, effPct, costPct) {
-  const { hp, step, max, perTar } = parts(spec);
-  const perTarDone = perTar * EXPLORE_BONUS * (1 + Math.max(effPct, -99) / 100);
+  const { hp, strike, perStrike, load } = parts(spec);
+  const perStrikeDone = strike * EXPLORE_BONUS * (1 + Math.max(effPct, -99) / 100);
   let left = hp;
-  let spent = 0;
+  let strikes = 0;
   let marches = 1;
   // Whole marches first, when one load can't finish it.
-  while (max > 0 && left > max * perTarDone + EPS) {
-    left -= max * perTarDone;
-    spent += max;
+  while (left > load * perStrikeDone + EPS) {
+    left -= load * perStrikeDone;
+    strikes += load;
     marches += 1;
   }
-  const lastSteps = Math.max(1, Math.ceil(left / (step * perTarDone) - EPS));
-  spent += lastSteps * step;
+  strikes += Math.max(1, Math.ceil(left / perStrikeDone - EPS));
   const price = Math.max(0, 1 + costPct / 100);
-  return { tar: Math.round(spent * price), steps: Math.round(spent / step), marches };
+  return { tar: Math.floor(strikes * perStrike * price + 1e-6), steps: strikes, marches };
 }
 
 /**
  * The next whole-percent efficiency that makes the same Crypt cheaper, and
- * what it costs then; null when no efficiency below `limit` does (one step
+ * what it costs then; null when no efficiency below `limit` does (one strike
  * already). Whole percent: the game shows efficiency rounded.
  */
 export function nextCryptStep(spec, effPct, costPct, limit = 100000) {
   const now = cryptTar(spec, effPct, costPct);
   if (now.steps <= 1 && now.marches === 1) return null;
-  const { hp, step, max, perTar } = parts(spec);
+  const { hp, strike } = parts(spec);
   // Single march: solve for the threshold directly (fast and exact).
   if (now.marches === 1) {
     const target = now.steps - 1;
-    const need = (hp / (target * step * perTar * EXPLORE_BONUS) - 1) * 100;
+    const need = (hp / (target * strike * EXPLORE_BONUS) - 1) * 100;
     const eff = Math.max(Math.floor(effPct) + 1, Math.ceil(need - EPS));
     if (eff > limit) return null;
     return { eff, ...cryptTar(spec, eff, costPct) };
@@ -70,21 +74,21 @@ export function nextCryptStep(spec, effPct, costPct, limit = 100000) {
   for (let eff = Math.floor(effPct) + 1; eff <= limit; eff++) {
     const t = cryptTar(spec, eff, costPct);
     if (t.tar < now.tar) return { eff, ...t };
-    if (max > 0 && eff - effPct > 20000) break;
+    if (eff - effPct > 20000) break;
   }
   return null;
 }
 
 /**
- * Olympian Sigils for a full Tartaros exploration. A Crypt's rewards come by
- * the health explored, `perStep` for each step's worth of it (T22
- * rewardStep), so a full Crypt pays the same whatever the Lava Oil — the
- * efficiency only changes the Oil. (Checked on Common Crypts' loot and
- * experience; not yet on a Tartaros exploration.)
+ * Olympian Sigils for a full Tartaros exploration: `perStep` (T22
+ * rewardStep) for every step of the Crypt's health, the last part-step
+ * counted whole — Tartaros 30 pays 57 × 102 = 5,814, Tartaros 25 40 × 76 =
+ * 3,040 (shared reports). They go by the health explored, so a full Crypt pays
+ * the same whatever the Lava Oil; the efficiency only changes the Oil.
  */
 export function cryptSigils(spec, perStep) {
   const [hp, , step] = spec;
-  return Math.round((hp / step) * perStep);
+  return Math.ceil(hp / step - EPS) * perStep;
 }
 
 /**

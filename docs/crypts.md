@@ -40,14 +40,23 @@ per-member estimate in [crypts.ts](../src/game-protocol/crypts.ts) and
 
 ## The rule
 
-Checked Dec 3 2026 on two real explorations by the same account.
+Checked Dec 3 2026: first on two explorations by one account, then on 121
+Crypt reports shared in chat (`research/tools/crypt-reports.mts`, see
+[Shared crypt reports](#shared-crypt-reports)).
 
-> steps = ⌈health ÷ (step × strike/tarPerStrike × 1.1 × (1 + efficiency))⌉
-> Tar = steps × step × (1 + cost)
+> strikes = ⌈health ÷ (strike × 1.1 × (1 + efficiency))⌉
+> Tar = ⌊strikes × tarPerStrike × (1 + cost)⌋
+
+- **Whole strikes, every kind of Crypt.** Epic Crypts too, though their
+  window's slider step is two strikes: 11 of 32 shared Epic reports used an odd
+  number of strikes (1, 7, 11, 13, 15, 17). Epic 20 at 340.4 % and −23 % used
+  19,635 Epic Tar, which is 15 strikes.
+- **The Tar is rounded down:** 30,541 for 30,541.5.
 
 **The 1.1** is the explore window's **"Bonus +10%"** button:
-- It sends the Crypt's maximum load at once (`maxOilCount` × cost); the left
-  button sends one step.
+- It sends the Crypt's maximum load at once. In shared reports that load is
+  `maxOilCount` rounded UP to whole strikes: Common 25 carries 63,000 (14
+  strikes), not 60,000. The left button sends one step.
 - The Tar the march doesn't need comes back.
 - A march that can't finish the Crypt spends its whole load.
 
@@ -59,28 +68,31 @@ Common is −44 %.
   have taken 2 steps, not 3.
 - "Chance to explore a Crypt twice" doesn't change the Tar.
 
-**What counts:** the city's lines plus the **exploring captain's own**:
-- **Carter** (captain 8, the only captain whose level and stars carry Crypt
-  lines): +1 % per level up to 300 %, and +5 … +70 % by star.
-- The gear he wears, its gems and enchantments.
-- His artifact (Torch of Olympus: level, star level and rolls).
+**What counts:**
+- The city's lines.
+- **The clan's research** (+30 % … +50 % per clan, Dec 2026). A report's own
+  effect list leaves it out, but the strikes need it: 53 of 71 full single-march
+  explorations fit the list plus the clan's current research. The misfits are
+  clan 5's first Seasonal Kingdom week and one October run, when the clan
+  research was lower; they fit the list alone.
+- The **exploring captain's own**:
+  - **Carter** (captain 8, the only captain whose level and stars carry Crypt
+    lines): +1 % per level up to 300 %, and +5 … +70 % by star.
+  - The gear he wears, its gems and enchantments.
+  - His artifact (Torch of Olympus: level, star level and rolls).
 
-The two explorations:
+The two first explorations:
 - **Common 15, Nov 27 2026** (`research/battle-reports/2026-11-27/f294.json`).
-  The march carried 3,920 (7,000 × 0.56) and used 1,120: 5 steps at 1,379 %.
-  The march's own effect list, summed with T20, gives exactly 1,379 %: research
-  210, title 10, gear 180, inserts 310, Carter level + stars 313, Torch 356.
-- **Common 10, Dec 3 2026.** 3 steps, 336 Tar, at about 1,390 %. The window
+  The march carried 3,920 (7,000 × 0.56) and used 1,120: 5 strikes at
+  1,379 %. The march's own effect list, summed with T20, gives exactly
+  1,379 %: research 210, title 10, gear 180, inserts 310, Carter level + stars
+  313, Torch 356.
+- **Common 10, Dec 3 2026.** 3 strikes, 336 Tar, at about 1,390 %. The window
   showed 112 (one step) and "Bonus +10% 1.68K" (3,000 × 0.56).
 
 The community table for Common 25 (799 % → 27,720 … 3,195 % → 7,560) is this
 rule with −44 % cost, row for row. The Rare and Epic tables that came with it
 reused Common's step counts and are wrong.
-
-**Not yet checked:**
-- Epic Crypts' rounding unit: whole steps of two strikes (built that way)
-  vs whole strikes.
-- A Tartaros exploration.
 
 ## Tartaros Crypts (Trials of Olympus, stage 4)
 
@@ -94,13 +106,14 @@ or cost line lists a Tartaros id, so:
 tracker is `{"tracker_type":"item_in_reward","item_id":702044}`.
 - Each Tartaros step's reward (T22 rewardStep) carries Sigils: 10 / 20 / 52 /
   76 / 102 / 119 for levels 10–35 (`crypts.sigils`).
-- Rewards go **by the health explored**, a step's worth at a time. The Nov 27
-  Common 15 report's loot was 74 items for 73 health-steps. The Dec 3 Level 10's
-  experience only fits per-health too: per strike it would need an ×80 bonus.
-- So a full Crypt pays health ÷ step × Sigils whatever the Oil, and efficiency
-  only lowers the Oil.
+- Rewards go **by the health explored**, a step's worth at a time, the last
+  part-step counted whole. Every full Tartaros report paid ⌈health ÷ step⌉ ×
+  Sigils: Tartaros 25 3,040 (40 × 76), 30 5,814 (57 × 102), 35 14,280
+  (120 × 119).
+- So a full Crypt pays the same whatever the Oil, and efficiency only lowers
+  the Oil.
 - The page ranks the levels by Sigils per 1,000 Lava Oil and marks the best one
-  for the reader's numbers. Still to check on a real Tartaros exploration.
+  for the reader's numbers.
 
 **The Olympian Sigil planner** (the Tartaros tab) takes the Sigils the reader
 still needs, remembered per browser. It shows:
@@ -163,5 +176,16 @@ counts stay battles only.
 **What each one carries:** the Crypt (its T7 id: kind and level), the load
 carried and the Tar used, and the march's whole effect list. That's the
 exploring captain's exact efficiency, an artifact on a benched captain
-included. It is what Epic rounding (step vs strike) and the Tartaros Sigils
-get checked against: the research file f294.json is the one decoded so far.
+included. 
+**Reading them:** `research/tools/crypt-reports.mts` takes a `tb-read sql` dump
+of the stored rows. It decodes each report (the march's target block, the Tar
+paid `[{tar: n}, {}, 1]`, the health explored `[{69: n}, {}, 1]`, the effect
+list) and checks the rule. The first 121 (Dec 3 2026) settled four things:
+- Epic rounds per strike.
+- The Tar rounds down.
+- The Bonus load rounds up to whole strikes.
+- The Sigils round up per health-step.
+
+They also showed that the clan's research counts. The Sigil count is in the
+rewards map (`702044`). Timed boosts (march field 16) carried no Crypt line in
+any of them.

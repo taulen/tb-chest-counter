@@ -153,9 +153,9 @@ export async function renderCryptsTool(mount) {
           esc(t("The Bonus button sends the Crypt's most Tar at once and explores 10% more; the Tar it doesn't need comes back.")),
           esc(t('The game rounds the Tar up to whole steps, so one percent short of a step costs the whole step.')),
           esc(t('Every efficiency line that reaches a Crypt adds up: the one for all Crypts plus the Common, Rare or Epic one.')),
-          esc(t('Epic Crypts are counted in whole steps of two strikes; not yet checked on an Epic exploration.')),
+          esc(t('Every Crypt is counted in whole strikes, Epic ones too (half of the step their window shows).')),
           esc(t('Tartaros Crypts get only the lines for all Crypts: no Common, Rare or Epic efficiency or cost reduction reaches them.')),
-          esc(t('A full Tartaros Crypt pays the same Olympian Sigils whatever the Lava Oil (they come by the health explored), so the best level is the one with the most Sigils per Lava Oil. Not yet checked on a Tartaros exploration.')),
+          esc(t('A full Tartaros Crypt pays the same Olympian Sigils whatever the Lava Oil (they come by the health explored), so the best level is the one with the most Sigils per Lava Oil.')),
         ]),
       })}
     </div>`;

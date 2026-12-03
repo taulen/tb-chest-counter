@@ -45,14 +45,21 @@ describe('cryptTar', () => {
     expect(cryptTar(COMMON_25, 799, -24).tar).toBe(37620);
   });
 
-  it('moves Epic Crypts in whole steps (two strikes)', () => {
-    // 675,000 / (8,000 × 1.1 × 17.5) = 4.38 → 5 steps of 8,000.
-    expect(cryptTar(EPIC_30, 1650, MAX_COST)).toEqual({ tar: 22400, steps: 5, marches: 1 });
+  it('takes Epic Crypts in whole STRIKES, not the two-strike steps of the window (shared reports)', () => {
+    // 675,000 / (4,000 × 1.1 × 17.5) = 8.77 → 9 strikes of 4,000.
+    expect(cryptTar(EPIC_30, 1650, MAX_COST)).toEqual({ tar: 20160, steps: 9, marches: 1 });
+    // A shared Epic 20 report: 340.4 % and −23 % used 19,635 Epic Tar — 15 strikes, an odd count.
+    expect(cryptTar([120000, 1700, 3500, 1700, 26000], 340.4, -23)).toEqual({ tar: 19635, steps: 15, marches: 1 });
   });
 
-  it('spends whole loads when one march cannot finish the Crypt', () => {
-    // 500 %: one 60,000 load explores 396,000; 93,300 left → 4 steps of 4,500.
-    expect(cryptTar(COMMON_25, 500, MAX_COST)).toEqual({ tar: Math.round(78000 * 0.56), steps: 17, marches: 2 });
+  it('rounds the Tar down (a shared Common 25 report: 30,541 for 30,541.5)', () => {
+    expect(cryptTar(COMMON_25, 811.5, -38.3).tar).toBe(30541);
+  });
+
+  it('spends whole loads when one march cannot finish the Crypt — the maximum rounded up to whole strikes', () => {
+    // 500 %: a load is 60,000 → 14 strikes (63,000, as shared reports carry), exploring 415,800;
+    // 73,500 left → 3 more strikes.
+    expect(cryptTar(COMMON_25, 500, MAX_COST)).toEqual({ tar: 42840, steps: 17, marches: 2 });
   });
 });
 
@@ -77,10 +84,13 @@ describe('nextCryptStep', () => {
 });
 
 describe('cryptSigils', () => {
-  it('pays a full Tartaros Crypt by its health, a step at a time', () => {
+  it('pays a full Tartaros Crypt by its health, a step at a time, the last part-step whole', () => {
     // Tartaros 35: 870,000 health, 7,300 a step, 119 Sigils a step.
-    expect(cryptSigils([870000, 7300, 7300, 7300, 95000], 119)).toBe(14182);
-    expect(cryptSigils([10500, 660, 660, 660, 6000], 10)).toBe(159);
+    // Shared reports: Tartaros 30 paid 5,814 (57 × 102), Tartaros 25 paid 3,040 (40 × 76).
+    expect(cryptSigils([405000, 7200, 7200, 7200, 62000], 102)).toBe(5814);
+    expect(cryptSigils([192000, 4850, 4850, 4850, 40000], 76)).toBe(3040);
+    expect(cryptSigils([870000, 7300, 7300, 7300, 95000], 119)).toBe(14280);
+    expect(cryptSigils([10500, 660, 660, 660, 6000], 10)).toBe(160);
   });
 });
 
