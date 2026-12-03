@@ -10022,6 +10022,26 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-who-state, .cr-who [data-cr-reset] { margin-left: auto; }
 .cr-who-state { font-size: 12.5px; font-weight: 600; color: var(--accent-green-soft-text); }
 .cr-grid { display: flex; flex-direction: column; gap: 12px; }
+/* The headline: total efficiency and cost per kind of Crypt, a card each
+   (picks that kind for the table). Four across, two on a phone. */
+.cr-kind-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cr-kind-card { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cr-kind-card:hover { border-color: var(--accent-gold-border); }
+.cr-kind-card.is-active { border-color: var(--accent-gold-border); box-shadow: inset 0 0 0 1px var(--accent-gold-border); }
+.cr-kind-card:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
+.cr-kind-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cr-kind-art { width: 36px; height: 36px; flex: none; object-fit: contain; }
+.cr-kind-name { overflow: hidden; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.cr-kind-eff { font-size: 26px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.cr-kind-card.is-active .cr-kind-eff { color: var(--accent-gold); }
+.cr-kind-sub { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.cr-adjust-note { margin: 0 0 12px; font-size: 12.5px; color: var(--text-secondary); }
+@media (max-width: 760px) {
+  .cr-kind-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-kind-eff { font-size: 22px; }
+  .cr-kind-art { width: 30px; height: 30px; }
+  .cr-kind-name { font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+}
 .cr-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .cr-row-label { display: flex; flex-direction: column; gap: 2px; padding-bottom: 9px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .cr-row-label small { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); }

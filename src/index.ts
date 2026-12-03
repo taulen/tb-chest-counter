@@ -16,6 +16,7 @@ import { DEFAULT_CONFIG } from './config/defaults.js';
 import { BUILD_INFO } from './utils/build-info.js';
 import { startGameArtSchedule } from './game-art/store.js';
 import { startGamePatchWatch } from './game-patch/watch.js';
+import { loadGameNames } from './game-protocol/static-data.js';
 
 /**
  * Two-line startup banner sized to fit whichever of the title /
@@ -125,6 +126,11 @@ async function main(): Promise<void> {
   // files (names, trees, art, client version) runs at once; one it can't
   // read alerts on System. See docs/game-patches.md.
   startGamePatchWatch();
+  // The game names, built (or read from disk) a few seconds after startup: a
+  // deploy that bumped NAMES_FORMAT rebuilds them here (≈ 10 s, once) instead
+  // of on the first page that asks — Tools → Crypts sat on that after two
+  // deploys (Dec 3 2026). Non-blocking; a failure is the patch watch's to report.
+  setTimeout(() => { void loadGameNames().catch(() => null); }, 5_000).unref?.();
 
   if (dashboardOnly) {
     // Dashboard-only mode: no scanning. startWebServer

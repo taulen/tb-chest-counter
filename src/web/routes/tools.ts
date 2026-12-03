@@ -162,9 +162,13 @@ export function createToolsRouter(): Router {
   router.get('/crypts', async (req, res) => {
     const clanId = req.clanId!;
     // The names as built — no round trip to the game's versions endpoint on
-    // every load; only a server without them yet (a new format) builds once.
+    // every load. A copy from an older format that already has the Crypts is
+    // served as it is while the new one builds in the background (index.ts
+    // starts that build at startup too); only a server with no Crypts at all
+    // waits for it.
     let names = cachedGameNames();
-    if (!names?.crypts || (names.format ?? 0) < NAMES_FORMAT) names = await loadGameNames().catch(() => names);
+    if (!names?.crypts) names = await loadGameNames().catch(() => names);
+    else if ((names.format ?? 0) < NAMES_FORMAT) void loadGameNames().catch(() => null);
     const families = cryptFamilies(names);
     if (!families.length) {
       res.status(503).json({ error: 'Crypt data is not available yet' });

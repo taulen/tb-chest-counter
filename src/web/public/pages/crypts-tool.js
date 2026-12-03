@@ -120,11 +120,19 @@ export async function renderCryptsTool(mount) {
       <section class="ui-tile tool-tile cr-setup" aria-labelledby="cr-setup-title">
         <div class="ui-tile-head">
           <h2 class="ui-tile-title" id="cr-setup-title">${esc(t('Your Crypt captain'))}</h2>
-          <span class="ui-sub">${esc(t("Efficiency and exploration cost, as the exploring captain's Statistics list them"))}</span>
+          <span class="ui-sub">${esc(t('Your efficiency for each kind of Crypt'))}</span>
         </div>
         <div class="cr-who" data-cr-who></div>
         <div data-cr-hero></div>
-        <div class="cr-grid" data-cr-grid></div>
+        <ul class="cr-kind-cards" data-cr-kind-cards></ul>
+        ${foldHtml({
+          key: 'crypts-adjust',
+          title: esc(t('Adjust the numbers')),
+          // Open when there is no scan to start from: the boxes are the way in.
+          open: !cr.scan,
+          inset: true,
+          body: `<p class="cr-adjust-note">${esc(t("Efficiency and exploration cost, as the exploring captain's Statistics list them"))}</p><div class="cr-grid" data-cr-grid></div>`,
+        })}
         <div data-cr-sources></div>
       </section>
       <section class="ui-tile tool-tile cr-result" aria-labelledby="cr-result-title">
@@ -265,8 +273,38 @@ function paintSources(root) {
   el.innerHTML = foldHtml({ key: 'crypts-sources', title: esc(t('Where the numbers come from')), body, inset: true });
 }
 
+/** A kind's totals: the lines for every Crypt plus its own. */
+function totalsFor(family) {
+  const i = FAMILIES.indexOf(family) + 1;
+  return {
+    eff: (Number(cr.values.eff[0]) || 0) + (Number(cr.values.eff[i]) || 0),
+    cost: (Number(cr.values.cost[0]) || 0) + (Number(cr.values.cost[i]) || 0),
+  };
+}
+
+/**
+ * The headline: the reader's total efficiency and cost for each kind of
+ * Crypt, as big cards with the Crypt's picture — the sums nobody should have
+ * to do in their head. A card picks that kind for the table below.
+ */
+function paintKindCards(root) {
+  root.querySelector('[data-cr-kind-cards]').innerHTML = cr.families.map((f) => {
+    const { eff, cost } = totalsFor(f.family);
+    const on = f.family === cr.family;
+    return `
+      <li>
+        <button type="button" class="cr-kind-card${on ? ' is-active' : ''}" aria-pressed="${on}" data-cr-family="${esc(f.family)}">
+          <span class="cr-kind-head">${art(f.icon, 'cr-kind-art')}<span class="cr-kind-name">${esc(FAMILY_LABEL[f.family]())}</span></span>
+          <span class="cr-kind-eff">${esc(pct(eff))}</span>
+          <span class="cr-kind-sub">${esc(t('efficiency · {cost} cost', { cost: pct(cost) }))}</span>
+        </button>
+      </li>`;
+  }).join('');
+}
+
 /** The kinds of Crypt, each with its Tar's picture (the kit's segmented control, which takes no pictures). */
 function paintFamily(root) {
+  paintKindCards(root);
   root.querySelector('[data-cr-kinds]').innerHTML = `
     <div class="ui-seg" role="group" aria-label="${esc(t('Kind of Crypt'))}">
       ${cr.families.map((f) => {
@@ -463,6 +501,7 @@ function wire(root) {
     cr.values[what][i] = Number.isFinite(v) ? Math.max(-100, Math.min(100000, v)) : 0;
     if (!cr.scan) save(TYPED_KEY, JSON.stringify(cr.values));
     paintWho(root);
+    paintKindCards(root);
     paintTable(root);
   });
   root.addEventListener('click', (e) => {
@@ -478,6 +517,7 @@ function wire(root) {
       cr.values = structuredClone(cr.scan);
       paintWho(root);
       paintGrid(root);
+      paintKindCards(root);
       paintTable(root);
     }
   });

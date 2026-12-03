@@ -135,10 +135,19 @@ each family's Crypt on the map (T7 f5), its Tar (T8 f6), the Olympian Sigil,
 plus Carter's portrait and his artifact's icon. Nothing shows while the art
 isn't extracted.
 
-**Loading:** /api/tools/crypts reads the names the server holds
-(`cachedGameNames`). It only builds them (≈ 10 s, once per patch or format)
-when they're missing or older than NAMES_FORMAT, never with a round trip to
-the game's versions endpoint on every load.
+**Loading:** /api/tools/crypts never waits for a names rebuild it doesn't need:
+- It reads the names the server holds (`cachedGameNames`), with no round trip
+  to the game's versions endpoint.
+- A copy from an older NAMES_FORMAT that already has `crypts` is served as it
+  is, while the new one builds in the background.
+- index.ts also starts that build 5 s after startup, so a deploy that bumps the
+  format (≈ 10 s build) is ready before the first visit.
+- Only a server with no Crypts at all waits.
+
+**The page:** the captain card leads with four kind cards (Common / Rare / Epic
+/ Tartaros), each the reader's total efficiency and cost for that kind; a card
+picks the kind for the table. The eight boxes laid out like the game's lines
+fold under "Adjust the numbers", open when there's no scan to start from.
 
 ## Shared crypt reports
 

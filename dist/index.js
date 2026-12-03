@@ -13,6 +13,7 @@ const defaults_js_1 = require("./config/defaults.js");
 const build_info_js_1 = require("./utils/build-info.js");
 const store_js_1 = require("./game-art/store.js");
 const watch_js_1 = require("./game-patch/watch.js");
+const static_data_js_1 = require("./game-protocol/static-data.js");
 /**
  * Two-line startup banner sized to fit whichever of the title /
  * build-info subtitle is wider. The subtitle pulls from BUILD_INFO so
@@ -110,6 +111,11 @@ async function main() {
     // files (names, trees, art, client version) runs at once; one it can't
     // read alerts on System. See docs/game-patches.md.
     (0, watch_js_1.startGamePatchWatch)();
+    // The game names, built (or read from disk) a few seconds after startup: a
+    // deploy that bumped NAMES_FORMAT rebuilds them here (≈ 10 s, once) instead
+    // of on the first page that asks — Tools → Crypts sat on that after two
+    // deploys (Dec 3 2026). Non-blocking; a failure is the patch watch's to report.
+    setTimeout(() => { void (0, static_data_js_1.loadGameNames)().catch(() => null); }, 5_000).unref?.();
     if (dashboardOnly) {
         // Dashboard-only mode: no scanning. startWebServer
         // already logs "Web dashboard running at http://localhost:..." so
