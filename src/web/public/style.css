@@ -10063,6 +10063,7 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-col-saves { width: 20%; }
 .cr-tar { font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .cr-next { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cr-next-cost { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .cr-table .mrow-sub { display: block; }
 /* The Crypt captain the estimate went with: portrait, level, stars, his artifact. */
 .cr-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }

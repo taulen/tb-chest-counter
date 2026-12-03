@@ -345,7 +345,9 @@ function paintTable(root) {
         <td data-role="primary" class="num"><span class="cr-tar">${esc(num(now.tar))}</span>${marches}</td>
         ${sigilCell}
         <td${withSigils ? '' : ' data-role="metric"'} data-label="${esc(t('Next step'))}" class="num">${nextCell}</td>
-        <td class="num" data-label="${esc(t('Saves'))}">${next ? esc(num(now.tar - next.tar)) : '—'}</td>
+        <td class="num" data-label="${esc(t('Next cost'))}">${next
+          ? `<span class="cr-next-cost">${esc(num(next.tar))}</span><span class="mrow-sub">${esc(t('saves {n}', { n: num(now.tar - next.tar) }))}</span>`
+          : '—'}</td>
       </tr>`;
   }).join('');
   root.querySelector('[data-cr-table]').innerHTML = `
@@ -356,7 +358,7 @@ function paintTable(root) {
         <th class="num"><span class="cr-th">${art(fam.tarIcon, 'cr-th-icon')}${esc(tar)}</span></th>
         ${withSigils ? `<th class="num"><span class="cr-th">${art(cr.sigilIcon, 'cr-th-icon')}${esc(t('Olympian Sigils a Crypt'))}</span></th>` : ''}
         <th class="num">${esc(t('Next step'))}</th>
-        <th class="num">${esc(t('Saves'))}</th>
+        <th class="num">${esc(t('Next cost'))}</th>
       </tr></thead>
       <tbody>${body}</tbody>
     </table>`;
