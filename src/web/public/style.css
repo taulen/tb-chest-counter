@@ -10034,7 +10034,7 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-sources-table { width: 100%; }
 .cr-sources-table th[scope="row"] { font-size: 13px; font-weight: 500; letter-spacing: 0; text-align: left; text-transform: none; color: var(--text-primary); }
 .cr-sources-cost > * { border-top: 1px solid var(--border); }
-.cr-sources-note, .cr-total { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.cr-sources-note { margin: 0; font-size: 13px; color: var(--text-secondary); }
 .cr-result .ui-seg { align-self: flex-start; }
 .cr-table { width: 100%; table-layout: fixed; }
 .cr-col-level { width: 28%; }
@@ -10044,6 +10044,29 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-tar { font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .cr-next { font-weight: 700; font-variant-numeric: tabular-nums; }
 .cr-table .mrow-sub { display: block; }
+/* The Crypt captain the estimate went with: portrait, level, stars, his artifact. */
+.cr-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
+.cr-hero-portrait { width: 64px; height: 64px; flex: none; border: 1px solid var(--accent-gold-border); border-radius: 12px; object-fit: cover; }
+.cr-hero-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cr-hero-text strong { font-size: 17px; font-weight: 800; color: var(--text-primary); }
+.cr-hero-meta { font-size: 12.5px; color: var(--text-secondary); }
+.cr-hero-stars { letter-spacing: 1px; color: var(--accent-gold); }
+.cr-hero-art { display: flex; align-items: center; gap: 10px; margin-left: auto; padding: 6px 12px 6px 8px; border-radius: 10px; background: var(--subtle-bg); }
+.cr-hero-art-icon { width: 40px; height: 40px; flex: none; object-fit: contain; }
+.cr-hero-art strong { display: block; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.cr-hero-art span { font-size: 12px; color: var(--text-secondary); }
+/* The kinds, each with its Tar's picture. */
+.cr-kinds .ui-seg-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cr-seg-icon { width: 20px; height: 20px; flex: none; object-fit: contain; }
+/* The kind of Crypt as the map draws it. */
+.cr-banner { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.cr-banner-art { width: 72px; height: 72px; flex: none; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
+.cr-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cr-banner-title { margin: 0; font-size: 20px; font-weight: 800; color: var(--text-primary); }
+.cr-banner-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.cr-banner-tar { width: 22px; height: 22px; flex: none; object-fit: contain; }
+.cr-th { display: inline-flex; align-items: center; gap: 6px; }
+.cr-th-icon { width: 18px; height: 18px; flex: none; object-fit: contain; }
 .cr-table.has-sigils .cr-col-level { width: 30%; }
 .cr-table.has-sigils .cr-col-tar,
 .cr-table.has-sigils .cr-col-sigils,
@@ -10059,6 +10082,51 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   .cr-cell-label { font-size: 11px; letter-spacing: 0; text-transform: none; }
   .cr-input > span { display: none; }
   .cr-result .ui-seg { flex-wrap: wrap; }
+  .cr-hero-art { margin-left: 0; }
+  .cr-banner-art { width: 56px; height: 56px; }
+  .cr-banner-title { font-size: 18px; }
+}
+
+/* Tools → Crypts, Tartaros: the Olympian Sigil planner. The answer first (a
+   hero card), then a card per level: Crypts, Lava Oil, a bar of Oil per Sigil
+   (the kit's .ui-bar; gold on the best card). */
+.crypts-tool .cr-planner { display: flex; flex-direction: column; gap: 14px; }
+.cr-need { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cr-need-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.cr-need-icon { width: 26px; height: 26px; flex: none; object-fit: contain; }
+.cr-need .input { width: 160px; min-height: 40px; font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.cr-plan { display: flex; flex-direction: column; gap: 12px; }
+.cr-plan-hero { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--accent-gold-border); border-radius: 14px; background: var(--bg-elevated); }
+.cr-plan-hero-art { width: 80px; height: 80px; flex: none; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
+.cr-plan-hero-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cr-plan-hero-level { font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--accent-gold); }
+.cr-plan-hero-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; color: var(--text-primary); }
+.cr-plan-hero-line strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+.cr-plan-dot { color: var(--text-muted); }
+.cr-plan-hero-sub { font-size: 12.5px; color: var(--text-secondary); }
+.cr-plan-oil-icon { width: 20px; height: 20px; flex: none; object-fit: contain; }
+.cr-plan-trade { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--subtle-bg); font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.cr-plan-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cr-plan-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
+.cr-plan-card.is-best { border-color: var(--accent-gold-border); }
+.cr-plan-card.is-best .ui-bar-fill { background: var(--accent-gold); }
+.cr-plan-level { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
+.cr-plan-big { font-size: 28px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.cr-plan-card.is-best .cr-plan-big { color: var(--accent-gold); }
+.cr-plan-unit { font-size: 12.5px; color: var(--text-secondary); }
+.cr-plan-oil { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.cr-oil-bar { height: 8px; margin-top: 6px; }
+.cr-plan-per { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cr-plan-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.cr-tag { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--text-secondary); }
+.cr-tag.is-gold { border-color: var(--accent-gold-border); color: var(--accent-gold); }
+.cr-plan-small { margin: 0; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 760px) {
+  .cr-plan-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-plan-hero { gap: 12px; padding: 12px; }
+  .cr-plan-hero-art { width: 56px; height: 56px; }
+  .cr-plan-hero-level { font-size: 22px; }
+  .cr-need .input { width: 100%; }
 }
 
 /* ─── Tools → Rewards ────────────────────────────────────────────────

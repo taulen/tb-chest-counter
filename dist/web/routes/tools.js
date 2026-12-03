@@ -138,7 +138,11 @@ function createToolsRouter() {
      */
     router.get('/crypts', async (req, res) => {
         const clanId = req.clanId;
-        const names = await (0, static_data_js_1.loadGameNames)().catch(() => (0, static_data_js_1.cachedGameNames)());
+        // The names as built — no round trip to the game's versions endpoint on
+        // every load; only a server without them yet (a new format) builds once.
+        let names = (0, static_data_js_1.cachedGameNames)();
+        if (!names?.crypts || (names.format ?? 0) < static_data_js_1.NAMES_FORMAT)
+            names = await (0, static_data_js_1.loadGameNames)().catch(() => names);
         const families = (0, crypt_estimate_js_1.cryptFamilies)(names);
         if (!families.length) {
             res.status(503).json({ error: 'Crypt data is not available yet' });
@@ -149,6 +153,7 @@ function createToolsRouter() {
         const link = links.find((l) => l.playerId === asked) ?? (0, account_invite_repo_js_1.mainLink)(req.user.id, clanId);
         res.json({
             families,
+            sigilIcon: names?.crypts?.art?.sigil?.icon ?? null,
             players: links.map((l) => ({ playerId: l.playerId, name: l.playerName })),
             player: link ? { playerId: link.playerId, name: link.playerName, estimate: (0, crypt_estimate_js_1.cryptEstimate)(clanId, link.playerId, names) } : null,
         });

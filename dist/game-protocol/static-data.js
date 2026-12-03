@@ -260,9 +260,10 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * discount per level, from T14; 23: clanBuildings — the clan buildings' icons,
  * production modes and the Clan Altar, for My Clan → Buildings; 24: crypts —
  * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
- * for Tools → Crypts); a cached file with an older format is rebuilt.
+ * for Tools → Crypts; 25: their pictures — each kind's Crypt, its Tar, the
+ * Olympian Sigil); a cached file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 24;
+exports.NAMES_FORMAT = 25;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',

@@ -21,8 +21,11 @@ import {
 
 export interface CryptFamilyView {
   family: CryptFamily;
-  /** The game's name of the Tar it takes ("Tar", "Rare Tar", "Epic Tar"). */
+  /** The game's name of the Tar it takes ("Tar", "Rare Tar", "Epic Tar", "Lava Oil"). */
   tar: string;
+  /** Sprite names: the family's Crypt on the map, its Tar. */
+  icon: string | null;
+  tarIcon: string | null;
   levels: Array<{ level: number; spec: CryptSpec; sigils?: number }>;
 }
 
@@ -34,6 +37,8 @@ export function cryptFamilies(names: GameNames | null): CryptFamilyView[] {
     .map((family) => ({
       family,
       tar: names?.gifts?.[String(CRYPT_TAR[family])]?.chest ?? '',
+      icon: crypts.art?.crypts?.[family]?.icon ?? null,
+      tarIcon: crypts.art?.tar?.[family]?.icon ?? null,
       levels: Object.entries(crypts.families[family] ?? {})
         .map(([level, spec]) => {
           // Tartaros: Olympian Sigils per step of health explored.
@@ -50,8 +55,8 @@ export interface CryptEstimate {
   readAt: string;
   gameDate: string;
   city: CryptBonus;
-  captain: { id: number; name: string; level: number; stars: number; inLineup: boolean; parts: CaptainCryptParts } | null;
-  artifact: { type: number; name: string; level: number; star: number; inLineup: boolean; lastSeen: string; bonus: CryptBonus } | null;
+  captain: { id: number; name: string; icon: string | null; level: number; stars: number; inLineup: boolean; parts: CaptainCryptParts } | null;
+  artifact: { type: number; name: string; icon: string | null; level: number; star: number; inLineup: boolean; lastSeen: string; bonus: CryptBonus } | null;
   /** Efficiency and cost per kind of Crypt: what the calculator starts from. */
   totals: Record<CryptFamily, { eff: number; cost: number }>;
 }
@@ -74,6 +79,7 @@ export function cryptEstimate(clanId: number, playerId: number, names: GameNames
       best = weight;
       captain = {
         id: c.captainId, name: names?.captains?.[String(c.captainId)]?.name ?? `#${c.captainId}`,
+        icon: names?.captains?.[String(c.captainId)]?.icon || null,
         level: c.level, stars: c.stars, inLineup: c.slot > 0, parts,
       };
     }
@@ -88,7 +94,7 @@ export function cryptEstimate(clanId: number, playerId: number, names: GameNames
     if (weight > best) {
       best = weight;
       artifact = {
-        type: a.artifactType, name: type?.name ?? `#${a.artifactType}`, level: a.level, star: a.star,
+        type: a.artifactType, name: type?.name ?? `#${a.artifactType}`, icon: type?.icon || null, level: a.level, star: a.star,
         inLineup: a.inLineup, lastSeen: a.lastSeen, bonus,
       };
     }

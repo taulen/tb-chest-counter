@@ -12,6 +12,7 @@ exports.CRYPT_FAMILIES = ['common', 'rare', 'epic', 'tartaros'];
 /** The Tar item each kind of Crypt is explored with (Lava Oil for Tartaros). */
 exports.CRYPT_TAR = { common: 13, rare: 34, epic: 32, tartaros: 702021 };
 const TABLE_MAP_OBJECTS = 7;
+const TABLE_GIFT_TYPES = 8;
 const TABLE_HERO_LEVELS = 10;
 const TABLE_EQUIPMENT = 11;
 const TABLE_EFFECTS = 20;
@@ -67,6 +68,23 @@ function buildCrypts(tables, str, vec) {
     const families = { common: {}, rare: {}, epic: {}, tartaros: {} };
     const regular = { common: new Set(), rare: new Set(), epic: new Set(), tartaros: new Set() };
     const sigils = {};
+    const art = { crypts: {}, tar: {} };
+    // A visual's icon: a string, or one per look ({"1": "…"}) — the first.
+    const iconOf = (ref) => {
+        try {
+            const v = JSON.parse(str(ref) ?? '{}').icon;
+            const name = typeof v === 'string' ? v : v && typeof v === 'object' ? Object.values(v)[0] : null;
+            return typeof name === 'string' && name ? name : null;
+        }
+        catch {
+            return null;
+        }
+    };
+    const items = tables.get(TABLE_GIFT_TYPES) ?? {};
+    const itemIcon = (id) => {
+        const row = items[String(id)];
+        return Array.isArray(row) ? iconOf(row[6]) : null;
+    };
     for (const family of exports.CRYPT_FAMILIES) {
         for (const [level, specs] of [...byLevel[family]].sort((a, b) => a[0] - b[0])) {
             const [key, ids] = [...specs].sort((a, b) => b[1].length - a[1].length || a[1][0] - b[1][0])[0];
@@ -78,8 +96,19 @@ function buildCrypts(tables, str, vec) {
             const n = isObj(reward) ? num(reward[String(exports.OLYMPIAN_SIGIL)]) : null;
             if (family === 'tartaros' && n)
                 sigils[String(level)] = n;
+            // The family's picture: its highest regular Crypt's (they share one).
+            const atom = atoms[String(ids[0])];
+            const pic = Array.isArray(atom) ? iconOf(atom[5]) : null;
+            if (pic)
+                art.crypts[family] = { icon: pic };
         }
+        const tarIcon = itemIcon(exports.CRYPT_TAR[family]);
+        if (tarIcon)
+            art.tar[family] = { icon: tarIcon };
     }
+    const sigilIcon = itemIcon(exports.OLYMPIAN_SIGIL);
+    if (sigilIcon)
+        art.sigil = { icon: sigilIcon };
     // Which Crypts a line reaches: every one (no target, or every family's
     // listed) or each family it lists. A line aimed at a handful of event Crypts
     // is left out.
@@ -159,17 +188,17 @@ function buildCrypts(tables, str, vec) {
                 (captainStars[id] ??= {})[star] = sr[6];
         }
     }
-    const items = {};
+    const gear = {};
     for (const [id, row] of Object.entries(tables.get(TABLE_EQUIPMENT) ?? {}))
         if (Array.isArray(row) && hasLines(row[6]))
-            items[id] = row[6];
+            gear[id] = row[6];
     const inserts = {};
     for (const [id, row] of Object.entries(tables.get(exports.TABLE_INSERT_EFFECTS) ?? {}))
         if (Array.isArray(row) && hasLines(row[4]))
             inserts[id] = row[4];
     if (!exports.CRYPT_FAMILIES.some((f) => Object.keys(families[f]).length))
         return undefined;
-    return { families, effects, captainLevels, captainStars, sigils, items, inserts };
+    return { families, effects, captainLevels, captainStars, sigils, art, items: gear, inserts };
 }
 const emptyBonus = () => ({ eff: [0, 0, 0, 0, 0], cost: [0, 0, 0, 0, 0] });
 exports.emptyBonus = emptyBonus;

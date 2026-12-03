@@ -16,12 +16,15 @@
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
 import { t, tn, tGame } from '../lib/i18n.js';
-import { asList, errorStateHtml, foldHtml, notesHtml, refusalText, segHtml, wireRetry } from '../lib/ui-kit.js';
+import { asList, barHtml, errorStateHtml, foldHtml, notesHtml, refusalText, statTileHtml, statTilesHtml, wireRetry } from '../lib/ui-kit.js';
+import { gameArtUrl, loadGameArt } from '../lib/game-art.js';
 import { cryptSigils, cryptTar, nextCryptStep } from '../lib/crypt-tar.js';
+import { formatCompact } from '../lib/ancient-planner.js';
 
 /** Per-browser conveniences only. */
 const FAMILY_KEY = 'tbcc.crypts.family.v1';
 const TYPED_KEY = 'tbcc.crypts.typed.v1';
+const NEED_KEY = 'tbcc.crypts.sigils-needed.v1';
 
 const FAMILIES = ['common', 'rare', 'epic', 'tartaros'];
 const FAMILY_LABEL = { common: () => t('Common'), rare: () => t('Rare'), epic: () => t('Epic'), tartaros: () => t('Tartaros') };
@@ -77,11 +80,18 @@ function typedValues() {
   return null;
 }
 
+/** One of the game's pictures, or nothing while the art isn't there (never a stand-in). */
+function art(name, cls, alt = '') {
+  const url = gameArtUrl(name);
+  return url ? `<img class="${cls}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy" decoding="async">` : '';
+}
+
 const sameValues = (a, b) => !!a && !!b && a.eff.every((v, i) => v === b.eff[i]) && a.cost.every((v, i) => v === b.cost[i]);
 
 function apply(data) {
   cr.players = asList(data?.players);
   cr.player = data?.player ?? null;
+  cr.sigilIcon = data?.sigilIcon ?? null;
   cr.scan = scanValues(cr.player?.estimate);
   cr.values = cr.scan ? structuredClone(cr.scan) : (typedValues() ?? zeros());
 }
@@ -90,7 +100,8 @@ export async function renderCryptsTool(mount) {
   mount.innerHTML = `<p class="muted-copy">${esc(t('Loading…'))}</p>`;
   let data = null;
   try {
-    data = await api('/tools/crypts');
+    // The game's pictures ride along; the page works without them.
+    [data] = await Promise.all([api('/tools/crypts'), loadGameArt().catch(() => null)]);
   } catch (err) {
     if (err?.name === 'UnauthenticatedError' || err?.name === 'AbortError') throw err;
     data = null;
@@ -102,7 +113,7 @@ export async function renderCryptsTool(mount) {
     return;
   }
   const saved = load(FAMILY_KEY, 'common');
-  cr = { families, family: families.some((f) => f.family === saved) ? saved : families[0].family };
+  cr = { families, family: families.some((f) => f.family === saved) ? saved : families[0].family, need: Math.max(0, Number(load(NEED_KEY, '0')) || 0) };
   apply(data);
   mount.innerHTML = `
     <div class="crypts-tool">
@@ -112,26 +123,33 @@ export async function renderCryptsTool(mount) {
           <span class="ui-sub">${esc(t("Efficiency and exploration cost, as the exploring captain's Statistics list them"))}</span>
         </div>
         <div class="cr-who" data-cr-who></div>
+        <div data-cr-hero></div>
         <div class="cr-grid" data-cr-grid></div>
         <div data-cr-sources></div>
       </section>
       <section class="ui-tile tool-tile cr-result" aria-labelledby="cr-result-title">
         <div class="ui-tile-head">
-          <h2 class="ui-tile-title" id="cr-result-title">${esc(t('Tar for a full exploration'))}</h2>
+          <h2 class="ui-tile-title" id="cr-result-title">${esc(t('How much Tar will I use?'))}</h2>
           <span class="ui-sub">${esc(t('With the Bonus button (+10%), and the next step down'))}</span>
         </div>
-        <div data-cr-kinds></div>
-        <p class="cr-total" data-cr-total></p>
+        <div class="cr-kinds" data-cr-kinds></div>
+        <div class="cr-banner" data-cr-banner></div>
+        <div data-cr-stats></div>
         <div class="tool-tile-table" data-cr-table></div>
       </section>
-      ${notesHtml([
-        esc(t("The Bonus button sends the Crypt's most Tar at once and explores 10% more; the Tar it doesn't need comes back.")),
-        esc(t('The game rounds the Tar up to whole steps, so one percent short of a step costs the whole step.')),
-        esc(t('Every efficiency line that reaches a Crypt adds up: the one for all Crypts plus the Common, Rare or Epic one.')),
-        esc(t('Epic Crypts are counted in whole steps of two strikes; not yet checked on an Epic exploration.')),
-        esc(t('Tartaros Crypts get only the lines for all Crypts: no Common, Rare or Epic efficiency or cost reduction reaches them.')),
-        esc(t('A full Tartaros Crypt pays the same Olympian Sigils whatever the Lava Oil (they come by the health explored), so the best level is the one with the most Sigils per Lava Oil. Not yet checked on a Tartaros exploration.')),
-      ])}
+      <section class="ui-tile tool-tile cr-planner" data-cr-planner hidden></section>
+      ${foldHtml({
+        key: 'crypts-how',
+        title: esc(t('How it works')),
+        body: notesHtml([
+          esc(t("The Bonus button sends the Crypt's most Tar at once and explores 10% more; the Tar it doesn't need comes back.")),
+          esc(t('The game rounds the Tar up to whole steps, so one percent short of a step costs the whole step.')),
+          esc(t('Every efficiency line that reaches a Crypt adds up: the one for all Crypts plus the Common, Rare or Epic one.')),
+          esc(t('Epic Crypts are counted in whole steps of two strikes; not yet checked on an Epic exploration.')),
+          esc(t('Tartaros Crypts get only the lines for all Crypts: no Common, Rare or Epic efficiency or cost reduction reaches them.')),
+          esc(t('A full Tartaros Crypt pays the same Olympian Sigils whatever the Lava Oil (they come by the health explored), so the best level is the one with the most Sigils per Lava Oil. Not yet checked on a Tartaros exploration.')),
+        ]),
+      })}
     </div>`;
   paintAll(mount);
   wire(mount);
@@ -139,6 +157,7 @@ export async function renderCryptsTool(mount) {
 
 function paintAll(root) {
   paintWho(root);
+  paintHero(root);
   paintGrid(root);
   paintSources(root);
   paintFamily(root);
@@ -165,6 +184,30 @@ function paintWho(root) {
     ? `<span class="cr-who-state">✓ ${esc(t('From the scan'))}</span>`
     : `<button type="button" class="btn btn-sm" data-cr-reset>↺ ${esc(t('Reset to the scan'))}</button>`;
   el.innerHTML = `${name}<span class="cr-who-read" title="${esc(formatDate(est.readAt))}">${esc(t('read {when}', { when: formatRelativeTime(est.readAt) }))}</span>${state}`;
+}
+
+/** The Crypt captain the estimate went with: his portrait, level, stars, and the artifact he's taken to wear. */
+function paintHero(root) {
+  const el = root.querySelector('[data-cr-hero]');
+  const est = cr.player?.estimate;
+  const c = est?.captain;
+  if (!c) {
+    el.innerHTML = '';
+    return;
+  }
+  const a = est.artifact;
+  el.innerHTML = `
+    <div class="cr-hero">
+      ${art(c.icon, 'cr-hero-portrait')}
+      <div class="cr-hero-text">
+        <strong>${esc(tGame(c.name))}</strong>
+        <span class="cr-hero-meta">${esc(t('Level {n}', { n: c.level }))}${c.stars ? ` · <span class="cr-hero-stars" aria-label="${c.stars}★">${'★'.repeat(Math.min(c.stars, 10))}</span>` : ''}</span>
+      </div>
+      ${a ? `<div class="cr-hero-art">
+        ${art(a.icon, 'cr-hero-art-icon')}
+        <div><strong>${esc(tGame(a.name))}</strong><span>${esc(t('Level {n}', { n: a.level }))} · ★${a.star}</span></div>
+      </div>` : ''}
+    </div>`;
 }
 
 /** The eight numbers, laid out like the game's lines. */
@@ -222,13 +265,15 @@ function paintSources(root) {
   el.innerHTML = foldHtml({ key: 'crypts-sources', title: esc(t('Where the numbers come from')), body, inset: true });
 }
 
+/** The kinds of Crypt, each with its Tar's picture (the kit's segmented control, which takes no pictures). */
 function paintFamily(root) {
-  root.querySelector('[data-cr-kinds]').innerHTML = segHtml({
-    label: t('Kind of Crypt'),
-    items: cr.families.map((f) => ({ value: f.family, label: FAMILY_LABEL[f.family]() })),
-    current: cr.family,
-    attr: 'cr-family',
-  });
+  root.querySelector('[data-cr-kinds]').innerHTML = `
+    <div class="ui-seg" role="group" aria-label="${esc(t('Kind of Crypt'))}">
+      ${cr.families.map((f) => {
+        const on = f.family === cr.family;
+        return `<button type="button" class="ui-seg-btn${on ? ' is-active' : ''}" aria-pressed="${on}" data-cr-family="${esc(f.family)}">${art(f.tarIcon, 'cr-seg-icon')}${esc(FAMILY_LABEL[f.family]())}</button>`;
+      }).join('')}
+    </div>`;
 }
 
 function paintTable(root) {
@@ -245,14 +290,16 @@ function paintTable(root) {
     return { level, now, next, paid, perK: paid && now.tar ? (paid * 1000) / now.tar : 0 };
   });
   const best = withSigils ? rows.reduce((a, r) => (r.perK > (a?.perK ?? 0) ? r : a), null) : null;
-  const body = rows.map(({ level, now, next, paid, perK }) => {
+  paintBanner(root, fam, eff, cost, rows, best);
+  paintPlanner(root, fam, rows, eff);
+  const body = rows.map(({ level, now, next, paid }) => {
     const marches = now.marches > 1 ? `<span class="mrow-sub">${esc(tn(now.marches, '{n} march', '{n} marches'))}</span>` : '';
     const nextCell = next
       ? `<span class="cr-next">${esc(pct(next.eff))}</span><span class="mrow-sub">${esc(t('+{pct} more', { pct: pct(next.eff - eff) }))}</span>`
       : `<span class="mrow-sub">${esc(t('One step already'))}</span>`;
     const isBest = best && best.level === level;
     const sigilCell = withSigils
-      ? `<td data-role="metric" class="num" data-label="${esc(t('Olympian Sigils per 1,000'))}"><span class="cr-perk">${isBest ? '★ ' : ''}${esc((Math.round(perK * 10) / 10).toLocaleString())}</span><span class="mrow-sub">${esc(t('{n} a Crypt', { n: num(paid) }))}</span>${isBest ? `<span class="cr-best">${esc(t('Most Sigils per Lava Oil'))}</span>` : ''}</td>`
+      ? `<td data-role="metric" class="num" data-label="${esc(t('Olympian Sigils a Crypt'))}"><span class="cr-perk">${isBest ? '★ ' : ''}${esc(num(paid))}</span>${isBest ? `<span class="cr-best">${esc(t('Most Sigils per Lava Oil'))}</span>` : ''}</td>`
       : '';
     return `
       <tr${isBest ? ' class="is-best"' : ''}>
@@ -268,18 +315,147 @@ function paintTable(root) {
       <colgroup><col class="cr-col-level"><col class="cr-col-tar">${withSigils ? '<col class="cr-col-sigils">' : ''}<col class="cr-col-next"><col class="cr-col-saves"></colgroup>
       <thead><tr>
         <th>${esc(t('Crypt'))}</th>
-        <th class="num">${esc(tar)}</th>
-        ${withSigils ? `<th class="num">${esc(t('Olympian Sigils per 1,000'))}</th>` : ''}
+        <th class="num"><span class="cr-th">${art(fam.tarIcon, 'cr-th-icon')}${esc(tar)}</span></th>
+        ${withSigils ? `<th class="num"><span class="cr-th">${art(cr.sigilIcon, 'cr-th-icon')}${esc(t('Olympian Sigils a Crypt'))}</span></th>` : ''}
         <th class="num">${esc(t('Next step'))}</th>
         <th class="num">${esc(t('Saves'))}</th>
       </tr></thead>
       <tbody>${body}</tbody>
     </table>`;
-  root.querySelector('[data-cr-total]').textContent = t('{kind}: {eff} efficiency, {cost} cost', { kind: FAMILY_LABEL[fam.family](), eff: pct(eff), cost: pct(cost) });
+}
+
+/**
+ * The kind of Crypt as the map draws it, the reader's totals for it, and the
+ * two things worth knowing first: the cheapest step down (the least
+ * efficiency for any level to cost a step less) and, for Tartaros, the level
+ * with the most Olympian Sigils per Lava Oil.
+ */
+function paintBanner(root, fam, eff, cost, rows, best) {
+  const tar = tGame(fam.tar);
+  root.querySelector('[data-cr-banner]').innerHTML = `
+    ${art(fam.icon, 'cr-banner-art')}
+    <div class="cr-banner-text">
+      <h3 class="cr-banner-title">${esc(FAMILY_LABEL[fam.family]())}</h3>
+      <span class="cr-banner-line">${art(fam.tarIcon, 'cr-banner-tar')}${esc(tar)} · ${esc(t('{eff} efficiency, {cost} cost', { eff: pct(eff), cost: pct(cost) }))}</span>
+    </div>`;
+  const tiles = [];
+  const closest = rows.filter((r) => r.next).reduce((a, r) => {
+    const gap = r.next.eff - eff;
+    const aGap = a ? a.next.eff - eff : Infinity;
+    return gap < aGap || (gap === aGap && r.now.tar - r.next.tar > a.now.tar - a.next.tar) ? r : a;
+  }, null);
+  if (closest) {
+    tiles.push(statTileHtml({
+      label: t('Closest next step'),
+      value: esc(`+${pct(closest.next.eff - eff)}`),
+      sub: t('Level {n} · saves {tar}', { n: closest.level, tar: `${num(closest.now.tar - closest.next.tar)} ${tar}` }),
+    }));
+  }
+  if (best && best.perK) {
+    tiles.push(statTileHtml({
+      label: t('Most Sigils per Lava Oil'),
+      value: esc(t('Level {n}', { n: best.level })),
+      sub: t('{n} Olympian Sigils per 1,000 Lava Oil', { n: (Math.round(best.perK * 10) / 10).toLocaleString() }),
+    }));
+  }
+  root.querySelector('[data-cr-stats]').innerHTML = statTilesHtml(tiles, 'cr-stats');
+}
+
+/**
+ * Tartaros only: the Olympian Sigil planner. The answer first — the level that
+ * gets the reader there on the least Lava Oil, with the Crypts and Oil it
+ * takes — then a card per level (Crypts, Oil, and a bar of Oil per Sigil, the
+ * best one gold). Two levels can be nearly as thrifty while one takes a dozen
+ * times the Crypts; one short line names that trade when it applies.
+ */
+function paintPlanner(root, fam, rows, eff) {
+  const el = root.querySelector('[data-cr-planner]');
+  const usable = rows.filter((r) => r.paid && r.now.tar);
+  if (!usable.length) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  if (!el.dataset.ready) {
+    // Built once, so the box keeps its focus while the plan under it repaints.
+    el.dataset.ready = '1';
+    el.innerHTML = `
+      <div class="ui-tile-head">
+        <h2 class="ui-tile-title">${esc(t('Olympian Sigil planner'))}</h2>
+        <span class="ui-sub">${esc(t('Which level gets you there on the least Lava Oil'))}</span>
+      </div>
+      <label class="cr-need">
+        <span class="cr-need-label">${art(cr.sigilIcon, 'cr-need-icon')}${esc(t('Sigils you still need'))}</span>
+        <input type="number" class="input" min="0" step="1" inputmode="numeric" data-cr-need value="${cr.need || ''}" placeholder="0">
+      </label>
+      <div class="cr-plan" data-cr-plan></div>`;
+  }
+  const tar = tGame(fam.tar);
+  const need = Math.max(0, Math.floor(Number(cr.need) || 0));
+  const plan = usable.map((r) => {
+    const crypts = need ? Math.ceil(need / r.paid) : 0;
+    return { ...r, perSigil: r.now.tar / r.paid, crypts, oil: crypts * r.now.tar };
+  });
+  const most = Math.max(...plan.map((r) => r.perSigil));
+  const best = plan.reduce((a, r) => ((need ? r.oil < a.oil : r.perSigil < a.perSigil) ? r : a));
+  const fewest = need ? plan.reduce((a, r) => (r.crypts < a.crypts || (r.crypts === a.crypts && r.oil < a.oil) ? r : a)) : null;
+  const two = (v) => (Math.round(v * 100) / 100).toLocaleString();
+  const oilIcon = art(fam.tarIcon, 'cr-plan-oil-icon');
+
+  const hero = `
+    <div class="cr-plan-hero">
+      ${art(fam.icon, 'cr-plan-hero-art')}
+      <div class="cr-plan-hero-text">
+        <span class="ui-stat-label">${esc(t('Best level'))}</span>
+        <span class="cr-plan-hero-level">${esc(t('Level {n}', { n: best.level }))}</span>
+        ${need
+          ? `<span class="cr-plan-hero-line"><strong>${esc(tn(best.crypts, '{n} Crypt', '{n} Crypts'))}</strong><span class="cr-plan-dot">·</span>${oilIcon}<strong title="${esc(num(best.oil))}">${esc(formatCompact(best.oil))}</strong> ${esc(tar)}</span>`
+          : `<span class="cr-plan-hero-line">${esc(t('Type the Sigils you still need to see the Crypts and Lava Oil.'))}</span>`}
+        <span class="cr-plan-hero-sub">${esc(t('{n} Lava Oil per Sigil', { n: two(best.perSigil) }))}</span>
+      </div>
+    </div>`;
+  const trade = need && fewest.level !== best.level
+    ? `<p class="cr-plan-trade">${esc(t('Level {a} uses {pct} less Lava Oil than Level {b}, but takes {n} more Crypts.', {
+      a: best.level, b: fewest.level, pct: pct(fewest.oil ? ((fewest.oil - best.oil) / fewest.oil) * 100 : 0), n: num(best.crypts - fewest.crypts),
+    }))}</p>`
+    : '';
+  const cards = plan.map((r) => {
+    const isBest = r.level === best.level;
+    const tags = [
+      isBest ? `<span class="cr-tag is-gold">${esc(t('Least Lava Oil'))}</span>` : '',
+      need && r.level === fewest.level ? `<span class="cr-tag">${esc(t('Fewest Crypts'))}</span>` : '',
+    ].join('');
+    const hover = t('Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt', { n: r.level, oil: num(r.now.tar), sigils: num(r.paid) });
+    const main = need
+      ? `<span class="cr-plan-big">${esc(num(r.crypts))}</span>
+         <span class="cr-plan-unit">${esc(tn(r.crypts, '{n} Crypt', '{n} Crypts').replace(/^[\d.,\s\u00a0]+/, ''))}</span>
+         <span class="cr-plan-oil">${oilIcon}<span title="${esc(num(r.oil))}">${esc(formatCompact(r.oil))}</span></span>`
+      : `<span class="cr-plan-big">${esc(two(r.perSigil))}</span>
+         <span class="cr-plan-unit">${esc(t('Lava Oil per Sigil'))}</span>`;
+    return `
+      <li class="cr-plan-card${isBest ? ' is-best' : ''}" title="${esc(hover)}">
+        <span class="cr-plan-level">${esc(t('Level {n}', { n: r.level }))}</span>
+        ${main}
+        ${barHtml({ points: r.perSigil, max: most, cls: 'cr-oil-bar' })}
+        <span class="cr-plan-per">${esc(t('{n} Lava Oil per Sigil', { n: two(r.perSigil) }))}</span>
+        ${tags ? `<span class="cr-plan-tags">${tags}</span>` : ''}
+      </li>`;
+  }).join('');
+  root.querySelector('[data-cr-plan]').innerHTML = `
+    ${hero}
+    ${trade}
+    <ul class="cr-plan-cards">${cards}</ul>
+    <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}).', { eff: pct(eff) }))}</p>`;
 }
 
 function wire(root) {
   root.addEventListener('input', (e) => {
+    if (e.target.matches('[data-cr-need]')) {
+      cr.need = Math.max(0, Math.floor(Number(e.target.value) || 0));
+      save(NEED_KEY, cr.need);
+      paintTable(root);
+      return;
+    }
     const what = e.target.dataset?.crIn;
     if (!what) return;
     const i = Number(e.target.dataset.i);

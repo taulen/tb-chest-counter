@@ -102,6 +102,15 @@ tracker is `{"tracker_type":"item_in_reward","item_id":702044}`.
 - The page ranks the levels by Sigils per 1,000 Lava Oil and marks the best one
   for the reader's numbers. Still to check on a real Tartaros exploration.
 
+**The Olympian Sigil planner** (the Tartaros tab) takes the Sigils the reader
+still needs, remembered per browser. It shows:
+- The answer first: the level that gets there on the least Lava Oil, with its
+  whole Crypts and Oil.
+- A card per level: Crypts, Oil, and a bar of Oil per Sigil.
+- One line when the thriftiest level isn't the one with the fewest Crypts.
+  Level 20 and 35 can be nearly as thrifty, while one 35 pays about twelve
+  20s' Sigils.
+
 ## Per member (the estimate)
 
 **What each scan stores:** the city's part, `game_city_snapshots.crypts` (v150;
@@ -120,6 +129,16 @@ tracker is `{"tracker_type":"item_in_reward","item_id":702044}`.
 
 The reader can type over all eight numbers, laid out like the game's lines;
 "Reset to the scan" brings the estimate back.
+
+**Pictures** are the game's own, named in names.json `crypts.art` (format 25):
+each family's Crypt on the map (T7 f5), its Tar (T8 f6), the Olympian Sigil,
+plus Carter's portrait and his artifact's icon. Nothing shows while the art
+isn't extracted.
+
+**Loading:** /api/tools/crypts reads the names the server holds
+(`cachedGameNames`). It only builds them (≈ 10 s, once per patch or format)
+when they're missing or older than NAMES_FORMAT, never with a round trip to
+the game's versions endpoint on every load.
 
 ## Shared crypt reports
 

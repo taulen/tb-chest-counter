@@ -19,6 +19,8 @@ const vectors: Wire[][] = [[], COMMON, [...COMMON, ...RARE, ...EPIC, ...TARTAROS
 const strings: string[] = [
   '{"maxOilCount":60000,"order":""}', '{"maxOilCount":40000,"order":""}', '{"maxOilCount":40000}', '{"prize":{}}', '{"maxOilCount":60000}',
   '{"maxOilCount":62000}',
+  '{"icon":"monster_cave_72","visual":"monster_cave_128"}', '{"icon":"item_smola_72","medium_icon":"item_smola_62"}',
+  '{"icon":{"1":"icon_multistage_crypt"}}', '{"icon":"icon_multistage_progress_item_72"}',
 ];
 const atom = (id: number, level: number, hp: number): Wire[] => [id, 7, 0, 0, 0, 0, [{ 69: hp }, {}], [], 1, [], 0, 1, 0, 51, [], level];
 const crypt = (id: number, strike: number, step: number, tar: number, cfg: number): Wire[] => [id, 2, 1, 69, strike, step, tar, strike, 0, [], [], cfg];
@@ -26,7 +28,8 @@ const eff = (id: number, ...lines: Array<[number, number, number]>): Wire[] => [
 
 const tables = new Map<number, Record<string, Wire>>([
   [7, {
-    2501: atom(2501, 25, 489300), 2502: atom(2502, 25, 489300), 2503: atom(2503, 25, 489300),
+    // f5: the map picture (string 6).
+    2501: [...atom(2501, 25, 489300).slice(0, 5), 6, ...atom(2501, 25, 489300).slice(6)], 2502: atom(2502, 25, 489300), 2503: atom(2503, 25, 489300),
     // An event Crypt of the same level: not the regular one.
     41005: atom(41005, 25, 978600),
     3501: atom(3501, 25, 320000), 3502: atom(3502, 25, 320000),
@@ -34,8 +37,10 @@ const tables = new Map<number, Record<string, Wire>>([
     // A Tar object with a prize instead of a march load.
     9002: atom(9002, 35, 100000),
     // A Tartaros Crypt (Lava Oil).
-    170105: atom(170105, 30, 405000),
+    170105: [...atom(170105, 30, 405000).slice(0, 5), 8, ...atom(170105, 30, 405000).slice(6)],
   }],
+  // T8: Tar (f6 → string 7) and the Olympian Sigil (string 9).
+  [8, { 13: [13, 1, 0, 0, 0, 0, 7], 702044: [702044, 1, 0, 0, 0, 0, 9] }],
   [22, {
     2501: crypt(2501, 4500, 4500, 13, 0), 2502: crypt(2502, 4500, 4500, 13, 0), 2503: crypt(2503, 4500, 4500, 13, 0),
     41005: crypt(41005, 4500, 4500, 13, 4),
@@ -82,6 +87,14 @@ describe('buildCrypts', () => {
     expect(table.families.epic).toEqual({ 25: [320000, 2600, 5200, 2600, 40000] });
     expect(table.families.tartaros).toEqual({ 30: [405000, 7200, 7200, 7200, 62000] });
     expect(table.sigils).toEqual({ 30: 102 });
+  });
+
+  it('keeps the pictures: every family\'s Crypt, its Tar, the Sigil', () => {
+    expect(table.art.crypts.common).toEqual({ icon: 'monster_cave_72' });
+    expect(table.art.crypts.tartaros).toEqual({ icon: 'icon_multistage_crypt' });
+    expect(table.art.tar.common).toEqual({ icon: 'item_smola_72' });
+    expect(table.art.tar.rare).toBeUndefined();
+    expect(table.art.sigil).toEqual({ icon: 'icon_multistage_progress_item_72' });
   });
 
   it('reads Crypt efficiency (kind 11) and cost (kind 10) by the Crypts they reach', () => {

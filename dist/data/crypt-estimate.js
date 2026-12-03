@@ -24,6 +24,8 @@ function cryptFamilies(names) {
         .map((family) => ({
         family,
         tar: names?.gifts?.[String(crypts_js_1.CRYPT_TAR[family])]?.chest ?? '',
+        icon: crypts.art?.crypts?.[family]?.icon ?? null,
+        tarIcon: crypts.art?.tar?.[family]?.icon ?? null,
         levels: Object.entries(crypts.families[family] ?? {})
             .map(([level, spec]) => {
             // Tartaros: Olympian Sigils per step of health explored.
@@ -53,6 +55,7 @@ function cryptEstimate(clanId, playerId, names) {
             best = weight;
             captain = {
                 id: c.captainId, name: names?.captains?.[String(c.captainId)]?.name ?? `#${c.captainId}`,
+                icon: names?.captains?.[String(c.captainId)]?.icon || null,
                 level: c.level, stars: c.stars, inLineup: c.slot > 0, parts,
             };
         }
@@ -66,7 +69,7 @@ function cryptEstimate(clanId, playerId, names) {
         if (weight > best) {
             best = weight;
             artifact = {
-                type: a.artifactType, name: type?.name ?? `#${a.artifactType}`, level: a.level, star: a.star,
+                type: a.artifactType, name: type?.name ?? `#${a.artifactType}`, icon: type?.icon || null, level: a.level, star: a.star,
                 inLineup: a.inLineup, lastSeen: a.lastSeen, bonus,
             };
         }

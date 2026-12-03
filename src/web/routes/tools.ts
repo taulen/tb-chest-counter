@@ -17,7 +17,7 @@ import { battleDataResponse, loadBattleData } from '../../data/battle-data.js';
 import { playerEconomy, playerMarch } from '../../data/player-economy.js';
 import { latestCityReads, latestLeaders } from '../../data/repositories/game-protocol-repo.js';
 import type { CityStats } from '../../game-protocol/city-stats.js';
-import { cachedGameNames, loadGameNames } from '../../game-protocol/static-data.js';
+import { NAMES_FORMAT, cachedGameNames, loadGameNames } from '../../game-protocol/static-data.js';
 import { waitingReportCount } from '../../data/repositories/battle-report-repo.js';
 import { linksForUser, linksInClan, mainLink } from '../../data/repositories/account-invite-repo.js';
 import { cryptEstimate, cryptFamilies } from '../../data/crypt-estimate.js';
@@ -161,7 +161,10 @@ export function createToolsRouter(): Router {
    */
   router.get('/crypts', async (req, res) => {
     const clanId = req.clanId!;
-    const names = await loadGameNames().catch(() => cachedGameNames());
+    // The names as built — no round trip to the game's versions endpoint on
+    // every load; only a server without them yet (a new format) builds once.
+    let names = cachedGameNames();
+    if (!names?.crypts || (names.format ?? 0) < NAMES_FORMAT) names = await loadGameNames().catch(() => names);
     const families = cryptFamilies(names);
     if (!families.length) {
       res.status(503).json({ error: 'Crypt data is not available yet' });
@@ -172,6 +175,7 @@ export function createToolsRouter(): Router {
     const link = links.find((l) => l.playerId === asked) ?? mainLink(req.user!.id, clanId);
     res.json({
       families,
+      sigilIcon: names?.crypts?.art?.sigil?.icon ?? null,
       players: links.map((l) => ({ playerId: l.playerId, name: l.playerName })),
       player: link ? { playerId: link.playerId, name: link.playerName, estimate: cryptEstimate(clanId, link.playerId, names) } : null,
     });
