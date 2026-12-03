@@ -3179,6 +3179,29 @@ const MIGRATIONS = [
                 database.exec('ALTER TABLE game_city_snapshots ADD COLUMN crypts TEXT');
         },
     },
+    {
+        // Crypt reports shared in chat are kept since Dec 3 2026 (battle-report-
+        // repo.ts KEPT_ENTRY_TYPES): queue every one already in stored chat, as
+        // v143 did for battles. The report reader opens them (oldest last, so a
+        // fresh battle report still comes first); docs/crypts.md's rule is checked
+        // against them. Replay-safe: ON CONFLICT.
+        version: 151,
+        run: (database) => {
+            const rows = database.prepare("SELECT clan_id, channel_url, message_id, created_at, sender_player_id, sender_name, data FROM chat_messages WHERE data LIKE '%journalV2EntryId%' AND data LIKE '%crypt%'").all();
+            const report = database.prepare(`INSERT INTO battle_reports (entry_id, entry_type, target_static_id, first_shared_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (entry_id) DO UPDATE SET first_shared_at = MIN(first_shared_at, excluded.first_shared_at)`);
+            const share = database.prepare(`INSERT INTO battle_report_shares (clan_id, entry_id, channel_url, message_id, sender_player_id, sender_name, shared_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (clan_id, entry_id) DO NOTHING`);
+            for (const r of rows) {
+                for (const link of (0, chat_text_js_1.chatReportLinks)(r.data)) {
+                    if (link.entryType !== 'crypt')
+                        continue;
+                    report.run(link.entryId, link.entryType, link.staticId || null, r.created_at);
+                    share.run(r.clan_id, link.entryId, r.channel_url, r.message_id, r.sender_player_id, r.sender_name ?? '', r.created_at);
+                }
+            }
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

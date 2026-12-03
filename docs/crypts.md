@@ -153,11 +153,15 @@ fold under "Adjust the numbers", open when there's no scan to start from.
 
 ## Shared crypt reports
 
-**About 600 crypt reports sit in stored chat** (clan and group chats, Dec 3
-2026). Each, opened on the journal service, carries:
-- the march's whole effect list (the exploring captain's exact efficiency,
-  benched artifact included);
-- the Crypt, the load and the Tar used.
+Since Dec 3 2026 a Crypt report linked in any chat the clan keeps is queued
+like a battle report (battle-report-repo.ts `KEPT_ENTRY_TYPES`). v151 queued
+the ~600 already in stored chat. The report reader opens them (oldest share
+last, so fresh battle reports still come first) and stores them raw, kind
+'crypt'. No battle page reads them (those read kind 'battle'), and the report
+counts stay battles only.
 
-**Not read yet.** It would give exact per-member numbers and a check of this
-rule on every share.
+**What each one carries:** the Crypt (its T7 id: kind and level), the load
+carried and the Tar used, and the march's whole effect list. That's the
+exploring captain's exact efficiency, an artifact on a benched captain
+included. It is what Epic rounding (step vs strike) and the Tartaros Sigils
+get checked against: the research file f294.json is the one decoded so far.

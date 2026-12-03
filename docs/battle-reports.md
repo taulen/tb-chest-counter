@@ -11,7 +11,7 @@ Recorded and decoded on Nov 27 2026 from a capture of the user opening reports i
 
 Nothing is ever posted. The scanner account doesn't answer a report in any chat (the chat-command rules: no reply to anything that isn't a command).
 
-Shares are recorded where chat is saved (`saveChatMessages` → `recordReportShares`), so every channel the clan keeps counts. Only `attack` links are kept; scout and crypt reports are not, and since Nov 29 2026 neither are `clan_announcement` links (the journal has them all; a link in chat may be another clan's). The v143 migration queued every link already in stored chat (~2,500 across the clans); the announcements among them stay in `battle_reports` but are never opened or counted.
+Shares are recorded where chat is saved (`saveChatMessages` → `recordReportShares`), so every channel the clan keeps counts. Only `attack` links are kept, and since Dec 3 2026 `crypt` ones (stored raw, kind 'crypt', for [crypts.md](crypts.md); no battle page or report count reads them); scout reports are not, and since Nov 29 2026 neither are `clan_announcement` links (the journal has them all; a link in chat may be another clan's). The v143 migration queued every link already in stored chat (~2,500 across the clans); the announcements among them stay in `battle_reports` but are never opened or counted.
 
 ## The journal service
 

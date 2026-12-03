@@ -63,6 +63,13 @@ describe('report shares', () => {
     expect(pendingReports(T0, 10, 1).map((p) => p.entryId).sort()).toEqual([E1, E2, E3]);
   });
 
+  it('opens Crypt reports too (docs/crypts.md), but counts only battles', () => {
+    const CRYPT = 'aaaaaaaa-0000-4000-8000-00000000000c';
+    recordReportShares(1, [msg(1, CLAN_URL, link(E1)), msg(2, CLAN_URL, link(CRYPT, 'crypt', 0))]);
+    expect(pendingReports(T0, 10, 1).map((p) => p.entryId).sort()).toEqual([E1, CRYPT].sort());
+    expect(reportCounts(1)).toMatchObject({ shared: 1, waiting: 1 });
+  });
+
   it('never opens or counts an announcement a chat link queued before Nov 29 2026', () => {
     recordReportShares(1, [msg(1, CLAN_URL, link(E1))]);
     getDb().prepare("INSERT INTO battle_reports (entry_id, entry_type, first_shared_at) VALUES (?, 'clan_announcement', ?)").run(E2, T0);

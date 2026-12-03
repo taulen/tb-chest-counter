@@ -18,14 +18,19 @@ import { gamePlayerNames } from '../game-player-names.js';
 export const MAX_REPORT_CHATS = 5;
 /**
  * Shared journal entries that are kept: battles (Tin Man hits, citadels,
- * epics…). Scout and crypt reports are left alone, and so are clan
+ * epics…) and, since Dec 3 2026, Crypt explorations — the march's every
+ * Crypt bonus and the Tar it used, what docs/crypts.md's rule is checked
+ * against (they are stored raw, kind 'crypt', and no battle page reads them:
+ * those read kind 'battle'). Scout reports are left alone, and so are clan
  * announcements linked in chat (since Nov 29 2026): those come from the
  * scanner account's own journal (clan-announcement-repo.ts), which holds every
  * one — a link in chat may be another clan's.
  */
-export const KEPT_ENTRY_TYPES: readonly string[] = ['attack'];
+export const KEPT_ENTRY_TYPES: readonly string[] = ['attack', 'crypt'];
 /** Announcements linked in chat before Nov 29 2026 stay queued or stored, never opened or counted. */
 const NOT_ANNOUNCEMENT = "r.entry_type <> 'clan_announcement'";
+/** What the clan's report counts (System, the report chats card) are about: battles, not Crypts. */
+const BATTLES_ONLY = "r.entry_type = 'attack'";
 /** Tries before a report that keeps failing is given up on. */
 export const MAX_REPORT_ATTEMPTS = 6;
 
@@ -89,7 +94,7 @@ export function pendingReports(nowMs: number, limit: number, preferClanId: numbe
 
 /** Reports still waiting to be read, every clan's. */
 export function waitingReportCount(): number {
-  return (getDb().prepare(`SELECT COUNT(*) AS n FROM battle_reports r WHERE r.status IN ('pending', 'failed') AND ${NOT_ANNOUNCEMENT}`).get() as { n: number }).n;
+  return (getDb().prepare(`SELECT COUNT(*) AS n FROM battle_reports r WHERE r.status IN ('pending', 'failed') AND ${BATTLES_ONLY}`).get() as { n: number }).n;
 }
 
 const gz = (b: Buffer | null): Buffer | null => (b ? zlib.gzipSync(b) : null);
@@ -162,7 +167,7 @@ export function reportCounts(clanId: number): { shared: number; read: number; wa
        SUM(CASE WHEN r.status IN ('pending', 'failed') THEN 1 ELSE 0 END) AS waiting,
        SUM(CASE WHEN r.status = 'unavailable' THEN 1 ELSE 0 END) AS unavailable,
        MAX(r.fetched_at) AS last_read_at
-     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ? AND ${NOT_ANNOUNCEMENT}`,
+     FROM battle_report_shares s JOIN battle_reports r ON r.entry_id = s.entry_id WHERE s.clan_id = ? AND ${BATTLES_ONLY}`,
   ).get(clanId) as { shared: number; read: number | null; waiting: number | null; unavailable: number | null; last_read_at: string | null };
   return { shared: row.shared, read: row.read ?? 0, waiting: row.waiting ?? 0, unavailable: row.unavailable ?? 0, lastReadAt: row.last_read_at };
 }
