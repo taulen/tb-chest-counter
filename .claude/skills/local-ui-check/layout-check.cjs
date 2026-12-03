@@ -6,7 +6,7 @@
 // Shots + results.json land in <RUN_DIR>/<outName or "check">/.
 const fs = require('fs');
 const path = require('path');
-const { RUN_DIR, BASE, VIEWPORTS, runInfo, pageUrl, allPageKeys, launch, newContext, settle } = require('./common.cjs');
+const { RUN_DIR, BASE, VIEWPORTS, runInfo, pageUrl, allPageKeys, launch, newContext, settle, ensureServer, dataNote } = require('./common.cjs');
 
 const info = runInfo();
 const LANGS = (process.argv[2] || 'en,es,fr,ru,de').split(',');
@@ -62,6 +62,8 @@ function measure() {
 
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
+  console.log(dataNote(info));
+  const server = await ensureServer();
   const browser = await launch();
   const results = {};
   for (const lang of LANGS) {
@@ -88,6 +90,7 @@ function measure() {
     }
   }
   await browser.close();
+  await server.stop();
   fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results, null, 1));
 
   let issues = 0;

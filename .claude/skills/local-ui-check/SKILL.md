@@ -16,7 +16,9 @@ npm run build                                          # the server runs dist/
 node .claude/skills/local-ui-check/prep.cjs            # newest backup in data/exports/dbbackup/, or pass a path
 ```
 
-`prep.cjs` copies the backup (+ `-wal`/`-shm`) into the run dir — `%TEMP%\tb-local-ui` by default, `TB_UI_RUN` to override — deletes `ct_config` (the ChestTracker loop runs even in dashboard-only mode), blanks the clans' Discord tokens, adds a 30-day superadmin session, and prints the exact start command. Run that command with `run_in_background: true`:
+`prep.cjs` copies the backup (+ `-wal`/`-shm`) into the run dir — `%TEMP%\tb-local-ui` by default, `TB_UI_RUN` to override — deletes `ct_config` (the ChestTracker loop runs even in dashboard-only mode), blanks the clans' Discord tokens, adds a 30-day superadmin session, and prints the exact start command.
+
+`padding-check`, `layout-check` and `snap` start that server themselves when nothing answers on the port (log: `<run dir>/server.log`) and stop it when done, so after `prep.cjs` they are one command each. Static files are served from `src/web/public`, so CSS/JS edits need no rebuild; server-side changes do. Start it by hand only to keep one up across many runs — with `run_in_background: true`:
 
 ```bash
 APP_CONFIG_PATH=".../tb-local-ui/app.env" DB_PATH=".../tb-local-ui/run.db" WEB_PORT=3999 DISCORD_ENABLED=false node dist/index.js --dashboard-only
@@ -42,14 +44,26 @@ Page keys: `dashboard analytics leaderboard members member might events tools tr
 
 **The scanner chrome is faked.** Dashboard-only mode has no scanner, so its `/api/status` has no next scan and state `unknown` — and the sidebar's next-scan countdown, which prod shows on every page, never rendered. That's how the first translation pass shipped «Следующее сканирование через 1 ч 0…» cut off by the sidebar. Every context now answers `/api/status` like a running prod scanner (idle, next scan in ~1h 00m 59s). Pass `realStatus: true` to `newContext` for the raw response. `TB_UI_SCANNING=1` (env, any script) answers mid-scan instead — the sidebar scan card, clan 2 of 3 of a cycle — and `TB_UI_SCANNING_CLAN="…"` tries another clan name.
 
-**Padding** — run this for any change that adds or moves content inside a card:
+**Padding** — run this for any change that adds or moves content inside a card. After `prep.cjs` it is one command: it starts the local server itself when none is up (and stops it after), so it needs no step 1 server:
 
 ```bash
 node .claude/skills/local-ui-check/padding-check.cjs                  # every page × desk,phone (English)
 node .claude/skills/local-ui-check/padding-check.cjs resadmin,admin desk
 ```
 
-It flags text (by its glyph box), controls, images and bordered boxes sitting closer than 8px (sides) or 6px (top/bottom) to the inner edge of the card, card body or panel they are in, with every `<details>` opened first. The usual cause is content placed straight into an unpadded `.card-body` — unpadded on purpose so tables run full-bleed — instead of `.card-body-padded` or a block carrying its own inset (two shipped back to back in Nov 2026; the first sweep found five more). Exempt by design: full-bleed bands (table header rows, dividers), scroll strips, ellipsis-clipped text, and the 3–4px-inset segmented controls (`.resources-tabs`, the kit's `.ui-seg` and `.ui-subtabs`) and Might picker. Shots of flagged pages land in `<run dir>/padding/`.
+It reports two things, with every `<details>` opened and every view behind a click visited (an event's Scores / Participants / Vaults / Hits, each member-profile sheet):
+- **flush** — text (by its glyph box), controls, images and bordered boxes closer than 8px (sides) or 6px (top/bottom) to the inner edge of the card, card body or panel they are in, **or past it**; a panel is also checked against itself, so a sentence typed straight into an unpadded `.card-body` counts;
+- **spill** — text wider than its own box (a total too wide for a phone's two-up card), unless an ellipsis, a line clamp or a scroller is meant to hold it.
+
+Each finding prints with a cropped shot, the element outlined — Read them. The usual cause is content placed straight into an unpadded `.card-body` — unpadded on purpose so tables run full-bleed — instead of `.card-body-padded` or a block carrying its own inset (two shipped back to back in Nov 2026, the first sweep found five more; the Vaults group titles in Dec 2026).
+
+Not reported, each by a rule pinned in the fixture: full-bleed bands flush with both sides (table header rows, dividers, a highlighted board row); a borderless button, judged by what it holds (a ✕ centred in a full-height close strip, a sort header's label); a picture filling its frame; text hidden by an ellipsis or line clamp; pre-wrap's hanging spaces; text overflowing into empty room, ≥ 8px from any drawn edge (a clock's hour labels); content scrolled out of a log or a sideways table (a scrolling panel is measured against what it scrolls); a table's text and header labels down to 4px from the card (tables run tighter — never flush); the 3–4px-inset segmented controls (`.ui-seg`, `.ui-subtabs`, `.resources-tabs`, `.invite-segmented`) and the Might picker.
+
+A finding in a panel that scrolls sideways says so (`↳ … scrolls sideways: 534px of content in 353px`) — often that is the bug: a table too wide for a phone scrolling a whole settings card (Clans → In-game, Dec 2026). Give a log its own `.table-wrap` / `table-responsive`, never let it widen the card.
+
+**It can't quietly hide a bug.** Every run first measures [padding-fixture.html](padding-fixture.html) — real bugs it must report, false positives it must not — and stops if a rule misbehaves (`--self-test` runs only that). When you change or add a rule: put both sides of it in the fixture, add it to [padding-mutants.cjs](padding-mutants.cjs) and run that — it switches each rule off in turn and fails if the fixture still passes without it.
+
+**Old data proves nothing.** The run prints which backup it is on and warns when it is over a week old: a page built since has no data to lay out (the Vaults card passed on an Oct 25 copy that had no vaults, and the Resources totals were too small to spill).
 
 Reading the layout-check results:
 - **Intentional ellipsis is reported too**: compact-row sub-lines (`.mrow-sub`), clan-chip roles — judge from the shot.
@@ -59,7 +73,7 @@ Reading the layout-check results:
 
 ## 3. Stop
 
-Stop the background server task (TaskStop) and confirm `curl -s -o /dev/null -w "%{http_code}" http://localhost:3999/login` fails. The run dir is disposable.
+A server a check script started stops with it. One you started by hand: stop the background task (TaskStop) and confirm `curl -s -o /dev/null -w "%{http_code}" http://localhost:3999/login` fails. The run dir is disposable.
 
 ## Gotchas (all hit once)
 

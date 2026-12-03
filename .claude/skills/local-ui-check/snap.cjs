@@ -8,7 +8,7 @@
 // Saved as <RUN_DIR>/snaps/<page>-<vp>-<lang>[-n].png; the path is printed.
 const fs = require('fs');
 const path = require('path');
-const { RUN_DIR, BASE, pageUrl, launch, newContext, settle } = require('./common.cjs');
+const { RUN_DIR, BASE, pageUrl, launch, newContext, settle, ensureServer } = require('./common.cjs');
 
 const [key, lang = 'en', vpName = 'desk', ...rest] = process.argv.slice(2);
 if (!key) throw new Error('usage: snap.cjs <page> <lang> <desk|phone> [--el css] [--click css] [--full] [--signed-out]');
@@ -23,6 +23,7 @@ const clicks = rest.flatMap((a, i) => (a === '--click' && rest[i + 1] ? [rest[i 
   let out = path.join(outDir, `${key}-${vpName}-${lang}.png`);
   for (let n = 2; fs.existsSync(out); n++) out = path.join(outDir, `${key}-${vpName}-${lang}-${n}.png`);
 
+  const server = await ensureServer();
   const browser = await launch();
   const ctx = await newContext(browser, lang, vpName, { signedIn: !rest.includes('--signed-out') });
   const page = await ctx.newPage();
@@ -41,5 +42,6 @@ const clicks = rest.flatMap((a, i) => (a === '--click' && rest[i + 1] ? [rest[i 
     await page.screenshot({ path: out, fullPage: rest.includes('--full') });
   }
   await browser.close();
+  await server.stop();
   console.log(out.replace(/\\/g, '/'));
 })();

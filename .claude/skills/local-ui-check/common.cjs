@@ -181,4 +181,64 @@ async function settle(page) {
   await page.waitForTimeout(1200);
 }
 
-module.exports = { RUN_DIR, PORT, BASE, PAGES, VIEWPORTS, runInfo, pageUrl, allPageKeys, launch, newContext, settle };
+/**
+ * The local server for the prepared run: the one already up on PORT, or one
+ * started here from dist/ (log: <RUN_DIR>/server.log) and stopped by stop().
+ * Static files are served from src/web/public, so CSS/JS edits need no build;
+ * server-side changes do (npm run build).
+ */
+async function ensureServer({ timeoutMs = 180e3 } = {}) {
+  const up = async () => {
+    try { return (await fetch(`${BASE}/login`)).status < 500; } catch (_) { return false; }
+  };
+  if (await up()) return { started: false, stop: async () => {} };
+  const info = runInfo();
+  if (!fs.existsSync(path.resolve('dist/index.js'))) throw new Error('No dist/index.js — run npm run build first.');
+  const { spawn } = require('child_process');
+  const logFile = path.join(RUN_DIR, 'server.log');
+  const log = fs.openSync(logFile, 'w');
+  const child = spawn(process.execPath, ['dist/index.js', '--dashboard-only'], {
+    cwd: process.cwd(),
+    env: { ...process.env, APP_CONFIG_PATH: path.join(RUN_DIR, 'app.env'), DB_PATH: info.dbFile, WEB_PORT: String(PORT), DISCORD_ENABLED: 'false' },
+    stdio: ['ignore', log, log],
+  });
+  const kill = () => { if (child.exitCode === null) child.kill(); };
+  process.on('exit', kill);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`The local server exited (${child.exitCode}) — see ${logFile.replace(/\\/g, '/')}`);
+    if (await up()) {
+      console.log(`started the local server on ${BASE} (stops when done)`);
+      return {
+        started: true,
+        stop: async () => {
+          if (child.exitCode !== null) return;
+          const gone = new Promise((r) => child.once('exit', r));
+          child.kill();
+          await gone;
+        },
+      };
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  kill();
+  throw new Error(`The local server did not come up in ${timeoutMs / 1000}s — see ${logFile.replace(/\\/g, '/')}`);
+}
+
+/**
+ * Which backup the run is on, and a warning when it is old: a page built since
+ * then has no data to lay out, so a check of it proves nothing (the Vaults card
+ * passed on an Oct 25 copy that had no vaults).
+ */
+function dataNote(info = runInfo()) {
+  let when = null;
+  try { when = fs.statSync(info.source).mtime; } catch (_) { /* moved */ }
+  if (!when) return `data: ${path.basename(info.source)}`;
+  const days = Math.floor((Date.now() - when.getTime()) / 864e5);
+  const base = `data: ${path.basename(info.source)} (${days} day${days === 1 ? '' : 's'} old)`;
+  return days > 7
+    ? `${base}\n   ⚠ pages and features added since ${when.toISOString().slice(0, 10)} have no data here — prep a newer backup before trusting a clean result for them`
+    : base;
+}
+
+module.exports = { RUN_DIR, PORT, BASE, PAGES, VIEWPORTS, runInfo, pageUrl, allPageKeys, launch, newContext, settle, ensureServer, dataNote };

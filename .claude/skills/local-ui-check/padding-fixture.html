@@ -1,0 +1,206 @@
+<!doctype html>
+<!--
+  The padding check's self-test (padding-check.cjs runs it before every sweep).
+  Every [data-expect="flag"] element is a real bug the check MUST report; nothing
+  inside a [data-expect="ok"] case may be reported. Each case is a pattern that
+  shipped or a false positive the check once raised. A rule that hides a real
+  bug, or a new false positive, fails the run before any page is looked at.
+  Add a case here with every new rule — both sides of it.
+-->
+<html lang="en"><head><meta charset="utf-8"><title>padding fixture</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }   /* as the app's reset */
+  body { margin: 0; font: 14px/1.4 Arial, sans-serif; background: #111; color: #eee; }
+  main { padding: 20px; width: 900px; display: flex; flex-direction: column; align-items: flex-start; gap: 24px; }
+  h2, h3, p { margin: 0; }
+  .card { width: 600px; background: #1c1c1c; border: 1px solid #333; border-radius: 12px; overflow: hidden; }
+  .card-header { padding: 15px 20px; border-bottom: 1px solid #333; }
+  .card-body { padding: 0; overflow-x: auto; }
+  .card-body-padded { padding: 20px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
+  .chip { display: inline-flex; padding: 4px 10px; border: 1px solid #444; border-radius: 6px; background: #222; }
+  .tile { border: 1px solid #333; border-radius: 14px; background: #1c1c1c; padding: 16px; }
+  /* min-width:0 holds the card to its track, as the real cards are held, so the
+     number has to fit the card instead of the card growing to the number. */
+  .rescard { min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; border: 1px solid #333; border-radius: 8px; background: #262626; color: inherit; padding: 14px; font: inherit; }
+  .amount { font-size: 21.6px; font-weight: 700; color: #3d9; }
+  .log { width: 400px; height: 120px; overflow-y: auto; border: 1px solid #333; background: #181818; }
+  .log-row { display: flex; gap: 10px; margin-bottom: 8px; }
+  .msg { border: 1px solid #333; border-radius: 8px; background: #222; padding: 6px 12px; }
+  .tcard { width: 500px; border: 1px solid #333; border-radius: 14px; background: #1c1c1c; overflow-x: auto; }
+  .bare { border: 0; background: none; color: inherit; font: inherit; }
+</style></head><body><main>
+
+<!-- ── Real bugs: each marked element must be reported ── -->
+
+<div class="card" data-case="group title straight in an unpadded card body (Vaults, Dec 2026)">
+  <div class="card-header"><h2>Not posted</h2></div>
+  <div class="card-body"><h3 data-expect="flag">No vault seen (34)</h3><div class="chips"><span class="chip">Argin SK7</span></div></div>
+</div>
+
+<div class="card" data-case="sentence typed straight into an unpadded card body">
+  <div class="card-header"><h2>Members</h2></div>
+  <div class="card-body" data-expect="flag">No members match your search.</div>
+</div>
+
+<section class="tile" data-case="totals too wide for a phone's two-up cards (Resources, Dec 2026)" style="width:356px">
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">
+    <button class="rescard"><span>Lumber</span><div class="amount" data-expect="flag">2,037,150,260</div></button>
+    <button class="rescard"><span>Stone</span><div class="amount" data-expect="flag" style="overflow:hidden;white-space:nowrap">1,413,350,467</div></button>
+  </div>
+</section>
+
+<div class="card" data-case="box running past the card's side">
+  <div class="card-header"><h2>Notice</h2></div>
+  <div class="card-body-padded"><div data-expect="flag" style="margin-right:-60px;border:1px solid #a80;border-radius:8px;background:#221a00;padding:10px 14px">The scan of clan 2 failed</div></div>
+</div>
+
+<div class="card" data-case="bordered full-width button in an unpadded card body">
+  <div class="card-header"><h2>History</h2></div>
+  <div class="card-body"><button data-expect="flag" style="display:block;width:100%;border:1px solid #555;border-radius:8px;background:#2a2a2a;color:#eee;padding:10px">Load older</button></div>
+</div>
+
+<div class="card" data-case="filter input touching the card's side">
+  <div class="card-header"><h2>Filter</h2></div>
+  <div class="card-body"><input data-expect="flag" style="display:block;width:200px;margin:12px 0;border:1px solid #555;background:#111;color:#eee;padding:6px" value="Search"></div>
+</div>
+
+<div class="card" data-case="ellipsis line flush in an unpadded card body">
+  <div class="card-header"><h2>Top donor</h2></div>
+  <div class="card-body"><div data-expect="flag" style="margin:12px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top: Creams Mysterious, whose name runs on and on and on and on and on and on and on and on</div></div>
+</div>
+
+<div data-case="borderless button whose glyph meets the panel's edge" style="display:flex;align-items:center;width:400px;min-height:48px;border:1px solid #333;border-radius:10px;background:#202020;padding:0 0 0 14px">
+  <span style="flex:1">Patch notes</span><button class="bare" data-expect="flag" style="padding:0;font-size:16px">✕</button>
+</div>
+
+<div class="log" id="fxFlushLog" data-case="log with no inset at its start, scrolled to its end" style="padding:0 8px">
+  <div class="log-row"><time>08:10</time><div class="msg" data-expect="flag">first message, flush with the log's top</div></div>
+  <div class="log-row"><time>08:11</time><div class="msg">two</div></div>
+  <div class="log-row"><time>08:12</time><div class="msg">three</div></div>
+  <div class="log-row"><time>08:13</time><div class="msg">four</div></div>
+  <div class="log-row"><time>08:14</time><div class="msg">five</div></div>
+</div>
+
+<div class="card" data-case="pre-wrap message flush with the card">
+  <div class="card-header"><h2>Chat</h2></div>
+  <div class="card-body"><div data-expect="flag" style="white-space:pre-wrap;margin:12px 0">A message with no inset at all</div></div>
+</div>
+
+<div class="card" data-case="tile row butting into the header line">
+  <div class="card-header"><h2>Stats</h2></div>
+  <div class="card-body"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 16px 16px"><div data-expect="flag" style="border:1px solid #444;border-radius:8px;padding:10px;background:#222">55</div><div style="border:1px solid #444;border-radius:8px;padding:10px;background:#222">1,279</div><div style="border:1px solid #444;border-radius:8px;padding:10px;background:#222">43</div></div></div>
+</div>
+
+<div class="card" data-case="picture touching one side of the card">
+  <div class="card-header"><h2>Art</h2></div>
+  <div class="card-body"><img data-expect="flag" style="display:block;width:48px;height:48px;margin-top:12px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect width='48' height='48' fill='%23c33'/%3E%3C/svg%3E" alt=""><p style="padding:12px 16px">caption</p></div>
+</div>
+
+<div class="tcard" data-case="table text flush with the card's edge">
+  <table style="width:100%;border-collapse:collapse"><tbody><tr><td data-expect="flag" style="padding:10px 0">taulen</td><td style="padding:10px 18px;text-align:right">44</td></tr></tbody></table>
+</div>
+
+<div class="card" data-case="a table too wide for a phone scrolls the whole settings card sideways (Clans → In-game, Dec 2026)" style="width:360px">
+  <div class="card-body card-body-padded" style="padding:14px;overflow-x:auto">
+    <h3 data-expect="flag" style="margin:-14px -14px 0;padding:14px;background:rgba(255,255,255,.07);border-bottom:1px solid #333">In-game chat digest</h3>
+    <p style="margin:12px 0">Posts the daily digest into one of the clan's group chats.</p>
+    <table style="width:520px"><tbody><tr><td style="padding:6px 8px">2026-12-01</td><td style="padding:6px 8px">CWB • Carter</td><td style="padding:6px 8px">Posted</td></tr></tbody></table>
+  </div>
+</div>
+
+<!-- ── False positives the check once raised: nothing in these may be reported ── -->
+
+<section class="tile" data-case="hour labels wider than their column, over empty room (Analytics → Activity clock)" data-expect="ok" style="width:340px">
+  <div style="display:grid;grid-template-columns:repeat(24,11px);gap:2px">
+    <span style="white-space:nowrap;font-size:11px">00:00</span><span></span><span></span><span></span><span style="white-space:nowrap;font-size:11px">04:00</span><span></span><span></span><span></span><span style="white-space:nowrap;font-size:11px">08:00</span>
+  </div>
+</section>
+
+<div class="tcard" data-case="table header label 7px in, aligned with its column (Resources → Totals)" data-expect="ok">
+  <table style="width:100%;border-collapse:collapse"><thead><tr><th style="padding:12px 0 12px 6px;text-align:left"><button class="bare">Member</button></th><th style="padding:12px 18px;text-align:right">Food</th></tr></thead><tbody><tr><td style="padding:10px 6px">Aegladad</td><td style="padding:10px 18px;text-align:right">—</td></tr></tbody></table>
+</div>
+
+<div class="card" data-case="a plain disclosure line in a padded card (Show data as table)" data-expect="ok">
+  <div class="card-body card-body-padded"><details><summary>Show data as table</summary><p>rows</p></details></div>
+</div>
+
+<div class="card" data-case="the Vaults card as fixed" data-expect="ok">
+  <div class="card-header"><h2>Not posted</h2></div>
+  <div class="card-body"><h3 style="padding:16px 16px 0">Vault seen (7)</h3><div class="chips" style="padding-top:8px"><span class="chip">Aegladad</span></div><h3 style="padding:4px 16px 0">No vault seen (34)</h3><div class="chips" style="padding-top:8px"><span class="chip">Ale88</span></div></div>
+</div>
+
+<section class="tile" data-case="totals sized to fit their cards" data-expect="ok" style="width:356px">
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">
+    <button class="rescard"><span>Lumber</span><div class="amount" style="font-size:16px">2,037,150,260</div></button>
+    <button class="rescard"><span>Silver</span><div class="amount">236,080</div></button>
+  </div>
+</section>
+
+<div data-case="borderless full-height close strip at a panel's edge (Home patch note)" data-expect="ok" style="display:flex;width:600px;min-height:52px;border:1px solid #a80;border-radius:14px;background:#221a00">
+  <a style="flex:1;display:flex;align-items:center;padding:10px 4px 10px 14px;color:#eee">New in this patch: 3 research trees</a>
+  <button class="bare" style="flex:none;width:44px;font-size:15px">✕</button>
+</div>
+
+<ol data-case="full-width row buttons in a bordered list, one highlighted (share board)" data-expect="ok" style="width:600px;margin:0;padding:0;list-style:none;border:1px solid #333;border-radius:14px;overflow:hidden;background:#1c1c1c">
+  <li><button class="bare" style="display:grid;grid-template-columns:44px 1fr 100px;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 14px;text-align:left">#1 <span>Aaliyah</span><span>257M</span></button></li>
+  <li style="border-top:1px solid #2a2a2a"><button class="bare" style="display:grid;grid-template-columns:44px 1fr 100px;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 14px;text-align:left;background:#3a2f00;box-shadow:inset 3px 0 0 #fc0">#2 <span>Ace</span><span>206M</span></button></li>
+</ol>
+
+<div class="invite-segmented" data-case="segmented control on a 3px track (Clans → In-game)" data-expect="ok" style="display:inline-flex;gap:2px;width:300px;min-height:40px;padding:3px;border:1px solid #333;border-radius:10px;background:#181818">
+  <button style="flex:1;border:0;border-radius:7px;background:#333;color:#eee">Off</button><button class="bare" style="flex:1">Dry run</button><button class="bare" style="flex:1">On</button>
+</div>
+
+<div class="card" data-case="line-clamped names in tree nodes (Talents, clan research)" data-expect="ok" style="width:330px">
+  <div class="card-body card-body-padded" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+    <div style="border:1px solid #333;border-radius:8px;padding:6px;background:#202020"><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px">Chance for guardsmen to deal double damage I</span></div>
+    <div style="border:1px solid #333;border-radius:8px;padding:6px;background:#202020"><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px">Special healing</span></div>
+    <div style="border:1px solid #333;border-radius:8px;padding:6px;background:#202020"><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px">Religioustractateproductionspeed I</span></div>
+  </div>
+</div>
+
+<div data-case="pre-wrap chat text with trailing spaces at its wraps (Chats)" data-expect="ok" style="width:260px;border:1px solid #333;border-radius:10px;background:#202020;padding:6px 12px 8px">
+  <div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px">T, look it’s fire and you should feel warmth          and so on and so forth    with   many    spaces     </div>
+</div>
+
+<div class="log" id="fxLog" data-case="padded log scrolled to its end (Chats)" data-expect="ok" style="padding:8px">
+  <div class="log-row"><time>08:16</time><div class="msg">one</div></div>
+  <div class="log-row"><time>08:19</time><div class="msg">two</div></div>
+  <div class="log-row"><time>08:22</time><div class="msg">three</div></div>
+  <div class="log-row"><time>08:23</time><div class="msg">four</div></div>
+  <div class="log-row"><time>08:24</time><div class="msg">five</div></div>
+</div>
+
+<div data-case="picture filling its frame (Captains → Dragon)" data-expect="ok" style="width:300px;aspect-ratio:3/2;overflow:hidden;border:1px solid #444;border-radius:8px;background:#300">
+  <img style="display:block;width:100%;height:100%;padding-top:4%;object-fit:contain;box-sizing:border-box" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='40'%3E%3Crect width='60' height='40' fill='%23c63'/%3E%3C/svg%3E" alt="">
+</div>
+
+<div class="tcard" data-case="borderless sort-header buttons in a table card (Resources → Totals)" data-expect="ok">
+  <table style="width:100%;border-collapse:collapse"><thead><tr>
+    <th style="padding:12px 6px;text-align:left"><button class="bare" style="width:100%;padding:0 12px;text-align:left">Member</button></th>
+    <th style="padding:12px 4px;text-align:right"><button class="bare" style="padding:0 12px">Magic Seeds</button></th>
+  </tr></thead><tbody><tr><td style="padding:10px 18px">Aegladad</td><td style="padding:10px 18px;text-align:right">—</td></tr></tbody></table>
+</div>
+
+<div class="tcard" id="fxWide" data-case="wide table scrolled sideways" data-expect="ok" style="width:400px">
+  <table style="width:900px;border-collapse:collapse"><thead><tr>
+    <th style="padding:12px 18px;text-align:left"><button style="border:1px solid #444;border-radius:6px;background:#2a2a2a;color:inherit;padding:4px 8px">Food</button></th>
+    <th style="padding:12px 18px"><button style="border:1px solid #444;border-radius:6px;background:#2a2a2a;color:inherit;padding:4px 8px">Silver</button></th>
+    <th style="padding:12px 18px;text-align:right"><button style="border:1px solid #444;border-radius:6px;background:#2a2a2a;color:inherit;padding:4px 8px">Magic Seeds</button></th>
+  </tr></thead></table>
+</div>
+
+<div data-case="ellipsis name in a padded box" data-expect="ok" style="width:200px;border:1px solid #333;padding:12px 14px;background:#202020">
+  <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top: Creams Mysterious Very Long Name</div>
+</div>
+
+<div class="card" data-case="table straight in an unpadded card body" data-expect="ok">
+  <div class="card-header"><h2>Members</h2></div>
+  <div class="card-body"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="padding:10px 18px;text-align:left;background:#181818">Player</th></tr></thead><tbody><tr><td style="padding:10px 18px">taulen</td></tr></tbody></table></div>
+</div>
+
+<script>
+  for (const id of ['fxLog', 'fxFlushLog']) { const l = document.getElementById(id); l.scrollTop = l.scrollHeight; }
+  document.getElementById('fxWide').scrollLeft = 200;
+</script>
+</main></body></html>
