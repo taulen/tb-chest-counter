@@ -27,6 +27,18 @@ export function formatResourceAmount(slug, amount) {
   return n.toLocaleString();
 }
 
+/**
+ * A resource card's headline total, sized to its card. --fit is the text's
+ * width counted in digits (a separator — comma, dot, space — is ~0.4 of one:
+ * 0.26em against a digit's 0.65em), and style.css shrinks the font until that
+ * fits the card: a phone's two-up card can't hold "2,037,150,260" at 1.35rem.
+ */
+export function resourceCardAmountHtml(slug, amount) {
+  const text = formatResourceAmount(slug, amount);
+  const fit = [...text].reduce((w, ch) => w + (/[\s.,'  ]/.test(ch) ? 0.4 : 1), 0);
+  return `<div class="resource-card-amount" style="--fit:${fit.toFixed(1)}">${esc(text)}</div>`;
+}
+
 /** A short unit hint for a resource ("hrs" for speedups, else ""). */
 export function resourceUnit(slug) {
   return slug === 'clan-speedup' ? 'time' : '';

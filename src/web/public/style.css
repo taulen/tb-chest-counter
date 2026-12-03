@@ -5199,8 +5199,16 @@ details > table {
   color: var(--text-primary);
   font-size: 0.9rem;
 }
+/* A total has no break in it: on a phone's two-up cards "2,037,150,260" ran out
+   of its card. The card is the container and the number (--fit digits wide, from
+   resourceCardAmountHtml) shrinks until it fits — a digit is ~0.65em here —
+   never above 1.35rem, so a wide card shows it at full size. */
+.resource-card,
+.resource-member-card { container-type: inline-size; }
 .resource-card-amount {
   font-size: 1.35rem;
+  font-size: min(1.35rem, calc(100cqi / (var(--fit, 10) * 0.67)));
+  white-space: nowrap;
   font-weight: 700;
   color: var(--accent-green);
   font-variant-numeric: tabular-nums;

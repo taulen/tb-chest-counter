@@ -26,7 +26,7 @@ import { setPageActions } from '../lib/ui-kit.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 import { getCurrentUser, youRowAttr } from '../lib/state.js';
 import {
-  formatResourceAmount, resourceIconOnly, resourceIconHtml, resourceSparklineSvg,
+  formatResourceAmount, resourceIconOnly, resourceIconHtml, resourceSparklineSvg, resourceCardAmountHtml,
   directionPillHtml,
 } from '../lib/resource-format.js';
 import { t, tn, tGame } from '../lib/i18n.js';
@@ -768,7 +768,7 @@ async function buildMemberResourcesCard(memberId) {
           ${resourceIconOnly(r.type.name)}
           <span class="resource-card-name">${esc(tGame(r.type.name))}</span>
         </div>
-        <div class="resource-card-amount">${esc(formatResourceAmount(r.type.slug, r.sent))}</div>
+        ${resourceCardAmountHtml(r.type.slug, r.sent)}
         ${resourceSparklineSvg(r.series)}
       </div>`).join('');
     return `

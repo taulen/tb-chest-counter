@@ -26,7 +26,7 @@ import {
   periodScrubberHtml, wirePeriodScrubber, tileHtml, segHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, setPageActions,
 } from '../lib/ui-kit.js';
 import {
-  formatResourceAmount, resourceIconOnly, resourceTabsHtml,
+  formatResourceAmount, resourceIconOnly, resourceTabsHtml, resourceCardAmountHtml,
   resourceSparklineSvg,
 } from '../lib/resource-format.js';
 import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
@@ -455,7 +455,7 @@ function resourceGridHtml(cardTypes) {
           ${resourceIconOnly(type.name)}
           <span class="resource-card-name">${esc(tGame(type.name))}</span>
         </div>
-        <div class="resource-card-amount">${esc(formatResourceAmount(type.slug, tot.sent))}</div>
+        ${resourceCardAmountHtml(type.slug, tot.sent)}
         <div class="resource-card-sub">
           <span>${t('Took {amount}', { amount: esc(formatResourceAmount(type.slug, tot.took)) })}</span>
           <span>${t('Net {amount}', { amount: esc(formatResourceAmount(type.slug, tot.net)) })}</span>
