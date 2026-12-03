@@ -209,7 +209,7 @@ export function deltaHtml(delta, label) {
   if (delta === null || delta === undefined) return '';
   const cls = delta > 0 ? 'is-up' : delta < 0 ? 'is-down' : 'is-flat';
   const glyph = delta > 0 ? '▲' : delta < 0 ? '▼' : '±';
-  return `<span class="ui-delta ${cls}"><span aria-hidden="true">${glyph}</span> ${Math.abs(Number(delta) || 0).toLocaleString()}${label ? ` <span class="ui-delta-label">${esc(label)}</span>` : ''}</span>`;
+  return `<span class="ui-delta ${cls}"><span class="ui-delta-n"><span aria-hidden="true">${glyph}</span> ${Math.abs(Number(delta) || 0).toLocaleString()}</span>${label ? ` <span class="ui-delta-label">${esc(label)}</span>` : ''}</span>`;
 }
 
 /** A goal band as words with its glyph: "✓ Reached". */

@@ -175,15 +175,15 @@ function renderAccountInvites(root, box, clanId, data) {
     <details class="invite-how" data-section-key="clan-invites-welcomes">
     <summary>${t('Welcomes sent')} · ${data.welcomes.length}</summary>
     <div class="table-wrap invite-would">
-      <table class="data-table account-invite-welcomes">
+      <table class="data-table table-responsive account-invite-welcomes">
         <thead><tr><th scope="col">${t('Player')}</th><th scope="col">${t('Joined')}</th><th scope="col">${t('Sent')}</th><th scope="col">${t('Status')}</th><th scope="col">${t('Account')}</th></tr></thead>
         <tbody>
           ${data.welcomes.map((w) => `<tr${youRowAttr({ memberId: w.memberId })}>
-            <td>${memberLink(w.memberId, w.player)}</td>
-            <td>${w.joinedAt ? escapeHtml(formatDate(new Date(w.joinedAt * 1000).toISOString()).slice(0, 10)) : ''}</td>
-            <td>${w.status === 'sent' && w.updatedAt ? escapeHtml(formatDate(w.updatedAt)) : ''}</td>
-            <td>${welcomeStatusText(w.status, w.reason)}</td>
-            <td>${welcomeAccountHtml(w)}</td>
+            <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${memberLink(w.memberId, w.player)}</span><span class="mrow-sub">${welcomeStatusText(w.status, w.reason)}</span></td>
+            <td data-label="${escapeHtml(t('Joined'))}">${w.joinedAt ? escapeHtml(formatDate(new Date(w.joinedAt * 1000).toISOString()).slice(0, 10)) : ''}</td>
+            <td data-label="${escapeHtml(t('Sent'))}">${w.status === 'sent' && w.updatedAt ? escapeHtml(formatDate(w.updatedAt)) : ''}</td>
+            <td data-label="${escapeHtml(t('Status'))}" data-role="hidden">${welcomeStatusText(w.status, w.reason)}</td>
+            <td data-label="${escapeHtml(t('Account'))}">${welcomeAccountHtml(w)}</td>
           </tr>`).join('')}
         </tbody>
       </table>
@@ -194,13 +194,13 @@ function renderAccountInvites(root, box, clanId, data) {
     <details class="invite-how" data-section-key="clan-invites-requests">
     <summary>${t('Recent code requests')} · ${data.recent.length}</summary>
     <div class="table-wrap">
-      <table class="data-table account-invite-requests">
+      <table class="data-table table-responsive account-invite-requests">
         <thead><tr><th scope="col">${t('Asked')}</th><th scope="col">${t('Player')}</th><th scope="col">${t('Status')}</th></tr></thead>
         <tbody>
           ${data.recent.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
-            <td>${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
-            <td>${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</td>
-            <td>${statusText(r.status, r.reason)}</td>
+            <td data-label="${escapeHtml(t('Asked'))}">${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
+            <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</span><span class="mrow-sub">${statusText(r.status, r.reason)}</span></td>
+            <td data-label="${escapeHtml(t('Status'))}" data-role="hidden">${statusText(r.status, r.reason)}</td>
           </tr>`).join('')}
         </tbody>
       </table>

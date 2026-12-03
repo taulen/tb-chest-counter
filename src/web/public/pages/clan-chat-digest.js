@@ -116,14 +116,14 @@ function renderChatDigest(root, box, clanId, data) {
     <details class="invite-how mt-12" data-section-key="clan-digest-posts">
     <summary>${t('Recent posts')} · ${data.recent.length}</summary>
     <div class="table-wrap">
-      <table class="data-table chat-digest-posts">
+      <table class="data-table table-responsive chat-digest-posts">
         <thead><tr><th scope="col">${t('Day')}</th><th scope="col">${t('Group chat')}</th><th scope="col">${t('Status')}</th><th scope="col">${t('Updated')}</th></tr></thead>
         <tbody>
           ${data.recent.map((r) => `<tr>
-            <td>${escapeHtml(r.gameDate)}${r.trigger === 'test' ? ` <span class="muted-copy">(${t('test')})</span>` : ''}</td>
-            <td>${escapeHtml(r.channelName)}</td>
-            <td title="${escapeHtml(r.error || '')}">${statusLabel(r.status)}</td>
-            <td>${escapeHtml(formatDate(r.updatedAt))}</td>
+            <td data-label="${escapeHtml(t('Day'))}" data-role="primary"><span class="mrow-name">${escapeHtml(r.gameDate)}${r.trigger === 'test' ? ` <span class="muted-copy">(${t('test')})</span>` : ''}</span><span class="mrow-sub">${statusLabel(r.status)}</span></td>
+            <td data-label="${escapeHtml(t('Group chat'))}">${escapeHtml(r.channelName)}</td>
+            <td data-label="${escapeHtml(t('Status'))}" data-role="hidden" title="${escapeHtml(r.error || '')}">${statusLabel(r.status)}</td>
+            <td data-label="${escapeHtml(t('Updated'))}">${escapeHtml(formatDate(r.updatedAt))}</td>
           </tr>`).join('')}
         </tbody>
       </table>

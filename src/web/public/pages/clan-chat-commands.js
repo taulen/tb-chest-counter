@@ -157,14 +157,14 @@ function renderChatCommands(root, box, clanId, data) {
     <details class="invite-how" data-section-key="clan-cmds-recent">
     <summary>${t('Recent commands')} · ${data.recent.length}</summary>
     <div class="table-wrap">
-      <table class="data-table chat-cmd-requests">
+      <table class="data-table table-responsive chat-cmd-requests">
         <thead><tr><th scope="col">${t('Asked')}</th><th scope="col">${t('Player')}</th><th scope="col">${t('Command')}</th><th scope="col">${t('Status')}</th></tr></thead>
         <tbody>
           ${data.recent.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
-            <td>${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
-            <td>${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</td>
-            <td><code translate="no">${escapeHtml(r.command)}</code></td>
-            <td>${statusText(r.status, r.reason, limits)}</td>
+            <td data-label="${escapeHtml(t('Asked'))}">${escapeHtml(formatDate(new Date(r.requestedAt).toISOString()))}</td>
+            <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${r.player ? memberLink(r.memberId, r.player) : `<span class="muted-copy">${t('Unknown')}</span>`}</span><span class="mrow-sub">${statusText(r.status, r.reason, limits)}</span></td>
+            <td data-label="${escapeHtml(t('Command'))}" data-role="metric"><code translate="no">${escapeHtml(r.command)}</code></td>
+            <td data-label="${escapeHtml(t('Status'))}" data-role="hidden">${statusText(r.status, r.reason, limits)}</td>
           </tr>`).join('')}
         </tbody>
       </table>

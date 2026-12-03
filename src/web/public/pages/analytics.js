@@ -311,7 +311,7 @@ function deltaHtml(current, previous) {
   const { label, title } = comparisonBasis();
   const titleAttr = title ? ` title="${esc(title)}"` : '';
   const diff = current - previous;
-  if (diff === 0) return `<span class="ui-delta is-flat"${titleAttr}><span aria-hidden="true">±</span> ${t('No change vs {basis}', { basis: label })}</span>`;
+  if (diff === 0) return `<span class="ui-delta is-flat"${titleAttr}><span class="ui-delta-n"><span aria-hidden="true">±</span> ${t('No change vs {basis}', { basis: label })}</span></span>`;
   const up = diff > 0;
   const arrow = up ? '▲' : '▼';
   const cls = up ? 'is-up' : 'is-down';
@@ -319,7 +319,7 @@ function deltaHtml(current, previous) {
   const magnitude = previous >= MIN_BASELINE_FOR_PERCENT
     ? `${Math.abs(Math.round((diff / previous) * 100))}%`
     : `${Math.abs(diff).toLocaleString()}`;
-  return `<span class="ui-delta ${cls}"${titleAttr}><span aria-hidden="true">${arrow}</span> ${t('{change} vs {basis}', { change: magnitude, basis: label })}</span>`;
+  return `<span class="ui-delta ${cls}"${titleAttr}><span class="ui-delta-n"><span aria-hidden="true">${arrow}</span> ${t('{change} vs {basis}', { change: magnitude, basis: label })}</span></span>`;
 }
 
 function statsGridHtml(current) {

@@ -76,7 +76,9 @@ function statDeltaHtml(from, to) {
   const df = Math.round(to[1] - from[1]);
   if (!dp && !df) return '';
   const up = (dp || df) > 0;
-  return `<span class="ui-delta ${up ? 'is-up' : 'is-down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${esc(statValueText([dp, df]))}</span>`;
+  // "▲ +1% · +1,200": each figure keeps together, the line may break at the "·" in a phone's narrow column.
+  const [head, ...rest] = statValueText([dp, df]).split(' · ');
+  return `<span class="ui-delta ${up ? 'is-up' : 'is-down'}"><span class="ui-delta-n"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${esc(head)}</span>${rest.map((p) => ` · <span class="ui-delta-n">${esc(p)}</span>`).join('')}</span>`;
 }
 
 /** 2016.25 → "2,016.3%", as the game rounds it. */
@@ -90,7 +92,7 @@ function pctDeltaHtml(delta, label = '') {
   const cls = d > 0 ? 'is-up' : d < 0 ? 'is-down' : 'is-flat';
   const glyph = d > 0 ? '▲' : d < 0 ? '▼' : '±';
   const text = `${d > 0 ? '+' : d < 0 ? '−' : ''}${pctText(Math.abs(d))}`;
-  return `<span class="ui-delta ${cls}"><span aria-hidden="true">${glyph}</span> ${esc(text)}${label ? ` <span class="ui-delta-label">${esc(label)}</span>` : ''}</span>`;
+  return `<span class="ui-delta ${cls}"><span class="ui-delta-n"><span aria-hidden="true">${glyph}</span> ${esc(text)}</span>${label ? ` <span class="ui-delta-label">${esc(label)}</span>` : ''}</span>`;
 }
 
 /**

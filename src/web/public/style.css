@@ -1736,6 +1736,9 @@ label {
 .dc-amount { white-space: nowrap; }
 
 .invite-how { padding-top: 10px; border-top: 1px solid var(--border); }
+/* A log's table scrolls inside its own wrapper, never the settings card around it:
+   a 520px table once made the whole Clans → In-game card scroll sideways on a phone. */
+.table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .invite-how > summary {
   display: flex;
   align-items: center;
@@ -1793,7 +1796,10 @@ label {
 @media (max-width: 640px) {
   /* The three-way choice drops under its text and spans the row. */
   .invite-setting:has(.invite-segmented) .invite-setting-control { flex-basis: 100%; }
-  .invite-segmented { display: grid; width: 100%; }
+  .invite-segmented { display: grid; width: 100%; grid-auto-columns: minmax(0, 1fr); }
+  /* Equal thirds whose words wrap: nowrap made the longest (ru «Пробный запуск»)
+     set every third's width, and «Включено» was cut off the end. */
+  .invite-segmented-btn { padding: 4px 8px; white-space: normal; line-height: 1.2; }
 }
 
 .import-row {
@@ -5138,24 +5144,6 @@ details > table {
   }
 }
 
-/* Phone trees are turned on their side with narrow nodes: a smaller icon above-left. */
-@media (max-width: 640px) {
-  .tech-node {
-    gap: 6px;
-    padding: 5px 6px 8px;
-  }
-  .tech-node-icon {
-    width: 26px;
-    height: 26px;
-    align-self: flex-start;
-  }
-  .tech-node-name {
-    font-size: 10.5px;
-  }
-  .tech-node-level {
-    font-size: 10px;
-  }
-}
 
 .card-header-hint {
   font-size: 0.75rem;
@@ -5430,7 +5418,8 @@ details > table {
 .events-hits-members th.num { text-align: right; }
 .events-hits-members col.col-num { width: 110px; }
 .events-hits-members col.col-date { width: 160px; }
-.events-hits-members col.col-mark { width: 80px; }
+/* "STATUS ▲" with its sort arrow needs more than 80px: the arrow sat 3px from the card's edge. */
+.events-hits-members col.col-mark { width: 104px; }
 .events-hits-members th.col-mark,
 .events-hits-members td.col-mark { text-align: center; }
 .events-hits-members td.col-mark .hit-mark { font-size: 16px; }
@@ -5519,8 +5508,12 @@ details > table {
   /* Three views (Ancients: Scores | Participants | Vaults): each as wide as
      its words instead of equal thirds, so a long one (ru «Сокровищницы»)
      wraps between words rather than being cut. */
-  .ev-views .ui-seg:has(> .ui-seg-btn:nth-child(3)) { display: flex; }
+  .ev-views .ui-seg:has(> .ui-seg-btn:nth-child(3)) { display: flex; overflow-x: auto; }
   .ev-views .ui-seg:has(> .ui-seg-btn:nth-child(3)) > .ui-seg-btn { flex: 1 1 auto; min-width: min-content; padding: 0 10px; line-height: 1.25; }
+  /* Four (Ancients since Hits): es «Puntuaciones | Participantes | Bóvedas |
+     Ataques» needed 385px of a phone's 355 and pushed the page sideways. A
+     tighter four fits; a longer one scrolls inside the switch, never the page. */
+  .ev-views .ui-seg:has(> .ui-seg-btn:nth-child(4)) > .ui-seg-btn { padding: 0 6px; font-size: 13px; }
 }
 
 /* ─── Resources: per-member donated cards (member detail page) ────────────
@@ -10449,6 +10442,28 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
   color: var(--accent-green);
 }
 
+/* Phone trees are turned on their side with narrow nodes: a smaller icon
+   above-left. After the rules above, which it overrides at the same
+   specificity: it sat 5,000 lines earlier and never applied, so a phone's
+   100px node kept the desk's 38px icon and "Available" ran into its border. */
+@media (max-width: 640px) {
+  .tech-node {
+    gap: 6px;
+    padding: 5px 6px 8px;
+  }
+  .tech-node-icon {
+    width: 26px;
+    height: 26px;
+    align-self: flex-start;
+  }
+  .tech-node-name {
+    font-size: 10.5px;
+  }
+  .tech-node-level {
+    font-size: 10px;
+  }
+}
+
 /* Counts for the open tree: maxed, in progress, available, locked, levels. */
 .tech-summary {
   display: flex;
@@ -10593,11 +10608,14 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .sp-count { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--subtle-bg-strong); color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: 0; vertical-align: 1px; }
 .sp-all .col-now { width: 26%; }
 .sp-all .col-since { width: 26%; }
-.sp-all td .ui-delta { font-size: 12px; }
+/* The cell is nowrap (.num); the change may still break at its "·" ("▲ +1% · +1,200"). */
+.sp-all td .ui-delta { font-size: 12px; white-space: normal; }
 @media (max-width: 640px) {
   .sp-table th, .sp-table td { padding: 8px 6px; font-size: 12.5px; }
   /* "Исследование", "Строительство": a fifth of a phone, so the heads wrap, in plain case. */
   .sp-table thead th { font-size: 10.5px; letter-spacing: 0; text-transform: none; white-space: normal; hyphens: auto; overflow-wrap: anywhere; vertical-align: bottom; }
+  /* .num's nowrap outranks the rule above: "Since 2026/11/16" was cut at the fold's edge. */
+  .sp-table thead th.num { white-space: normal; }
   .sp-table th:first-child { padding-left: 12px; }
   .sp-table th:last-child, .sp-table td:last-child { padding-right: 12px; }
   .sp-table .col-pct { width: 22%; }
@@ -12760,7 +12778,12 @@ details.ui-fold > summary.ui-fold-head:focus-visible { outline: 2px solid var(--
 .ui-sub { margin: 0; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ui-copy { margin: 0; max-width: 70ch; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
 .ui-big-row { display: flex; flex-wrap: wrap; gap: 14px 32px; }
-.ui-delta { font-size: 12.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The arrow and its figure keep together (.ui-delta-n), and so do the words
+   after them; when a phone's half-width tile can't hold both, "since
+   2026/11/16" drops to the next line whole instead of running out of the tile. */
+.ui-delta { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ui-delta-n,
+.ui-delta-label { white-space: nowrap; }
 .ui-delta.is-up { color: var(--accent-green-soft-text); }
 .ui-delta.is-down { color: var(--accent-red-soft-text); }
 .ui-delta.is-flat { color: var(--text-secondary); }
