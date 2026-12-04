@@ -4,7 +4,7 @@ import { clanStorageStatePath } from '../config/clan-paths.js';
 import { AppState } from '../models/enums.js';
 import { StateMachine } from './state-machine.js';
 import * as sessionRepo from '../data/repositories/session-repo.js';
-import { listClans } from '../data/repositories/clan-repo.js';
+import { getClanById, listClans } from '../data/repositories/clan-repo.js';
 import { getClanScanAccount, getClanScanAccounts, setClanScanAccount } from '../data/repositories/scan-account-repo.js';
 import { childLogger } from '../utils/logger.js';
 import {
@@ -314,6 +314,8 @@ export class ScanLoop {
     const run = (): void => {
       void import('./session-check.js')
         .then(({ checkClanSessions }) => checkClanSessions())
+        // A clan it found signed in again (or logged out) joins (or leaves) the rotation now.
+        .then(() => this.rearmIfIdle())
         .catch((err) => log.warn({ noAlert: true }, `Session check failed: ${String(err)}`));
     };
     setTimeout(run, 60_000).unref();
@@ -386,9 +388,14 @@ export class ScanLoop {
     // Clans skipped by the pause were never marked scanned, so they are due.
     const now = Date.now();
     const soonest = soonestDue(this.schedule(), now);
+    if (soonest === null) {
+      log.info('Scan loop resumed');
+      this.disarm();
+      return;
+    }
     // Already-overdue scans get a short grace window so any post-login
     // cookie/storage settling completes before we scan.
-    const delay = soonest === null ? this.config.scanIntervalMs : soonest > now ? soonest - now : 5_000;
+    const delay = soonest > now ? soonest - now : 5_000;
     log.info(`Scan loop resumed (next scan in ${Math.round(delay / 60_000)} min)`);
     this.scheduleNextCycle(delay);
   }
@@ -453,11 +460,18 @@ export class ScanLoop {
   /**
    * The rotation — every active clan, or clan #1 alone when none is active
    * (the boot-time fallback) — with each clan's interval and last scan.
+   *
+   * A clan flagged "Needs re-authentication" is left out (Dec 4 2026): every
+   * scan of it would fail the same way, and the header counted down to them.
+   * Only an explicit "Scan This Clan" still tries it. It comes back as soon as
+   * the flag clears: a login saved through the bridge (whose teardown resumes
+   * the loop) or the 30-min session check finding it signed in (which re-arms).
+   * Being out of the rotation, it is due at once on its return.
    */
   private schedule(): ClanDue[] {
     const active = listClans({ activeOnly: true });
     const rotation = active.length > 0
-      ? active.map((c) => ({ id: c.id, minutes: c.scanIntervalMinutes }))
+      ? active.filter((c) => !c.needsReauth).map((c) => ({ id: c.id, minutes: c.scanIntervalMinutes }))
       : [{ id: 1, minutes: null }];
     return rotation.map((c) => ({
       id: c.id,
@@ -567,8 +581,26 @@ export class ScanLoop {
     const now = Date.now();
     const waiting = this.schedule().filter((c) => !this.isClanScanQueuedOrRunning(c.id));
     const soonest = soonestDue(waiting, now);
-    if (soonest === null) return;
+    if (soonest === null) {
+      this.disarm();
+      return;
+    }
     this.scheduleNextCycle(Math.max(1_000, soonest - now));
+  }
+
+  /**
+   * Nothing to scan: every active clan needs a new login (or is scanning; its
+   * end re-arms). No timer, no countdown, until rearmIfIdle finds a clan again.
+   */
+  private disarm(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (this.nextScanAt !== null && this.runs.size === 0 && this.queued.size === 0) {
+      log.info('No clan to scan until a Total Battle login is refreshed (Clans → Refresh login) — scans are off until then');
+    }
+    this.nextScanAt = null;
   }
 
   /** Re-arm between cycles (a running cycle re-arms when it ends; a paused loop on resume). */
@@ -604,6 +636,8 @@ export class ScanLoop {
    */
   scanForChatReply(clanId: number): void {
     if (!this.running || this.isClanScanQueuedOrRunning(clanId)) return;
+    // Its saved login is logged out: the scan could only fail.
+    if (getClanById(clanId)?.needsReauth) return;
     const lane = this.laneOf(clanId);
     this.queued.add(clanId);
     void this.lanes.run(lane, () => {

@@ -123,6 +123,7 @@ function createApiRouter(scanLoop) {
     router.get('/status', (req, res) => {
         let nextScanAt;
         let clanInactive = false;
+        let clanNeedsReauth = false;
         const isSuperadmin = req.user?.role === 'superadmin';
         // Scan-error details are operator information — non-admins (regular
         // clan members) should not see "error · Preparing Gifts tab…" in
@@ -135,11 +136,16 @@ function createApiRouter(scanLoop) {
         }
         else if (req.clanId) {
             nextScanAt = scanLoop?.getNextScanAtForClan(req.clanId) ?? null;
+            // A logged-out clan is out of the rotation until its login is refreshed
+            // (ScanLoop.schedule): say so rather than "inactive". Operator
+            // information, like needsReauth on the Clans list.
+            const viewed = nextScanAt === null ? (0, clan_repo_js_1.getClanById)(req.clanId) : null;
+            clanNeedsReauth = isAdminish && !!viewed?.isActive && !!viewed.needsReauth;
             // If the global timer is set but this clan's view returned null,
             // it's because the clan isn't in the active rotation — surface
             // that distinction so the UI doesn't conflate it with "scanner
             // stopped".
-            if (nextScanAt === null && (scanLoop?.getNextScanAt() ?? null) !== null) {
+            if (nextScanAt === null && !viewed?.needsReauth && (scanLoop?.getNextScanAt() ?? null) !== null) {
                 clanInactive = true;
             }
         }
@@ -214,6 +220,7 @@ function createApiRouter(scanLoop) {
             lastScanError: isMyError ? rawError : null,
             nextScanAt: nextScanAt ? new Date(nextScanAt).toISOString() : null,
             clanInactive,
+            clanNeedsReauth,
             timestamp: new Date().toISOString(),
         });
     });

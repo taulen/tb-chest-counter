@@ -169,6 +169,7 @@ let currentUser = null; // { id, username, role }
 // membersSort state moved into ./pages/members.js.
 let nextScanAtMs = null; // Unix ms of next scheduled scan, or null
 let nextScanClanInactive = false; // true when this admin's clan isn't in the active rotation
+let nextScanClanNeedsReauth = false; // its saved login is logged out: no scans until it is refreshed
 let nextScanInProgress = false; // true while a scan is running — suppress the countdown until it finishes
 // Sessions page state moved into ./pages/sessions.js.
 // Triumphal Gifts page state moved into ./pages/triumphal.js.
@@ -1290,6 +1291,7 @@ async function updateStatus() {
     // not in the active scan rotation — distinct from "scanner stopped".
     // Render a clear message instead of an empty header.
     nextScanClanInactive = !!status.clanInactive;
+    nextScanClanNeedsReauth = !!status.clanNeedsReauth;
     nextScanInProgress = !!status.scanInProgress || activity !== null;
     renderNextScanCountdown();
     setShellScanState({
@@ -1345,7 +1347,8 @@ function renderNextScanCountdown() {
     return;
   }
   if (!nextScanAtMs) {
-    el.textContent = nextScanClanInactive ? t('This clan is inactive — no scheduled scans') : '';
+    el.textContent = nextScanClanNeedsReauth ? t('Scans paused — the Total Battle login has expired')
+      : nextScanClanInactive ? t('This clan is inactive — no scheduled scans') : '';
     return;
   }
   const remainingMs = nextScanAtMs - Date.now();

@@ -7,7 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '../../src/data/database.js';
-import { getClanById, setClanScanIntervalMinutes } from '../../src/data/repositories/clan-repo.js';
+import {
+  clearClanNeedsReauth, getClanById, markClanNeedsReauth, setClanScanIntervalMinutes,
+} from '../../src/data/repositories/clan-repo.js';
 import { getLastCompletedAtByClan } from '../../src/data/repositories/session-repo.js';
 import { setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
 import { ScanLoop } from '../../src/scheduler/loop.js';
@@ -130,6 +132,52 @@ describe('ScanLoop per-clan schedule', () => {
     await cycle;
     expect(inMin(l.getNextScanAtForClan(2))).toBe(10);
     expect(inMin(l.getNextScanAtForClan(5))).toBe(90);
+  });
+
+  it('a clan whose login is logged out leaves the rotation until the flag clears', async () => {
+    clans({ 2: 10, 5: null });
+    markClanNeedsReauth(2);
+    const { l, started, runCycle } = makeLoop({ 2: 11, 5: 30 });
+    await runCycle();
+    expect(started).toEqual([]); // 2 is overdue but logged out; 5 isn't due
+    expect(l.getNextScanAtForClan(2)).toBeNull();
+    expect(inMin(l.getNextScanAt())).toBe(60); // the timer waits for 5 alone
+
+    // The login bridge saved a new login (or the session check saw it signed in).
+    clearClanNeedsReauth(2);
+    l.scheduleChanged();
+    expect(inMin(l.getNextScanAtForClan(2))).toBe(-1); // overdue: due at once
+  });
+
+  it('with every clan logged out nothing is scheduled, and a refreshed login re-arms', async () => {
+    clans({ 2: 10, 5: null });
+    markClanNeedsReauth(2);
+    markClanNeedsReauth(5);
+    const { l, started, runCycle } = makeLoop({ 2: 11, 5: 100 });
+    await runCycle();
+    expect(started).toEqual([]);
+    expect(l.getNextScanAt()).toBeNull(); // no countdown, no timer
+    expect(l.getDeployState()).toEqual({ busy: false, nextScanAt: null });
+
+    clearClanNeedsReauth(5);
+    l.scheduleChanged();
+    expect(inMin(l.getNextScanAt())).toBe(0);
+  });
+
+  it('"Scan This Clan" still tries a logged-out clan; "Scan all clans" skips it', async () => {
+    clans({ 2: 10, 5: null });
+    markClanNeedsReauth(2);
+    const { l, started, open } = makeLoop({ 2: 1, 5: 1 });
+    const all = l.triggerManualScanAllClans();
+    await tick();
+    expect(started).toEqual([5]);
+    await open(5);
+    await all;
+    const one = l.triggerManualScan(2);
+    await tick();
+    expect(started).toEqual([5, 2]);
+    await open(2);
+    await one;
   });
 
   it('a clan below the 10-minute floor reads as the floor', () => {

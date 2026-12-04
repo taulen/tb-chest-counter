@@ -61,6 +61,7 @@ export const ui = {
   "Disconnected": "Getrennt",
   "Scanning…": "Scannt…",
   "This clan is inactive — no scheduled scans": "Dieser Clan ist inaktiv — keine geplanten Scans",
+  "Scans paused — the Total Battle login has expired": "Scans pausiert — die Total-Battle-Anmeldung ist abgelaufen",
   "Next scan: now": "Nächster Scan: jetzt",
   "Next scan in {time}": "Nächster Scan in {time}",
   // external.js
