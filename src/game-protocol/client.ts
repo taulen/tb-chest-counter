@@ -336,17 +336,52 @@ export async function getGameStartData(boot: SiteBootstrap, jar: SiteCookieJar, 
 }
 
 /**
+ * What the site's token-login page said. Pure; unit-tested. The page answers
+ * 200 whether or not it took the token: a refused token's page calls
+ * `handleSocialLoginFail()` (and deletes the auth cookie), an accepted one
+ * `handleSocialLoginSuccess` — the site's own JS tests for exactly that string.
+ */
+export function classifyTokenLogin(status: number, html: string): 'ok' | 'refused' | 'unknown' {
+  if (status !== 200) return 'unknown';
+  if (html.includes('handleSocialLoginSuccess')) return 'ok';
+  return html.includes('handleSocialLoginFail') ? 'refused' : 'unknown';
+}
+
+/**
  * The browser's follow-up to GetGameStartData: re-login the website session
  * with the rotated token. The reply sets fresh PTBHSSID and auth cookies, which
- * the jar keeps. Skipping this step is what ended CWB's session.
+ * the jar keeps. Skipping this step is what ended CWB's session — and the old
+ * token is dead by now, so a failure here costs the stored login.
+ *
+ * A form POST of `suid` + `token` into a hidden iframe since Dec 4 2026 ~10:00
+ * UTC, when the site switched its `loginCallbackPost` feature flag on: from
+ * then on the old GET `?token=` answered 403 to every token, and each scan's
+ * failed confirm logged its clan out. Copy the site JS's `Kn` form post (its
+ * `ri`), not the axios one. A refused reply's cookies (auth cookie deleted)
+ * are never kept.
  */
-export async function confirmRotatedToken(jar: SiteCookieJar, newToken: string): Promise<void> {
-  const res = await fetch(`${SITE}/login/bytokenoauth/?token=${encodeURIComponent(newToken)}`, {
-    headers: { cookie: jar.header(), 'user-agent': USER_AGENT, accept: 'text/html', referer: `${SITE}/en/` },
+export async function confirmRotatedToken(jar: SiteCookieJar, newToken: string, suid: string): Promise<void> {
+  const res = await fetch(`${SITE}/login/bytokenoauth/`, {
+    method: 'POST',
+    headers: {
+      cookie: jar.header(),
+      'user-agent': USER_AGENT,
+      accept: 'text/html',
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: SITE,
+      referer: `${SITE}/en/`,
+    },
+    body: new URLSearchParams({ suid, token: newToken }).toString(),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  jar.apply(res.headers.getSetCookie());
+  const html = await res.text();
   if (!res.ok) throw new GameProtocolError(`bytokenoauth → HTTP ${res.status}`);
+  if (classifyTokenLogin(res.status, html) === 'refused') {
+    throw new GameProtocolError('bytokenoauth refused the rotated token (handleSocialLoginFail)');
+  }
+  // A 200 without either call is kept, as every 200 was before: the old token
+  // is already gone, so dropping this reply's cookies could only lose the login.
+  jar.apply(res.headers.getSetCookie());
 }
 
 // ---------------------------------------------------------------------------
@@ -439,7 +474,7 @@ export class GameClient {
       );
     }
     const start = await getGameStartData(boot, jar, device);
-    if (start.newToken) await confirmRotatedToken(jar, start.newToken);
+    if (start.newToken) await confirmRotatedToken(jar, start.newToken, boot.suid);
     jar.save();
     const url = boot.realmUrls.get(start.realmId)?.[0];
     if (!url) throw new GameProtocolError(`no game server listed for realm ${start.realmId}`);

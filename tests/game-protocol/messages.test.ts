@@ -14,7 +14,7 @@ import {
   tileOf,
   tilesWithin,
 } from '../../src/game-protocol/messages.js';
-import { buildLoginBody, classifySitePage, loginHumanArray, parseSitePage } from '../../src/game-protocol/client.js';
+import { buildLoginBody, classifySitePage, classifyTokenLogin, loginHumanArray, parseSitePage } from '../../src/game-protocol/client.js';
 
 const frame = (type: number, body: Wire[]): Frame => ({ type, seq: 1, head: [type, 1], body, children: [], events: [] });
 
@@ -228,6 +228,17 @@ describe('direct client building blocks', () => {
     // A maintenance page, a Cloudflare challenge or an outage proves nothing.
     expect(classifySitePage(200, '<h1>Maintenance</h1>')).toBe('unknown');
     expect(classifySitePage(503, '<h1>Register or log in</h1>')).toBe('unknown');
+  });
+
+  it('reads the token-login page’s verdict, not its HTTP status', () => {
+    // Dec 4 2026: the page answers 200 to a refused token too.
+    const page = (fn: string): string => `<script>var parentWindow = window.opener || window.parent; parentWindow.window.app.${fn}(); window.close();</script>`;
+    expect(classifyTokenLogin(200, page('handleSocialLoginSuccess'))).toBe('ok');
+    expect(classifyTokenLogin(200, page('handleSocialLoginFail'))).toBe('refused');
+    expect(classifyTokenLogin(200, '<h1>Maintenance</h1>')).toBe('unknown');
+    expect(classifyTokenLogin(200, '')).toBe('unknown');
+    expect(classifyTokenLogin(403, '')).toBe('unknown');
+    expect(classifyTokenLogin(403, page('handleSocialLoginSuccess'))).toBe('unknown');
   });
 
   it('pulls the game account id and realm servers out of the site page', () => {

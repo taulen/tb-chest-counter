@@ -107,6 +107,16 @@ writes rotated cookies back ([`site-session.ts`](../src/game-protocol/site-sessi
 on a throwaway account five such logins in a row, plus four replays of the old
 flow, all left the session alive.
 
+`bytokenoauth` follows the site's `loginCallbackPost` feature flag (in the
+`/en/` page's `featureFlags`). It was switched on on Dec 4 2026 at about
+10:00 UTC: since then the site POSTs `suid` + `token` as a form, and the old
+`GET ?token=` gets 403 for every token. Each scan then rotated the token,
+failed the confirm and logged its clan out. The page answers 200 whether it
+took the token or not. Success is the site's own test: the page calls
+`handleSocialLoginSuccess` (`handleSocialLoginFail` = refused). Prove the
+shape with a dummy token, never a real one: the POST answers 200 + Fail and
+the GET answers 403.
+
 ## Game art ([`src/game-art/`](../src/game-art/))
 
 The game's own sprites, extracted on the server in plain Node — never stored in
