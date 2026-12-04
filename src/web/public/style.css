@@ -13380,6 +13380,10 @@ button.mboard-row {
 .home-podium-title { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
 /* Clans (superadmin) */
 .home-clans { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+/* Cards in a row are one height: the grid stretches the <li>, the card fills
+   it (a clan with no "Next scan" line was shorter than its neighbour), and
+   align-content keeps the shorter one's lines together, centred. */
+.home-clans > li { display: flex; }
 .home-clan {
   width: 100%;
   min-height: 56px;
@@ -13388,6 +13392,7 @@ button.mboard-row {
   grid-template-columns: 32px minmax(0, 1fr) auto;
   grid-template-areas: "logo text today" "logo status today";
   align-items: center;
+  align-content: center;
   gap: 2px 12px;
   padding: 10px 12px;
   border: 1px solid var(--border-control);
