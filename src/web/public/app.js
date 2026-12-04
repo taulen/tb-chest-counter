@@ -1009,6 +1009,10 @@ async function triggerScan(scope, btn) {
       await notify(t('A scan is already in progress. Please wait for it to finish.'), t('Scan in progress'));
       return;
     }
+    if (result.needsReauth) {
+      await notify(t('Scans paused — the Total Battle login has expired'), t('Scan failed to start'));
+      return;
+    }
     if (result.error) {
       await notify(result.error, t('Scan failed to start'));
       return;
@@ -1313,7 +1317,10 @@ async function updateStatus() {
         btn.disabled = true;
         setScanButtonLabel(btn, t('Scan in progress...'));
       } else {
-        btn.disabled = false;
+        // Off while the login is known to be logged out (this clan's, or every
+        // clan's for Scan All): such a scan could only fail. The next-scan
+        // line above says why.
+        btn.disabled = btn.dataset.scope === 'all' ? !!status.allClansNeedReauth : !!status.clanNeedsReauth;
         setScanButtonLabel(btn, btn.dataset.scope === 'all' ? t('Scan All Clans') : t('Scan This Clan'));
       }
     });

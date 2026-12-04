@@ -434,10 +434,11 @@ class ScanLoop {
      *
      * A clan flagged "Needs re-authentication" is left out (Dec 4 2026): every
      * scan of it would fail the same way, and the header counted down to them.
-     * Only an explicit "Scan This Clan" still tries it. It comes back as soon as
-     * the flag clears: a login saved through the bridge (whose teardown resumes
-     * the loop) or the 30-min session check finding it signed in (which re-arms).
-     * Being out of the rotation, it is due at once on its return.
+     * Manual scans refuse it too (triggerManualScan; the buttons are off). It
+     * comes back as soon as the flag clears: a login saved through the bridge
+     * (whose teardown resumes the loop) or the 30-min session check finding it
+     * signed in (which re-arms). Being out of the rotation, it is due at once on
+     * its return.
      */
     schedule() {
         const active = (0, clan_repo_js_1.listClans)({ activeOnly: true });
@@ -449,6 +450,10 @@ class ScanLoop {
             intervalMs: (0, scan_due_js_1.clanIntervalMs)(c.minutes, this.config.scanIntervalMs),
             lastScanAt: this.lastScanAt.get(c.id) ?? null,
         }));
+    }
+    /** "Scan all clans" has something to scan: false when every active clan's login is logged out. */
+    canScanAnyClan() {
+        return this.schedule().length > 0;
     }
     /**
      * When one clan's next scheduled scan is due (its own interval after its
@@ -622,6 +627,11 @@ class ScanLoop {
     }
     async triggerManualScan(targetClanId) {
         const clanId = targetClanId ?? this.lastClanId;
+        // Known logged out: a scan could only fail (the button is off; this is the backstop).
+        if ((0, clan_repo_js_1.getClanById)(clanId)?.needsReauth) {
+            log.info(`Manual scan of clan #${clanId} refused - its saved Total Battle login is logged out`);
+            return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], needsReauth: true };
+        }
         if (this.isClanScanQueuedOrRunning(clanId)) {
             log.info(`Manual scan of clan #${clanId} requested but it is already scanning or queued - rejecting`);
             return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], alreadyRunning: true };

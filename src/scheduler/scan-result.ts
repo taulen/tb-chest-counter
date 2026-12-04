@@ -17,4 +17,6 @@ export interface ScanResult {
    *  Printed as a separate section in the scan report. */
   triumphalData: GiftEntry[];
   alreadyRunning?: boolean;
+  /** Refused: the clan's saved Total Battle login is logged out. */
+  needsReauth?: boolean;
 }

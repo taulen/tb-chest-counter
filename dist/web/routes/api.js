@@ -137,10 +137,11 @@ function createApiRouter(scanLoop) {
         else if (req.clanId) {
             nextScanAt = scanLoop?.getNextScanAtForClan(req.clanId) ?? null;
             // A logged-out clan is out of the rotation until its login is refreshed
-            // (ScanLoop.schedule): say so rather than "inactive". Operator
-            // information, like needsReauth on the Clans list.
-            const viewed = nextScanAt === null ? (0, clan_repo_js_1.getClanById)(req.clanId) : null;
-            clanNeedsReauth = isAdminish && !!viewed?.isActive && !!viewed.needsReauth;
+            // (ScanLoop.schedule) and its Scan This Clan button is off: say so
+            // rather than "inactive". Operator information, like needsReauth on the
+            // Clans list.
+            const viewed = (0, clan_repo_js_1.getClanById)(req.clanId);
+            clanNeedsReauth = isAdminish && !!viewed?.needsReauth;
             // If the global timer is set but this clan's view returned null,
             // it's because the clan isn't in the active rotation — surface
             // that distinction so the UI doesn't conflate it with "scanner
@@ -221,6 +222,8 @@ function createApiRouter(scanLoop) {
             nextScanAt: nextScanAt ? new Date(nextScanAt).toISOString() : null,
             clanInactive,
             clanNeedsReauth,
+            // Every active clan's login is logged out: "Scan All Clans" is off (superadmin-only button).
+            allClansNeedReauth: isSuperadmin && scanLoop ? !scanLoop.canScanAnyClan() : false,
             timestamp: new Date().toISOString(),
         });
     });
@@ -1007,6 +1010,11 @@ function createApiRouter(scanLoop) {
         // soon as that lane is free. "Scan All Clans" is refused while a cycle runs.
         if (allClans ? scanLoop.isCycleRunning() : (targetClanId !== undefined && scanLoop.isClanScanQueuedOrRunning(targetClanId))) {
             return res.status(409).json({ error: 'A scan is already in progress', alreadyRunning: true });
+        }
+        // A clan known to be logged out can only fail (its scans are off until
+        // the login is refreshed; the buttons are disabled, this is the backstop).
+        if (allClans ? !scanLoop.canScanAnyClan() : (targetClanId !== undefined && (0, clan_repo_js_1.getClanById)(targetClanId)?.needsReauth)) {
+            return res.status(409).json({ error: 'The saved Total Battle login has expired — refresh it under Clans first', needsReauth: true });
         }
         (0, user_repo_js_1.logAction)(req.user.id, 'trigger_manual_scan', {
             username: req.user.username,

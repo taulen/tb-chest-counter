@@ -164,15 +164,23 @@ describe('ScanLoop per-clan schedule', () => {
     expect(inMin(l.getNextScanAt())).toBe(0);
   });
 
-  it('"Scan This Clan" still tries a logged-out clan; "Scan all clans" skips it', async () => {
+  it('manual scans never start on a logged-out clan', async () => {
     clans({ 2: 10, 5: null });
     markClanNeedsReauth(2);
     const { l, started, open } = makeLoop({ 2: 1, 5: 1 });
+    expect(await l.triggerManualScan(2)).toMatchObject({ success: false, needsReauth: true });
+    expect(started).toEqual([]);
+    expect(l.canScanAnyClan()).toBe(true);
     const all = l.triggerManualScanAllClans();
     await tick();
-    expect(started).toEqual([5]);
+    expect(started).toEqual([5]); // "Scan all clans" skips 2
     await open(5);
     await all;
+
+    markClanNeedsReauth(5);
+    expect(l.canScanAnyClan()).toBe(false); // the Scan All button goes off
+    clearClanNeedsReauth(2);
+    expect(l.canScanAnyClan()).toBe(true);
     const one = l.triggerManualScan(2);
     await tick();
     expect(started).toEqual([5, 2]);
