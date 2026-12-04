@@ -36,6 +36,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.scanFailedWarningKey = scanFailedWarningKey;
+exports.scanFailedLegacyMatcher = scanFailedLegacyMatcher;
 exports.finalizeScanSuccess = finalizeScanSuccess;
 exports.finalizeScanFailure = finalizeScanFailure;
 const enums_js_1 = require("../models/enums.js");
@@ -43,7 +45,21 @@ const chestRepo = __importStar(require("../data/repositories/chest-repo.js"));
 const triumphalChestRepo = __importStar(require("../data/repositories/triumphal-chest-repo.js"));
 const sessionRepo = __importStar(require("../data/repositories/session-repo.js"));
 const logger_js_1 = require("../utils/logger.js");
+const log_buffer_js_1 = require("../utils/log-buffer.js");
 const log = (0, logger_js_1.childLogger)('scanner');
+/** The `resolveKey` a clan's "scan failed" errors carry; its next successful scan resolves them. */
+function scanFailedWarningKey(clanId) {
+    return `scan-failed:clan:${clanId}`;
+}
+/**
+ * A clan's "scan failed" errors logged before they carried a resolveKey, by
+ * the message they have always had. The " scan" right after the id keeps
+ * clan #1 from claiming clan #12's.
+ */
+function scanFailedLegacyMatcher(clanId) {
+    const prefix = `Clan #${clanId} scan failed during: `;
+    return (e) => e.msg.startsWith(prefix);
+}
 /**
  * Update the scan_sessions row, transition to IDLE and fire onScanComplete.
  * Returns the same result object the caller passed in (mutated:
@@ -67,6 +83,8 @@ function finalizeScanSuccess(ctx, result, scanSessionId, scanWarning = null) {
     result.success = true;
     ctx.stateMachine.transition(enums_js_1.AppState.IDLE);
     ctx.clearLastScanError();
+    // The clan scans again: its earlier failures leave "Needs attention" (only writes when it finds one).
+    (0, log_buffer_js_1.resolveEntries)(scanFailedWarningKey(ctx.clanId), scanFailedLegacyMatcher(ctx.clanId));
     log.info(`Scan complete: ${result.chestsFound} chests found, ${result.newChests} new`);
     ctx.reportProgress(`Scan complete: ${result.chestsFound} chests found (${result.newChests} new).`);
     if (ctx.onScanComplete) {

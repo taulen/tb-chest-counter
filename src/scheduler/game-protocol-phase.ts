@@ -141,6 +141,8 @@ export interface GameProtocolOutcome {
   ok: boolean;
   /** The saved website session is logged out (already recorded as needing re-auth). */
   loggedOut?: boolean;
+  /** Recorded as needing re-auth (logged out, or the login is another account / clan): the System entry is that one. */
+  needsReauth?: boolean;
   members?: number;
   giftEntries?: number;
   newGifts?: number;
@@ -268,16 +270,17 @@ export async function runGameProtocolCapture(
   } catch (err) {
     const error = String(err instanceof Error ? err.message : err);
     finishCaptureRun(runId, { ok: false, error, durationMs: Date.now() - started });
+    const needsReauth = err instanceof SessionLoggedOutError || err instanceof WrongClanLoginError || err instanceof WrongAccountError;
     if (err instanceof SessionLoggedOutError) {
       // A definite logout is the same signal the scan's auth check acts on.
       noteSessionLoggedOut(clanId, 'saved Total Battle session is logged out (seen by the game capture)');
-    } else if (err instanceof WrongClanLoginError || err instanceof WrongAccountError) {
+    } else if (needsReauth) {
       // Same remedy as a logout: a fresh login with the right account.
       noteSessionLoggedOut(clanId, error);
     } else {
       log.warn({ noAlert: true }, `Clan #${clanId} game capture failed: ${error}`);
     }
-    return { ok: false, error, loggedOut: err instanceof SessionLoggedOutError };
+    return { ok: false, error, loggedOut: err instanceof SessionLoggedOutError, needsReauth };
   }
 }
 

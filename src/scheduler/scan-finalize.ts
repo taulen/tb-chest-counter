@@ -8,9 +8,25 @@ import * as chestRepo from '../data/repositories/chest-repo.js';
 import * as triumphalChestRepo from '../data/repositories/triumphal-chest-repo.js';
 import * as sessionRepo from '../data/repositories/session-repo.js';
 import { childLogger } from '../utils/logger.js';
+import { resolveEntries } from '../utils/log-buffer.js';
 import type { ScanResult } from './scan-result.js';
 
 const log = childLogger('scanner');
+
+/** The `resolveKey` a clan's "scan failed" errors carry; its next successful scan resolves them. */
+export function scanFailedWarningKey(clanId: number): string {
+  return `scan-failed:clan:${clanId}`;
+}
+
+/**
+ * A clan's "scan failed" errors logged before they carried a resolveKey, by
+ * the message they have always had. The " scan" right after the id keeps
+ * clan #1 from claiming clan #12's.
+ */
+export function scanFailedLegacyMatcher(clanId: number): (e: { msg: string }) => boolean {
+  const prefix = `Clan #${clanId} scan failed during: `;
+  return (e) => e.msg.startsWith(prefix);
+}
 
 export interface ScanFinalizeContext {
   clanId: number;
@@ -51,6 +67,8 @@ export function finalizeScanSuccess(
   result.success = true;
   ctx.stateMachine.transition(AppState.IDLE);
   ctx.clearLastScanError();
+  // The clan scans again: its earlier failures leave "Needs attention" (only writes when it finds one).
+  resolveEntries(scanFailedWarningKey(ctx.clanId), scanFailedLegacyMatcher(ctx.clanId));
 
   log.info(`Scan complete: ${result.chestsFound} chests found, ${result.newChests} new`);
   ctx.reportProgress(`Scan complete: ${result.chestsFound} chests found (${result.newChests} new).`);

@@ -156,18 +156,19 @@ async function runGameProtocolCapture(clanId, opts) {
     catch (err) {
         const error = String(err instanceof Error ? err.message : err);
         (0, game_protocol_repo_js_1.finishCaptureRun)(runId, { ok: false, error, durationMs: Date.now() - started });
+        const needsReauth = err instanceof client_js_1.SessionLoggedOutError || err instanceof WrongClanLoginError || err instanceof client_js_1.WrongAccountError;
         if (err instanceof client_js_1.SessionLoggedOutError) {
             // A definite logout is the same signal the scan's auth check acts on.
             (0, session_health_js_1.noteSessionLoggedOut)(clanId, 'saved Total Battle session is logged out (seen by the game capture)');
         }
-        else if (err instanceof WrongClanLoginError || err instanceof client_js_1.WrongAccountError) {
+        else if (needsReauth) {
             // Same remedy as a logout: a fresh login with the right account.
             (0, session_health_js_1.noteSessionLoggedOut)(clanId, error);
         }
         else {
             log.warn({ noAlert: true }, `Clan #${clanId} game capture failed: ${error}`);
         }
-        return { ok: false, error, loggedOut: err instanceof client_js_1.SessionLoggedOutError };
+        return { ok: false, error, loggedOut: err instanceof client_js_1.SessionLoggedOutError, needsReauth };
     }
 }
 /** Cities per cycle: a big clan's daily research pass spreads over a couple of cycles. */

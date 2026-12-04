@@ -152,18 +152,29 @@ class ScanLoop {
     clearLastScanError() {
         this.lastScanError = null;
     }
-    recordScanError(err, clanId, phaseHint) {
+    /**
+     * The header's last-error badge, and one System entry keyed to the clan
+     * (scanFailedWarningKey) that its next successful scan resolves — a scan
+     * failure used to stay under "Needs attention" until evicted. A failure the
+     * re-auth flag already reported (`alreadyReported`) only goes to stdout.
+     */
+    recordScanError(err, clanId, phaseHint, opts = {}) {
         const message = err instanceof Error ? err.message : String(err);
         const phase = phaseHint || this.runs.get(clanId)?.progressMessage || 'Scan failed';
         this.lastScanError = { message, phase, at: new Date().toISOString(), clanId };
+        if (opts.alreadyReported) {
+            log.info(`Clan #${clanId} scan stopped during: ${phase} — ${message}`);
+            return;
+        }
         // Pass the Error object so pino's built-in err serializer renders
         // the stack trace into docker stdout. Bare strings would just print
         // the message and drop the trace we actually need for debugging.
+        const resolveKey = (0, scan_finalize_js_1.scanFailedWarningKey)(clanId);
         if (err instanceof Error) {
-            log.error({ err, phase, clanId }, `Clan #${clanId} scan failed during: ${phase}`);
+            log.error({ err, phase, clanId, resolveKey }, `Clan #${clanId} scan failed during: ${phase}`);
         }
         else {
-            log.error({ err: String(err), phase, clanId }, `Clan #${clanId} scan failed during: ${phase}`);
+            log.error({ err: String(err), phase, clanId, resolveKey }, `Clan #${clanId} scan failed during: ${phase}`);
         }
     }
     /**
@@ -837,10 +848,11 @@ class ScanLoop {
         const capture = await runGameProtocolCapture(clanId, { rolloverUtcHour: this.config.gameDayRolloverUtcHour });
         if (!capture.ok || !capture.data) {
             // Nothing was recorded or claimed. A logged-out session has already been
-            // flagged for re-authentication by the capture.
+            // flagged for re-authentication by the capture — and that flag's System
+            // entry is the one for it: no second "scan failed" error.
             this.recordScanError(new Error(capture.loggedOut
                 ? 'The saved Total Battle login has expired — refresh it under Clans → Log in to Total Battle.'
-                : `Could not read the clan from the game: ${capture.error ?? 'unknown error'}`), clanId);
+                : `Could not read the clan from the game: ${capture.error ?? 'unknown error'}`), clanId, undefined, { alreadyReported: !!capture.needsReauth });
             this.stateMachine.transition(enums_js_1.AppState.ERROR);
             return result;
         }

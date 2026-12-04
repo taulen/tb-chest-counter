@@ -34,15 +34,22 @@ function noteSessionHealthy(clanId, how) {
     void (0, bot_js_1.postReauthResolvedNotice)(clanId).catch(() => { });
 }
 /**
- * The saved session is demonstrably unusable. The Discord notice fires once
- * per failure streak (markClanNeedsReauth reports only the 0 → 1 transition).
+ * The saved session is demonstrably unusable. The System entry and the
+ * Discord notice come once per failure streak (markClanNeedsReauth reports
+ * only the 0 → 1 transition): every later scan and 30-min check of the same
+ * dead login used to add another "needs re-authentication" error — two rows
+ * of them on Dec 4 2026, one per observer's wording. The clan's badge stays
+ * up meanwhile, and the entry resolves when the flag clears.
  */
 function noteSessionLoggedOut(clanId, cause) {
     const { firstTime } = (0, clan_repo_js_1.markClanNeedsReauth)(clanId);
     const reason = `Clan #${clanId} needs re-authentication — ${cause}. Open Clans → Refresh login.`;
+    if (!firstTime) {
+        log.info(`Clan #${clanId} still needs re-authentication — ${cause}`);
+        return;
+    }
     // Keyed so the System page retires it once the flag clears.
     log.error({ resolveKey: (0, clan_repo_js_1.reauthWarningKey)(clanId) }, reason);
-    if (firstTime)
-        void (0, bot_js_1.postReauthRequiredNotice)(clanId).catch(() => { });
+    void (0, bot_js_1.postReauthRequiredNotice)(clanId).catch(() => { });
 }
 //# sourceMappingURL=session-health.js.map

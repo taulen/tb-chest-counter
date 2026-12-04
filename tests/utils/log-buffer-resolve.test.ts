@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { markResolved, type LogBufferEntry } from '../../src/utils/log-buffer.js';
 import { reauthLegacyMatcher, reauthWarningKey } from '../../src/data/repositories/clan-repo.js';
+import { scanFailedLegacyMatcher, scanFailedWarningKey } from '../../src/scheduler/scan-finalize.js';
 
 /**
  * The System page's "Needs attention" list is a log capture, and it had no way
@@ -68,6 +69,22 @@ describe('markResolved', () => {
     const entries = [entry(reauthMsg(1), { resolveKey: 'something-else' })];
 
     expect(resolveReauth(entries, 1)).toBe(0);
+  });
+
+  it("a clan's next good scan retires its scan failures, keyed or older, and no other clan's", () => {
+    // Dec 4 2026: "Clan #2 scan failed during: Reading clan data… ×5" and a
+    // clan #5 one sat under Needs attention with nothing to ever clear them.
+    const failed = (id: number) => `Clan #${id} scan failed during: Reading clan data from the game server…`;
+    const entries = [
+      entry(failed(2)),
+      entry(failed(2), { resolveKey: scanFailedWarningKey(2) }),
+      entry(failed(12)),
+      entry(failed(5)),
+      entry(reauthMsg(2), { resolveKey: reauthWarningKey(2) }),
+    ];
+
+    expect(markResolved(entries, scanFailedWarningKey(2), 500, scanFailedLegacyMatcher(2))).toBe(2);
+    expect(entries.map((e) => e.alert)).toEqual([false, false, true, true, true]);
   });
 
   it('keeps the first resolution time, so a healthy clan re-checking every cycle changes nothing', () => {
