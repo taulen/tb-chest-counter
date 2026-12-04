@@ -119,7 +119,7 @@ export function saveChatDigestSettings(
   return getChatDigestSettings(clanId);
 }
 
-/** Queue the admin's "Send test post now" for the clan's next scan. */
+/** Queue the admin's "Send now" for the clan's next scan (stored as a 'test' post). */
 export function requestTestPost(clanId: number, userId: number, now = new Date().toISOString()): void {
   // A clan never configured gets its row here (off, no chat — the scan then refuses with a reason).
   getDb().prepare(

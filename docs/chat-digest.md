@@ -39,11 +39,21 @@ send), [chat-digest-repo.ts](../src/data/repositories/chat-digest-repo.ts),
   other kind by type *and* URL; only `publicGroup` / `privateGroup` with a name.
   The settings picker lists only those, and only chats the scanner account is a
   member of (its `my_group_channels`, read at every scan of an enabled clan).
-- **Coverage:** a day is posted only when the scans covered it — the last scan
-  before it, every scan inside it and the first after it closed, with no gap
-  over **3 h** (`COVERAGE_MAX_GAP_H`). Otherwise it is skipped with a warning
-  (System → Needs attention, resolved by the next successful post). Gifts live
-  ~20 h, so 3 h is deliberately cautious.
+- **A day with chests is posted; scan gaps never hold it back** (user, Dec 4
+  2026: "unless there have been no gifts registered on a game day, it should
+  be sent"). The scheduled post only waits for the day's closing scan. A chest
+  earned in a gap is still on the Gifts tab at the next scan and is dated by
+  the game's arrival time (`effective_at`), so it lands on its own day; only a
+  stretch longer than a gift's life — **20 h** (`COVERAGE_MAX_GAP_H` =
+  `GIFT_LIFETIME_MS`), measured from the day's start through its scans to the
+  closing one — can have lost any. Such a gap is a note on the preview and in
+  the post's log line, nothing more. (Until Dec 4 2026 a gap over 3 h, or no
+  scan before the day, skipped the day.)
+- **Send now** (the settings page; stored as a `test` post, shown "by hand")
+  queues the latest closed day for the clan's next scan and posts it however
+  late it is and without waiting for the closing scan. It still keeps the hard
+  rules: the day's one message, the chosen group chat, the mute pause and the
+  kill switch — and a day with no chests has nothing to send.
 - **Kill switch:** `CHAT_SEND_DISABLED=1` (docker-compose.yml) stops every send.
 - **Saving the settings never posts.**
 
@@ -76,9 +86,9 @@ just closed — no time to set (user, Nov 2026). A day is only posted within
 **6 h** of the reset (): switching the digest on later in
 the day, or a long outage, skips it rather than posting a stale list the
 leaders already posted by hand (enabling it at midday on Nov 17 posted the
-15 November list). "Send test post now" queues the latest closed day for the
-clan's next scan, however late — it uses that day's one message, so the
-scheduled one doesn't follow.
+15 November list). "Send now" queues the latest closed day for the clan's
+next scan, however late and whatever gaps the scans left — it uses that day's
+one message, so the scheduled one doesn't follow.
 
 ## What
 

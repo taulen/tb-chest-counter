@@ -18,12 +18,21 @@ const database_js_1 = require("../data/database.js");
 const chat_send_state_repo_js_1 = require("../data/repositories/chat-send-state-repo.js");
 const chat_invites_js_1 = require("./chat-invites.js");
 const game_day_js_1 = require("../utils/game-day.js");
+const gift_time_js_1 = require("../utils/gift-time.js");
 const log_buffer_js_1 = require("../utils/log-buffer.js");
 const logger_js_1 = require("../utils/logger.js");
 const chat_capture_js_1 = require("./chat-capture.js");
 const log = (0, logger_js_1.childLogger)('chat-digest');
-/** A scan gap longer than this inside the digest's day means the day may be incomplete: no post. */
-exports.COVERAGE_MAX_GAP_H = 3;
+/**
+ * A scan gap longer than this inside the digest's day may have lost chests —
+ * noted on the preview and in the log, never a reason to hold the post back
+ * (Dec 4 2026, user: "unless there have been no gifts registered on a game day,
+ * it should be sent"). It is a gift's life, not a scan interval: a chest earned
+ * in a shorter gap is still on the Gifts tab at the next scan and is dated by
+ * the game's own arrival time (effective_at), so it lands on its own day. Until
+ * then a gap over 3 h skipped the day, and a 4.8 h one held back a complete day.
+ */
+exports.COVERAGE_MAX_GAP_H = gift_time_js_1.GIFT_LIFETIME_MS / 3_600_000;
 /**
  * How late after its post time a day's digest may still go out (the first scan
  * after 17:30 normally posts it within the hour). Past this the day is skipped:
@@ -164,19 +173,18 @@ function digestSchedule(nowMs, rolloverUtcHour, postUtcMinute) {
     };
 }
 /**
- * Whether the scans covered a day: the last scan before it began, every scan
- * inside it and the first after it closed, with no gap over the limit.
- * `waiting` = the day's closing scan hasn't finished yet.
+ * How well the scans covered a day: from the day's start through every scan
+ * inside it to the first after it closed. A chest earned in the day is lost
+ * only if no scan came within a gift's life of it, so the scan BEFORE the day
+ * does not matter. `waiting` = the day's closing scan hasn't finished yet;
+ * `gap` = some stretch was longer than the limit, so chests may be missing.
  */
 function coverageOf(completedMs, dayStartMs, dayEndMs, maxGapH = exports.COVERAGE_MAX_GAP_H) {
     const times = [...completedMs].sort((a, b) => a - b);
-    const before = times.filter((t) => t < dayStartMs).pop();
     const after = times.find((t) => t >= dayEndMs);
     if (after === undefined)
         return { ok: false, waiting: true, maxGapMs: 0, reason: "the day's closing scan has not run yet", code: 'waiting' };
-    if (before === undefined)
-        return { ok: false, waiting: false, maxGapMs: 0, reason: 'no scan before the day began', code: 'no-scan-before' };
-    const points = [before, ...times.filter((t) => t >= dayStartMs && t < dayEndMs), after];
+    const points = [dayStartMs, ...times.filter((t) => t >= dayStartMs && t < dayEndMs), after];
     let maxGapMs = 0;
     for (let i = 1; i < points.length; i++)
         maxGapMs = Math.max(maxGapMs, points[i] - points[i - 1]);
@@ -278,13 +286,12 @@ async function runChatDigestInner(clanId, opts) {
     const blocked = (0, chat_digest_repo_js_1.attemptBlocker)(clanId, sch.gameDate, sch.sentGameDate);
     if (blocked)
         return test ? done(`chat digest test not sent: ${blocked.message}`) : '';
-    const coverage = coverageOf(completedScanTimes(clanId, sch.dayStartMs - DAY, now), sch.dayStartMs, sch.dayEndMs);
-    if (coverage.waiting)
-        return test ? done(`chat digest test not sent: ${coverage.reason}`) : '';
-    if (!coverage.ok) {
-        warnOncePerDay(clanId, sch.gameDate, `not posted — the day may be incomplete: ${coverage.reason}`);
-        return done(`chat digest skipped: ${coverage.reason}`);
-    }
+    // Scan gaps never hold the post back (a day with chests is posted); only the
+    // scheduled post waits for the day's closing scan — one sent by hand goes regardless.
+    const coverage = coverageOf(completedScanTimes(clanId, sch.dayStartMs, now), sch.dayStartMs, sch.dayEndMs);
+    if (coverage.waiting && !test)
+        return '';
+    const gapNote = coverage.code === 'gap' ? ` — ${coverage.reason}, so some chests may be missing` : '';
     const target = resolveTargetChannel(settings, (0, chat_digest_repo_js_1.getPostableChannels)(clanId));
     if (!target) {
         const who = opts.client.nickname || 'the scanner account';
@@ -333,7 +340,7 @@ async function runChatDigestInner(clanId, opts) {
     if (outcome.status === 'sent') {
         (0, chat_digest_repo_js_1.finishDigestPost)(reserved.id, outcome);
         (0, log_buffer_js_1.resolveEntries)((0, exports.digestWarningKey)(clanId));
-        log.info(`Clan #${clanId} chat digest for ${sch.gameDate} posted to "${target.name}" (${shown} entries, message ${outcome.messageId})`);
+        log.info(`Clan #${clanId} chat digest for ${sch.gameDate} posted to "${target.name}" (${shown} entries, message ${outcome.messageId})${gapNote}`);
         return done(`chat digest posted to "${target.name}"`);
     }
     if (outcome.status === 'refused') {
@@ -360,7 +367,7 @@ function previewChatDigest(clanId, rolloverUtcHour, now = Date.now()) {
         maxChars: chat_send_js_1.MAX_POST_CHARS,
         maxBytes: chat_send_js_1.MAX_POST_BYTES,
         blocked: (0, chat_digest_repo_js_1.attemptBlocker)(clanId, sch.gameDate, sch.sentGameDate),
-        coverage: coverageOf(completedScanTimes(clanId, sch.dayStartMs - DAY, now), sch.dayStartMs, sch.dayEndMs),
+        coverage: coverageOf(completedScanTimes(clanId, sch.dayStartMs, now), sch.dayStartMs, sch.dayEndMs),
     };
 }
 //# sourceMappingURL=chat-digest.js.map

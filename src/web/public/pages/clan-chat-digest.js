@@ -1,7 +1,8 @@
 // Clans → "In-game chat digest": the daily digest posted into one of the clan's
 // in-game group chats by its scanner account (scheduler/chat-digest.ts).
-// Loaded when the section is opened; saving never posts; the test post is
-// queued for the clan's next scan and uses the day's one message.
+// Loaded when the section is opened; saving never posts; "Send now" (stored
+// as a 'test' post) is queued for the clan's next scan, ignores scan gaps and
+// the lateness limit, and uses the day's one message.
 
 import { escapeHtml, notify, confirmDialog, formatDate, reapplyDetailsState } from '../lib/ui.js';
 import { t, LANGUAGES } from '../lib/i18n.js';
@@ -44,11 +45,11 @@ function blockerText(b) {
   return '';
 }
 
+// A note, never a block: a day with chests is posted whatever gaps the scans left.
 function coverageText(c) {
   if (!c || c.ok) return '';
   if (c.code === 'waiting') return t("Waiting for the day's closing scan.");
-  if (c.code === 'no-scan-before') return t('Not posting: there was no scan before the day began, so it may be incomplete.');
-  if (c.code === 'gap') return t('Not posting: a {hours} h gap between scans that day, so it may be incomplete.', { hours: (c.maxGapMs / 3600000).toFixed(1) });
+  if (c.code === 'gap') return t('A {hours} h gap between scans that day, longer than a gift lasts: some chests may be missing from the post.', { hours: (c.maxGapMs / 3600000).toFixed(1) });
   return '';
 }
 
@@ -107,9 +108,9 @@ function renderChatDigest(root, box, clanId, data) {
         : `<p class="muted-copy">${t('Nothing was collected that day.')}</p>`}
     </details>
     ${blocked ? `<p class="muted-copy mt-4">${escapeHtml(blocked)}</p>` : ''}
-    ${coverage ? `<p class="warning-text mt-4">${escapeHtml(coverage)}</p>` : ''}
+    ${coverage ? `<p class="muted-copy mt-4">${escapeHtml(coverage)}</p>` : ''}
     <div class="actions mt-8">
-      <button class="btn" type="button" data-chat-digest-test ${canTest ? '' : 'disabled'} title="${escapeHtml(testWhy)}">${t('Send test post now')}</button>
+      <button class="btn" type="button" data-chat-digest-test ${canTest ? '' : 'disabled'} title="${escapeHtml(testWhy)}">${t('Send now')}</button>
       ${canTest ? '' : `<span class="muted-copy hint-text">${escapeHtml(testWhy)}</span>`}
     </div>
     ${(data.recent || []).length ? `
@@ -120,7 +121,7 @@ function renderChatDigest(root, box, clanId, data) {
         <thead><tr><th scope="col">${t('Day')}</th><th scope="col">${t('Group chat')}</th><th scope="col">${t('Status')}</th><th scope="col">${t('Updated')}</th></tr></thead>
         <tbody>
           ${data.recent.map((r) => `<tr>
-            <td data-label="${escapeHtml(t('Day'))}" data-role="primary"><span class="mrow-name">${escapeHtml(r.gameDate)}${r.trigger === 'test' ? ` <span class="muted-copy">(${t('test')})</span>` : ''}</span><span class="mrow-sub">${statusLabel(r.status)}</span></td>
+            <td data-label="${escapeHtml(t('Day'))}" data-role="primary"><span class="mrow-name">${escapeHtml(r.gameDate)}${r.trigger === 'test' ? ` <span class="muted-copy">(${t('by hand')})</span>` : ''}</span><span class="mrow-sub">${statusLabel(r.status)}</span></td>
             <td data-label="${escapeHtml(t('Group chat'))}">${escapeHtml(r.channelName)}</td>
             <td data-label="${escapeHtml(t('Status'))}" data-role="hidden" title="${escapeHtml(r.error || '')}">${statusLabel(r.status)}</td>
             <td data-label="${escapeHtml(t('Updated'))}">${escapeHtml(formatDate(r.updatedAt))}</td>
@@ -158,7 +159,7 @@ function renderChatDigest(root, box, clanId, data) {
     const chat = channels.find((c) => c.url === selectedUrl)?.name || chosenName;
     const ok = await confirmDialog(
       t("Post the {date} digest to “{chat}”? It goes out with this clan's next scan and uses today's one message — the scheduled post will not go out again today.", { date: p.gameDate, chat }),
-      { title: t('Send test post'), confirmLabel: t('Send test post now') },
+      { title: t('Send now'), confirmLabel: t('Send now') },
     );
     if (!ok) return;
     try {

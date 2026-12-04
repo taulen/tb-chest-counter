@@ -69,7 +69,7 @@ function saveChatDigestSettings(clanId, s, now = new Date().toISOString()) {
        updated_at = excluded.updated_at`).run(clanId, s.enabled ? 1 : 0, s.channelUrl, s.channelName, s.entries, s.postUtcMinute, language, now);
     return getChatDigestSettings(clanId);
 }
-/** Queue the admin's "Send test post now" for the clan's next scan. */
+/** Queue the admin's "Send now" for the clan's next scan (stored as a 'test' post). */
 function requestTestPost(clanId, userId, now = new Date().toISOString()) {
     // A clan never configured gets its row here (off, no chat — the scan then refuses with a reason).
     (0, database_js_1.getDb)().prepare(`INSERT INTO chat_digest_settings (clan_id, test_requested_at, test_requested_by, updated_at) VALUES (?, ?, ?, ?)

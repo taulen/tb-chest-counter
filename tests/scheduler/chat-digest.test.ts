@@ -143,15 +143,22 @@ describe('chat digest — when', () => {
     expect(new Date(digestSchedule(at, 17, 16 * 60).postAtMs).toISOString()).toBe('2026-11-17T16:00:00.000Z');
   });
 
-  it('needs the scan before the day, scans within the gap limit and the closing scan', () => {
+  it("measures gaps against a gift's life, from the day's start to its closing scan", () => {
     const start = Date.parse('2026-11-15T17:00:00Z');
     const end = start + 24 * 3600_000;
     const h = (n: number) => start + n * 3600_000;
     expect(coverageOf([h(-1), h(1), h(3), h(5), h(7), h(9), h(11), h(13), h(15), h(17), h(19), h(21), h(23), h(24.7)], start, end).ok).toBe(true);
-    expect(coverageOf([h(-1), h(2), h(22), h(24.7)], start, end)).toMatchObject({ ok: false, code: 'gap' });
-    expect(coverageOf([h(1), h(3), h(24.5)], start, end)).toMatchObject({ ok: false, code: 'no-scan-before' });
+    // A gap shorter than a gift's life loses nothing: the next scan still finds the gift.
+    expect(coverageOf([h(-1), h(2), h(6.8), h(12), h(24.7)], start, end).ok).toBe(true);
+    expect(coverageOf([h(-1), h(2), h(21.9), h(24.7)], start, end).ok).toBe(true);
+    // Past it, a gift may have expired unseen.
+    expect(coverageOf([h(-1), h(2), h(22.1), h(24.7)], start, end)).toMatchObject({ ok: false, code: 'gap' });
+    expect(coverageOf([h(-1), h(2), h(24.7)], start, end)).toMatchObject({ ok: false, code: 'gap' });
+    // The scan before the day is irrelevant: the day's chests start at its start.
+    expect(coverageOf([h(1), h(3), h(20), h(24.5)], start, end).ok).toBe(true);
+    expect(coverageOf([h(20.5), h(24.5)], start, end)).toMatchObject({ ok: false, code: 'gap' });
     expect(coverageOf([h(-1), h(2), h(5)], start, end)).toMatchObject({ ok: false, waiting: true, code: 'waiting' });
-    expect(COVERAGE_MAX_GAP_H).toBe(3);
+    expect(COVERAGE_MAX_GAP_H).toBe(20);
   });
 });
 
@@ -325,13 +332,32 @@ describe('chat digest — at most one message a day', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('skips a day the scans did not cover, posts nothing under the kill switch or when switched off', async () => {
+  it('a scan gap never holds a day back — even one longer than a gift lasts', async () => {
     const send = vi.fn<SocketSender>(async () => ({ status: 'sent', messageId: 1 }));
-    getDb().prepare("DELETE FROM scan_sessions WHERE completed_at > ? AND completed_at < ?").run(new Date(at(4)).toISOString(), new Date(at(12)).toISOString());
-    expect(await run(at(25.1), send)).toMatch(/skipped/);
-    expect(getDigestPost(CLAN, '2026-11-15')).toBeNull();
+    // No scan from the day's start (15 Nov 17:00 UTC) to 16 Nov 16:00: 23 h, and none before the day either.
+    getDb().prepare("DELETE FROM scan_sessions WHERE completed_at < ?").run(new Date(at(23)).toISOString());
+    expect(await run(at(25.1), send)).toMatch(/posted/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 
-    for (let h = 3; h <= 13; h += 2) scan(at(h));
+  it('a day with no chests is not posted', async () => {
+    const send = vi.fn<SocketSender>(async () => ({ status: 'sent', messageId: 1 }));
+    expect(await run(at(25.1), send, { rows: () => [] })).toBe('');
+    expect(send).not.toHaveBeenCalled();
+    expect(getDigestPost(CLAN, '2026-11-15')).toBeNull();
+  });
+
+  it('a post sent by hand does not wait for the closing scan', async () => {
+    const send = vi.fn<SocketSender>(async () => ({ status: 'sent', messageId: 1 }));
+    getDb().prepare("DELETE FROM scan_sessions WHERE completed_at >= ?").run(new Date(at(24)).toISOString());
+    expect(await run(at(25.1), send)).toBe(''); // the scheduled post waits
+    requestTestPost(CLAN, 1, new Date(at(25.2)).toISOString());
+    expect(await run(at(25.2), send)).toMatch(/posted/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts nothing under the kill switch or when switched off', async () => {
+    const send = vi.fn<SocketSender>(async () => ({ status: 'sent', messageId: 1 }));
     vi.stubEnv('CHAT_SEND_DISABLED', 'true');
     expect(await run(at(25.1), send)).toMatch(/disabled/);
     vi.unstubAllEnvs();

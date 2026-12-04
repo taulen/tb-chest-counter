@@ -110,7 +110,10 @@ export function createChatDigestRouter(): Router {
     res.json({ ok: true, settings: saved });
   });
 
-  /** Queue a test post of the latest closed day — it goes out with the clan's next scan. */
+  /**
+   * "Send now": queue the latest closed day — it goes out with the clan's next
+   * scan, however late and whatever gaps the scans left (stored as a 'test' post).
+   */
   router.post('/:clanId/chat-digest/test', requireClanAdmin, (req, res) => {
     const id = req.parsedClanId!;
     if (!getClanById(id)) {
