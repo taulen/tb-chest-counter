@@ -18,6 +18,7 @@ const clan_short_code_js_1 = require("./clan-short-code.js");
 const goal_history_js_1 = require("./goal-history.js");
 const defaults_js_1 = require("../config/defaults.js");
 const chat_text_js_1 = require("../game-protocol/chat-text.js");
+const members_by_player_id_js_1 = require("./members-by-player-id.js");
 const log = (0, logger_js_1.childLogger)('database');
 let db = null;
 /**
@@ -3199,6 +3200,31 @@ const MIGRATIONS = [
                     report.run(link.entryId, link.entryType, link.staticId || null, r.created_at);
                     share.run(r.clan_id, link.entryId, r.channel_url, r.message_id, r.sender_player_id, r.sender_name ?? '', r.created_at);
                 }
+            }
+        },
+    },
+    {
+        // Members are keyed on the game player id, never the name (Dec 6 2026):
+        // members lose UNIQUE(clan_id, normalized_name), so a newcomer who takes a
+        // departed player's name gets their own member (members-by-player-id.ts).
+        // Replay-safe: rebuilds only while the key is there.
+        version: 152,
+        run: (database) => {
+            (0, members_by_player_id_js_1.dropMemberNameUniqueness)(database);
+        },
+    },
+    {
+        // Undo the name match (members-by-player-id.ts): players on a roster with
+        // no member get one, chests recorded since v137 move to their sender's own
+        // member, repeated "left the clan" entries go. Clan 2 on Dec 6 2026: the
+        // new "GamzeD" (24 chests on the departed GamzeD's row, who was marked left
+        // every other scan) and "Cid Campeador" (3 chests as "Fibur", on another
+        // Fibur's row). Replay-safe: touches only rows still in the broken shape.
+        version: 153,
+        run: (database) => {
+            const r = (0, members_by_player_id_js_1.repairNameMatchedMembers)(database);
+            if (r.membersCreated || r.chestsMoved || r.leavesRemoved) {
+                log.info(`v153: ${r.membersCreated} members created for their players, ${r.chestsMoved} chests moved to their sender, ${r.leavesRemoved} repeated leaves removed`);
             }
         },
     },

@@ -30,6 +30,17 @@ function rowToMember(row: Record<string, unknown>): ClanMember {
   };
 }
 
+/**
+ * The member a NAME with no game player behind it belongs to — the "[Unknown]"
+ * sender placeholder, a row typed or imported by hand — creating it when
+ * there is none.
+ *
+ * Only rows with no game link are candidates (Dec 6 2026): a player is who
+ * their game id says, never whoever has their name. Matching a linked row by
+ * name handed a newcomer who took a departed player's name "GamzeD" the
+ * departed player's member, and reactivated it every other scan. A game
+ * player's own member comes from createMemberForPlayer().
+ */
 export function upsertMember(name: string, clanId: number): ClanMember {
   const db = getDb();
   const normalized = normalizeName(name);
@@ -39,7 +50,7 @@ export function upsertMember(name: string, clanId: number): ClanMember {
   // more (Nov 25 2026): it existed for OCR spacing variants, and with exact game
   // names it could only hand a new player "Raven" an existing "Ra ven"'s row.
   const existing = db.prepare(
-    'SELECT * FROM members WHERE clan_id = ? AND normalized_name = ?',
+    'SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? AND game_player_id IS NULL ORDER BY is_active DESC, id LIMIT 1',
   ).get(clanId, normalized) as Record<string, unknown> | undefined;
 
   if (existing) {
@@ -53,9 +64,9 @@ export function upsertMember(name: string, clanId: number): ClanMember {
     return rowToMember({ ...existing, last_seen: now, is_active: 1 });
   }
 
-  // Check aliases within this clan only.
+  // Check aliases within this clan only, of rows no game player owns.
   const allMembers = db.prepare(
-    'SELECT * FROM members WHERE clan_id = ?',
+    'SELECT * FROM members WHERE clan_id = ? AND game_player_id IS NULL ORDER BY is_active DESC, id',
   ).all(clanId) as Record<string, unknown>[];
   for (const member of allMembers) {
     const aliases: string[] = JSON.parse((member.aliases as string) || '[]');
@@ -78,6 +89,39 @@ export function upsertMember(name: string, clanId: number): ClanMember {
     firstSeen: now,
     lastSeen: now,
     isActive: true,
+  };
+}
+
+/**
+ * A new member for a game player who has none, linked to the player's id and
+ * named as the game names them. Always a new row — never a name match onto
+ * another member, whoever holds the same name (two players may share one:
+ * a newcomer can take the name a departed player gave up). `active` false for
+ * a player outside the clan (a gift sender who has already left): no left_at,
+ * since we never saw when they went.
+ */
+export function createMemberForPlayer(
+  name: string,
+  clanId: number,
+  playerId: number,
+  opts: { active: boolean; now?: string },
+): ClanMember {
+  const now = opts.now ?? new Date().toISOString();
+  const trimmed = name.trim();
+  const normalized = normalizeName(name);
+  const result = getDb().prepare(
+    `INSERT INTO members (clan_id, name, normalized_name, aliases, first_seen, last_seen, is_active, game_player_id)
+     VALUES (?, ?, ?, '[]', ?, ?, ?, ?)`,
+  ).run(clanId, trimmed, normalized, now, now, opts.active ? 1 : 0, playerId);
+  invalidateMemberDerivedCaches(clanId);
+  return {
+    id: result.lastInsertRowid as number,
+    name: trimmed,
+    normalizedName: normalized,
+    aliases: [],
+    firstSeen: now,
+    lastSeen: now,
+    isActive: opts.active,
   };
 }
 
@@ -132,12 +176,17 @@ export function markMembersSeen(
   return result;
 }
 
+/**
+ * A name someone typed (a Discord command, a member URL by name) → the member
+ * it most likely means. Names aren't unique (two players can share one over
+ * time), so the one in the clan now wins, then the one seen last.
+ */
 export function findMemberByName(name: string, clanId: number): ClanMember | null {
   const db = getDb();
   const normalized = normalizeName(name);
 
   const row = db.prepare(
-    'SELECT * FROM members WHERE clan_id = ? AND normalized_name = ?',
+    'SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? ORDER BY is_active DESC, last_seen DESC, id DESC LIMIT 1',
   ).get(clanId, normalized) as Record<string, unknown> | undefined;
 
   return row ? rowToMember(row) : null;

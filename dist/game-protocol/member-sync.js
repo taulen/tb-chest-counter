@@ -7,15 +7,17 @@ exports.makeMemberResolver = makeMemberResolver;
  * Bring our members in line with what the game says, keyed on the game's
  * permanent player id (members.game_player_id, v103).
  *
- * For every member of the clan record:
- *   1. already linked → that member;
- *   2. else link an unlinked member whose name matches exactly (accent- and
- *      case-insensitive, aliases included — exactMatchMember);
- *   3. else create the member under its exact game name and link it.
- * There is no fuzzy step and no merge rule any more (both removed Nov 25 2026):
- * they bridged OCR misreads stored before the protocol scan, and by then every
- * active member of every live clan was linked to its player id, which follows
- * a player through every rename.
+ * Identity is the id, never the name (user, Dec 6 2026: "always use id going
+ * forward, for all things, names was the old way"). For every member of the
+ * clan record:
+ *   1. the member linked to the player → that member;
+ *   2. else a new member under the game's exact name, linked to the player.
+ * There is no name step any more. It linked an existing row by exact name
+ * (bridging OCR-era rows to their player), and once a newcomer took a departed
+ * player's name ("GamzeD", clan 2, Dec 2026) it found the departed player's
+ * row: the newcomer never got a member, their chests went to the departed
+ * player, and the row was reactivated and marked left again every other scan.
+ * Fuzzy matching and merge rules went on Nov 25 2026.
  * Then: the member takes the game's exact name (old name kept as an alias,
  * rename audited), is marked seen, gets the day's might/hero snapshot, and
  * members linked to players no longer in the clan record are marked as left.
@@ -25,7 +27,6 @@ const member_repo_js_1 = require("../data/repositories/member-repo.js");
 const might_repo_js_1 = require("../data/repositories/might-repo.js");
 const user_repo_js_1 = require("../data/repositories/user-repo.js");
 const account_invite_repo_js_1 = require("../data/repositories/account-invite-repo.js");
-const fuzzy_js_1 = require("../utils/fuzzy.js");
 const goal_away_js_1 = require("../data/goal-away.js");
 const logger_js_1 = require("../utils/logger.js");
 /**
@@ -55,23 +56,11 @@ const MIN_ROSTER_FOR_DEPARTURES = 5;
 function linkedMembers(clanId) {
     return new Map((0, database_js_1.getDb)().prepare('SELECT game_player_id, id FROM members WHERE clan_id = ? AND game_player_id IS NOT NULL').all(clanId).map((r) => [r.game_player_id, r.id]));
 }
-function link(clanId, memberId, playerId) {
-    try {
-        (0, database_js_1.getDb)().prepare('UPDATE members SET game_player_id = ? WHERE id = ? AND clan_id = ? AND game_player_id IS NULL').run(playerId, memberId, clanId);
-        return true;
-    }
-    catch (err) {
-        log.warn({ noAlert: true }, `Clan #${clanId}: could not link member ${memberId} to game player ${playerId}: ${String(err)}`);
-        return false;
-    }
-}
 function syncMembersFromGame(clanId, roster, players, gameDate, now = new Date().toISOString()) {
     const byPlayer = new Map(players.map((p) => [p.playerId, p]));
     const linked = linkedMembers(clanId);
-    const linkedIds = new Set(linked.values());
     const all = [...(0, member_repo_js_1.getAllMembers)(true, clanId), ...(0, member_repo_js_1.getAllMembers)(false, clanId).filter((m) => !m.isActive)];
-    const unlinked = () => all.filter((m) => !linkedIds.has(m.id));
-    const result = { linked: 0, newlyLinked: 0, created: 0, renamed: 0, departed: 0, memberIds: new Map() };
+    const result = { linked: 0, created: 0, renamed: 0, departed: 0, memberIds: new Map() };
     /** Players whose member is linked to them — the only ones that may rename, re-role or snapshot it. */
     const owned = new Set();
     const manualNames = manuallyNamedMembers();
@@ -81,41 +70,13 @@ function syncMembersFromGame(clanId, roster, players, gameDate, now = new Date()
             continue;
         let memberId = linked.get(rm.playerId);
         if (memberId === undefined) {
-            const name = p.name;
-            const match = (0, fuzzy_js_1.exactMatchMember)(name, unlinked());
-            if (match) {
-                if (link(clanId, match.id, rm.playerId)) {
-                    memberId = match.id;
-                    result.newlyLinked++;
-                }
-            }
-            else {
-                const created = (0, member_repo_js_1.upsertMember)(name, clanId);
-                if (!linkedIds.has(created.id) && link(clanId, created.id, rm.playerId)) {
-                    memberId = created.id;
-                    // upsertMember also finds members by alias (and
-                    // reactivates them) — only a row that did not exist is "created".
-                    if (all.some((m) => m.id === created.id)) {
-                        result.newlyLinked++;
-                    }
-                    else {
-                        result.created++;
-                        all.push(created);
-                    }
-                }
-                else {
-                    // The name (or an alias of it) belongs to a member linked to someone
-                    // else — e.g. a newcomer took a renamed player's old name.
-                    log.info(`Clan #${clanId}: game player ${rm.playerId} "${p.name}" matches a member owned by another player; left unlinked`);
-                }
-            }
-            if (memberId !== undefined) {
-                linked.set(rm.playerId, memberId);
-                linkedIds.add(memberId);
-            }
+            // A player we have no member for: their own, new — whoever else has the name.
+            const created = (0, member_repo_js_1.createMemberForPlayer)(p.name, clanId, rm.playerId, { active: true, now });
+            memberId = created.id;
+            linked.set(rm.playerId, memberId);
+            all.push(created);
+            result.created++;
         }
-        if (memberId === undefined)
-            continue;
         result.memberIds.set(rm.playerId, memberId);
         owned.add(rm.playerId);
         // The name the site shows. An admin's choice wins over the game's spelling
@@ -162,6 +123,7 @@ function syncMembersFromGame(clanId, roster, players, gameDate, now = new Date()
     // spelling. Rejoining reactivates the same member through the link.
     if (roster.length >= MIN_ROSTER_FOR_DEPARTURES) {
         const present = new Set(result.memberIds.values());
+        const linkedIds = new Set(linked.values());
         for (const m of all) {
             if (!m.isActive || present.has(m.id) || m.name === UNKNOWN_MEMBER_NAME)
                 continue;
@@ -190,66 +152,44 @@ function syncMembersFromGame(clanId, roster, players, gameDate, now = new Date()
  * ledger entry's player — including players no longer in the clan. Built once
  * per run (after syncMembersFromGame) so lookups are cheap.
  *
- * Never reactivates or renames anyone, so a gift from someone who left cannot
- * undo the departure the sync just recorded:
+ * By the player's id, never their name (Dec 6 2026), and never reactivates or
+ * renames anyone, so a gift from someone who left cannot undo the departure
+ * the sync just recorded:
  *   1. current roster → the synced member;
- *   2. a member already linked to the player id → that member;
- *   3. the member with that exact name → that member, and
- *      linked to the player when it has no link yet;
- *   4. else a new member under the game name, linked, and marked left when the
- *      player is not in the clan.
- * Returns null only for a player with no id link and no name.
+ *   2. a member linked to the player id → that member;
+ *   3. else a new member under the game name, linked to the id, not active
+ *      (a player on the roster is in step 1, so this one is outside the clan).
+ * Only an activity with no player id is resolved by name ("[Unknown]"), and
+ * then only to a row no game player owns. Returns null for no id and no name.
  */
 function makeMemberResolver(clanId, rosterMembers) {
     const cache = new Map(rosterMembers);
     const db = (0, database_js_1.getDb)();
-    let all = null;
-    let prior = null;
     return (playerId, name) => {
-        if (playerId > 0 && cache.has(playerId))
-            return cache.get(playerId) ?? null;
-        let id = null;
-        const linkedRow = playerId > 0
-            ? db.prepare('SELECT id FROM members WHERE clan_id = ? AND game_player_id = ?').get(clanId, playerId)
-            : undefined;
-        if (linkedRow) {
-            id = linkedRow.id;
-        }
-        else if (name) {
-            const target = name;
-            all ??= (0, member_repo_js_1.getAllMembers)(false, clanId);
-            const match = (0, fuzzy_js_1.exactMatchMember)(target, all);
-            if (match) {
-                if (playerId > 0)
-                    link(clanId, match.id, playerId);
-                id = match.id;
-            }
-            else {
-                prior ??= new Map(db.prepare('SELECT id, is_active, left_at, last_seen FROM members WHERE clan_id = ?')
-                    .all(clanId).map((r) => [r.id, r]));
-                const found = (0, member_repo_js_1.upsertMember)(target, clanId);
-                const before = prior.get(found.id);
-                if (before) {
-                    // upsertMember found an existing member (by name or alias) and
-                    // stamped it seen + active; a player outside the clan must not.
-                    db.prepare('UPDATE members SET is_active = ?, left_at = ?, last_seen = ? WHERE id = ?')
-                        .run(before.is_active, before.left_at, before.last_seen, found.id);
-                    if (playerId > 0)
-                        link(clanId, found.id, playerId);
-                }
-                else {
-                    if (playerId > 0)
-                        link(clanId, found.id, playerId);
-                    (0, member_repo_js_1.removeMember)(found.id, clanId);
-                    prior.set(found.id, { is_active: 0, left_at: null, last_seen: found.lastSeen });
-                    all.push({ ...found, isActive: false });
-                }
-                id = found.id;
-            }
-        }
-        if (playerId > 0)
+        if (playerId > 0) {
+            const cached = cache.get(playerId);
+            if (cached !== undefined)
+                return cached;
+            const linkedRow = db.prepare('SELECT id FROM members WHERE clan_id = ? AND game_player_id = ?').get(clanId, playerId);
+            // No member and no name to give one: the caller files it under "[Unknown]".
+            if (!linkedRow && !name)
+                return null;
+            const id = linkedRow?.id ?? (0, member_repo_js_1.createMemberForPlayer)(name, clanId, playerId, { active: false }).id;
             cache.set(playerId, id);
-        return id;
+            return id;
+        }
+        if (!name)
+            return null;
+        const before = db.prepare('SELECT id, is_active, left_at, last_seen FROM members WHERE clan_id = ? AND game_player_id IS NULL')
+            .all(clanId);
+        const found = (0, member_repo_js_1.upsertMember)(name, clanId);
+        const prior = before.find((r) => r.id === found.id);
+        // upsertMember stamps what it finds seen + active; a name read off a gift is
+        // not a roster sighting, so the row keeps the state it had (a new one is
+        // not on the roster either).
+        db.prepare('UPDATE members SET is_active = ?, left_at = ?, last_seen = ? WHERE id = ?')
+            .run(prior?.is_active ?? 0, prior?.left_at ?? null, prior?.last_seen ?? found.lastSeen, found.id);
+        return found.id;
     };
 }
 //# sourceMappingURL=member-sync.js.map

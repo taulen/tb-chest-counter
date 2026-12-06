@@ -183,9 +183,9 @@ describe('recordAndClaim', () => {
     expect(rows('chest_records')[0].source).toBe('Level 25–29 Vault of the Ancients');
   });
 
-  it('credits a gift from a player who has left without bringing them back', async () => {
+  it('credits a gift from a player who has left to their own member, without bringing them back', async () => {
     const gone = upsertMember('OldTimer', 1).id;
-    getDb().prepare("UPDATE members SET is_active = 0, left_at = '2026-11-01T00:00:00.000Z' WHERE id = ?").run(gone);
+    getDb().prepare("UPDATE members SET is_active = 0, left_at = '2026-11-01T00:00:00.000Z', game_player_id = 900 WHERE id = ?").run(gone);
     await recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([
       gift(40, 900, 'OldTimer'),
       gift(41, 901, 'Stranger'),
@@ -194,8 +194,34 @@ describe('recordAndClaim', () => {
     const m = (name: string) => getDb().prepare('SELECT id, is_active, left_at, game_player_id FROM members WHERE name = ?').get(name) as
       { id: number; is_active: number; left_at: string | null; game_player_id: number | null };
     expect(m('OldTimer')).toMatchObject({ id: gone, is_active: 0, left_at: '2026-11-01T00:00:00.000Z', game_player_id: 900 });
-    expect(m('Stranger')).toMatchObject({ is_active: 0, game_player_id: 901 });
+    expect(m('Stranger')).toMatchObject({ is_active: 0, left_at: null, game_player_id: 901 });
     expect(rows('chest_records').map((r) => r.member)).toEqual(['OldTimer', 'Stranger']);
+  });
+
+  it('never credits a gift to a member that only shares the sender\'s name — the player id decides', async () => {
+    // A departed "GamzeD" (player 700) and a newcomer who took the name (player 701),
+    // plus an OCR-era row with no player behind it.
+    const departed = upsertMember('GamzeD', 1).id;
+    getDb().prepare("UPDATE members SET is_active = 0, left_at = '2026-12-02T19:00:00.000Z', game_player_id = 700 WHERE id = ?").run(departed);
+    const ocr = upsertMember('OldTimer', 1).id;
+    getDb().prepare("UPDATE members SET is_active = 0, left_at = '2026-10-01T00:00:00.000Z' WHERE id = ?").run(ocr);
+    await recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([
+      gift(50, 701, 'GamzeD'),
+      gift(51, 902, 'OldTimer'),
+    ], new Map()));
+
+    const byPlayer = (p: number) => getDb().prepare('SELECT id, name, is_active FROM members WHERE game_player_id = ?').get(p) as
+      { id: number; name: string; is_active: number };
+    const records = getDb().prepare('SELECT game_gift_id AS gift, member_id AS member FROM chest_records ORDER BY id').all();
+    expect(byPlayer(701)).toMatchObject({ name: 'GamzeD', is_active: 0 });
+    expect(byPlayer(701).id).not.toBe(departed);
+    expect(byPlayer(902).id).not.toBe(ocr);
+    expect(records).toEqual([{ gift: 50, member: byPlayer(701).id }, { gift: 51, member: byPlayer(902).id }]);
+    // Neither row that merely had the name was touched.
+    expect(getDb().prepare('SELECT is_active, left_at, game_player_id FROM members WHERE id = ?').get(departed))
+      .toEqual({ is_active: 0, left_at: '2026-12-02T19:00:00.000Z', game_player_id: 700 });
+    expect(getDb().prepare('SELECT is_active, left_at, game_player_id FROM members WHERE id = ?').get(ocr))
+      .toEqual({ is_active: 0, left_at: '2026-10-01T00:00:00.000Z', game_player_id: null });
   });
 
   it('imports ledger entries after the newest OCR day, once', async () => {

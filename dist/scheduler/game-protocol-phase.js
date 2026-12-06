@@ -133,7 +133,7 @@ async function runGameProtocolCapture(clanId, opts) {
         try {
             const sync = (0, member_sync_js_1.syncMembersFromGame)(clanId, record.members, players, gameDate);
             memberIds = sync.memberIds;
-            syncNote = `members linked ${sync.linked} (+${sync.newlyLinked} matched, +${sync.created} new, ` +
+            syncNote = `members linked ${sync.linked} (+${sync.created} new, ` +
                 `${sync.renamed} renamed, ${sync.departed} left)`;
         }
         catch (err) {

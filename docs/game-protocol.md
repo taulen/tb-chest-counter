@@ -493,11 +493,21 @@ its newest end.
 Each capture also, every cycle:
 
 - **syncs members** ([`member-sync.ts`](../src/game-protocol/member-sync.ts)):
-  `members.game_player_id` links a member to the game's permanent player id.
-  First link: exact name, else a new member under the exact game name (the
-  fuzzy-name-plus-might step for OCR misreads and the player merge rules were
-  removed Nov 25 2026 — every live clan's members were linked by then, and the
-  player id follows a player through every rename). Linked members take the
+  `members.game_player_id` links a member to the game's permanent player id,
+  and **the id is the only identity — never the name** (Dec 6 2026, v152–v153):
+  a player with no linked member gets a new member of their own under the exact
+  game name, whoever else has that name. The exact-name first link went then:
+  once a newcomer took a departed player's name (clan 2's "GamzeD") it found
+  the departed player's row, so the newcomer never got a member, their chests
+  went to the departed player, and the row was reactivated and marked left
+  every other scan. Names aren't unique any more (v152 dropped
+  `UNIQUE(clan_id, normalized_name)`); v153 gave such players their members,
+  moved their chests over (only those recorded after v137 — an admin's merge
+  folded alts before that) and removed the repeated leaves
+  ([`members-by-player-id.ts`](../src/data/members-by-player-id.ts)). A name
+  resolves to a member only where no id exists — the `[Unknown]` sender, a
+  name typed into Discord or a URL (the active member wins). The fuzzy step and
+  the player merge rules went on Nov 25 2026. Linked members take the
   game's spelling (old name kept as an alias, `rename_member` audited with
   `source: 'game'`) — unless an admin renamed the member by hand, which wins;
   the game's spelling is always kept as an alias. The Admin
@@ -508,7 +518,8 @@ Each capture also, every cycle:
   `member.left_clan` audited with `linked: true|false`): players who left,
   and unlinked rows from the OCR era/old spellings.
   `[Unknown]` is exempt. Gift senders and ledger players outside the roster are
-  credited through `makeMemberResolver`, which never reactivates anyone.
+  credited through `makeMemberResolver` by their player id (no member → a new,
+  inactive one of their own), which never reactivates anyone.
   A second account is its own member, linked to its own player id.
 - **reads map tiles** around members' cities ([map-plan.ts](../src/scheduler/map-plan.ts)
   decides which, 9 per 312 request): every member's own tile, every scan;

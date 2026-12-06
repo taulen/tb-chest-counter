@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.upsertMember = upsertMember;
+exports.createMemberForPlayer = createMemberForPlayer;
 exports.markMembersSeen = markMembersSeen;
 exports.findMemberByName = findMemberByName;
 exports.getAllMembers = getAllMembers;
@@ -40,6 +41,17 @@ function rowToMember(row) {
         isActive: !!row.is_active,
     };
 }
+/**
+ * The member a NAME with no game player behind it belongs to — the "[Unknown]"
+ * sender placeholder, a row typed or imported by hand — creating it when
+ * there is none.
+ *
+ * Only rows with no game link are candidates (Dec 6 2026): a player is who
+ * their game id says, never whoever has their name. Matching a linked row by
+ * name handed a newcomer who took a departed player's name "GamzeD" the
+ * departed player's member, and reactivated it every other scan. A game
+ * player's own member comes from createMemberForPlayer().
+ */
 function upsertMember(name, clanId) {
     const db = (0, database_js_1.getDb)();
     const normalized = normalizeName(name);
@@ -47,7 +59,7 @@ function upsertMember(name, clanId) {
     // Exact name (case-folded) or an alias. No spacing-insensitive fallback any
     // more (Nov 25 2026): it existed for OCR spacing variants, and with exact game
     // names it could only hand a new player "Raven" an existing "Ra ven"'s row.
-    const existing = db.prepare('SELECT * FROM members WHERE clan_id = ? AND normalized_name = ?').get(clanId, normalized);
+    const existing = db.prepare('SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? AND game_player_id IS NULL ORDER BY is_active DESC, id LIMIT 1').get(clanId, normalized);
     if (existing) {
         // Seeing this name again auto-reactivates a previously removed
         // member so a returning player resumes their original identity
@@ -58,8 +70,8 @@ function upsertMember(name, clanId) {
         db.prepare('UPDATE members SET last_seen = ?, is_active = 1, left_at = NULL WHERE id = ?').run(now, existing.id);
         return rowToMember({ ...existing, last_seen: now, is_active: 1 });
     }
-    // Check aliases within this clan only.
-    const allMembers = db.prepare('SELECT * FROM members WHERE clan_id = ?').all(clanId);
+    // Check aliases within this clan only, of rows no game player owns.
+    const allMembers = db.prepare('SELECT * FROM members WHERE clan_id = ? AND game_player_id IS NULL ORDER BY is_active DESC, id').all(clanId);
     for (const member of allMembers) {
         const aliases = JSON.parse(member.aliases || '[]');
         if (aliases.some((a) => normalizeName(a) === normalized)) {
@@ -77,6 +89,31 @@ function upsertMember(name, clanId) {
         firstSeen: now,
         lastSeen: now,
         isActive: true,
+    };
+}
+/**
+ * A new member for a game player who has none, linked to the player's id and
+ * named as the game names them. Always a new row — never a name match onto
+ * another member, whoever holds the same name (two players may share one:
+ * a newcomer can take the name a departed player gave up). `active` false for
+ * a player outside the clan (a gift sender who has already left): no left_at,
+ * since we never saw when they went.
+ */
+function createMemberForPlayer(name, clanId, playerId, opts) {
+    const now = opts.now ?? new Date().toISOString();
+    const trimmed = name.trim();
+    const normalized = normalizeName(name);
+    const result = (0, database_js_1.getDb)().prepare(`INSERT INTO members (clan_id, name, normalized_name, aliases, first_seen, last_seen, is_active, game_player_id)
+     VALUES (?, ?, ?, '[]', ?, ?, ?, ?)`).run(clanId, trimmed, normalized, now, now, opts.active ? 1 : 0, playerId);
+    invalidateMemberDerivedCaches(clanId);
+    return {
+        id: result.lastInsertRowid,
+        name: trimmed,
+        normalizedName: normalized,
+        aliases: [],
+        firstSeen: now,
+        lastSeen: now,
+        isActive: opts.active,
     };
 }
 /**
@@ -119,10 +156,15 @@ function markMembersSeen(clanId, memberIds, seenAtIso) {
         invalidateMemberDerivedCaches(clanId);
     return result;
 }
+/**
+ * A name someone typed (a Discord command, a member URL by name) → the member
+ * it most likely means. Names aren't unique (two players can share one over
+ * time), so the one in the clan now wins, then the one seen last.
+ */
 function findMemberByName(name, clanId) {
     const db = (0, database_js_1.getDb)();
     const normalized = normalizeName(name);
-    const row = db.prepare('SELECT * FROM members WHERE clan_id = ? AND normalized_name = ?').get(clanId, normalized);
+    const row = db.prepare('SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? ORDER BY is_active DESC, last_seen DESC, id DESC LIMIT 1').get(clanId, normalized);
     return row ? rowToMember(row) : null;
 }
 function getAllMembers(activeOnly, clanId) {

@@ -245,7 +245,7 @@ export async function runGameProtocolCapture(
     try {
       const sync = syncMembersFromGame(clanId, record.members, players, gameDate);
       memberIds = sync.memberIds;
-      syncNote = `members linked ${sync.linked} (+${sync.newlyLinked} matched, +${sync.created} new, ` +
+      syncNote = `members linked ${sync.linked} (+${sync.created} new, ` +
         `${sync.renamed} renamed, ${sync.departed} left)`;
     } catch (err) {
       log.warn({ noAlert: true }, `Clan #${clanId} member sync failed (capture data kept): ${String(err)}`);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   addAlias,
+  createMemberForPlayer,
   deleteMember,
   findMemberByName,
   getAllMembers,
@@ -67,6 +68,40 @@ describe('member-repo: multi-clan scoping', () => {
       expect(daveAgain.id).toBe(dave.id);
       expect(newPersonInB.id).not.toBe(dave.id);
       expect(getMemberClanId(newPersonInB.id)).toBe(clanB);
+    });
+
+    it('never finds or wakes a row a game player owns, by name or alias', () => {
+      const owned = upsertMember('GamzeD', clanA);
+      addAlias(owned.id, 'GamzeDD', clanA);
+      getDb().prepare("UPDATE members SET game_player_id = 77, is_active = 0, left_at = '2026-12-02T19:00:00.000Z' WHERE id = ?").run(owned.id);
+      const byName = upsertMember('GamzeD', clanA);
+      const byAlias = upsertMember('GamzeDD', clanA);
+      expect(byName.id).not.toBe(owned.id);
+      expect(byAlias.id).not.toBe(owned.id);
+      expect(getDb().prepare('SELECT is_active, left_at FROM members WHERE id = ?').get(owned.id))
+        .toEqual({ is_active: 0, left_at: '2026-12-02T19:00:00.000Z' });
+    });
+  });
+
+  describe('createMemberForPlayer', () => {
+    it('always makes a new row linked to the player, even when another member has the name', () => {
+      const departed = upsertMember('GamzeD', clanA);
+      getDb().prepare('UPDATE members SET game_player_id = 10, is_active = 0 WHERE id = ?').run(departed.id);
+      const mine = createMemberForPlayer('GamzeD', clanA, 11, { active: true });
+      const gone = createMemberForPlayer('Stranger', clanA, 12, { active: false });
+      expect(mine.id).not.toBe(departed.id);
+      expect(getDb().prepare('SELECT name, game_player_id, is_active, left_at FROM members WHERE id = ?').get(mine.id))
+        .toEqual({ name: 'GamzeD', game_player_id: 11, is_active: 1, left_at: null });
+      expect(getDb().prepare('SELECT is_active, left_at FROM members WHERE id = ?').get(gone.id)).toEqual({ is_active: 0, left_at: null });
+    });
+
+    it('findMemberByName picks the member in the clan now when two share a name', () => {
+      const departed = createMemberForPlayer('GamzeD', clanA, 10, { active: false });
+      const current = createMemberForPlayer('GamzeD', clanA, 11, { active: true });
+      expect(findMemberByName('gamzed', clanA)?.id).toBe(current.id);
+      removeMember(current.id, clanA);
+      restoreMember(departed.id, clanA);
+      expect(findMemberByName('GamzeD', clanA)?.id).toBe(departed.id);
     });
   });
 
