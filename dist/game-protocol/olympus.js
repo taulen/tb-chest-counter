@@ -1,4 +1,7 @@
 "use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.OLYMPUS_STAGES = exports.OLYMPUS_MATCHUP_RANKED_TITLES = exports.OLYMPUS_EVENT_TYPE = exports.OLYMPUS_CODE = void 0;
+exports.isMatchupRankedRun = isMatchupRankedRun;
 /**
  * Trials of Olympus as the game runs it: an umbrella event ("TRIALS OF
  * OLYMPUS", type 1032, ~5 days) and five stages, one per game day, each a game
@@ -18,9 +21,7 @@
  * Ranking → Clan members showed 33,000); its Clan members tab is 82003
  * (messages.ts, recorded that day).
  */
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.OLYMPUS_STAGES = exports.OLYMPUS_MATCHUP_RANKED_TITLES = exports.OLYMPUS_EVENT_TYPE = exports.OLYMPUS_CODE = void 0;
-exports.isMatchupRankedRun = isMatchupRankedRun;
+const dark_omens_js_1 = require("./dark-omens.js");
 exports.OLYMPUS_CODE = 'multistage';
 /**
  * The umbrella event's type (every run in names.json — 1032,1 … 1032,4 — is
@@ -37,10 +38,16 @@ exports.OLYMPUS_EVENT_TYPE = 1032;
  * Known by English title, like the stages.
  */
 exports.OLYMPUS_MATCHUP_RANKED_TITLES = ['Sealed in Flame'];
-/** A run whose standings are our members' places in the matchup's Ranking tab (OLYMPUS_MATCHUP_RANKED_TITLES). */
+/**
+ * A run whose standings are our members' places in the matchup's Ranking tab:
+ * OLYMPUS_MATCHUP_RANKED_TITLES, and Dark Omens' Spoils of Dread and
+ * Restoration of Balance (dark-omens.ts), recorded Dec 9 2026 the same way.
+ */
 function isMatchupRankedRun(r) {
     const title = r.title.trim().toLowerCase();
-    return r.code === exports.OLYMPUS_CODE && exports.OLYMPUS_MATCHUP_RANKED_TITLES.some((t) => t.toLowerCase() === title);
+    if (r.code === exports.OLYMPUS_CODE)
+        return exports.OLYMPUS_MATCHUP_RANKED_TITLES.some((t) => t.toLowerCase() === title);
+    return (0, dark_omens_js_1.darkOmensSubEvent)(r) !== null;
 }
 /** The run's days in order: day n is stage n. */
 exports.OLYMPUS_STAGES = [

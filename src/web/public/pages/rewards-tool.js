@@ -54,8 +54,19 @@ const BASES = {
     label: () => t('{event} scores', { event: esc(tGame('Olympus')) }),
     column: () => t('Points'),
   },
+  // Dark Omens' rankings from the game (data.game.measures): the members
+  // ranking — the Omen Essence each put into the chalice, what the clan
+  // usually splits by — and Spoils of Dread damage. A run pasted before the
+  // game read it holds the damage ranking alone.
+  members: {
+    scores: 'dark-omens',
+    measure: 'essence',
+    label: () => t('Members ranking'),
+    column: () => t('Essence'),
+  },
   damage: {
     scores: 'dark-omens',
+    measure: 'damage',
     label: () => t('{event} damage', { event: esc(tGame('Spoils of Dread')) }),
     column: () => t('Damage'),
   },
@@ -68,7 +79,7 @@ const BASES = {
 
 const EVENTS = {
   olympus: { name: () => tGame('Olympus'), bases: ['olympus'] },
-  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['essence', 'damage'] },
+  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['members', 'essence', 'damage'] },
 };
 
 /** Module state for the mounted tool — rebuilt on every page render. */
@@ -117,7 +128,7 @@ export async function renderRewardsTool(mount) {
   await loadGameArt();
   const prefs = loadPrefs();
   const event = EVENTS[prefs.event] ? prefs.event : 'olympus';
-  const basisByEvent = { olympus: 'olympus', 'dark-omens': 'essence' };
+  const basisByEvent = { olympus: 'olympus', 'dark-omens': 'members' };
   for (const [key, ev] of Object.entries(EVENTS)) {
     if (ev.bases.includes(prefs.basis?.[key])) basisByEvent[key] = prefs.basis[key];
   }
@@ -286,7 +297,7 @@ async function loadSource(root, token = ++rs.token) {
   const r = run();
   let source;
   if (!r) source = { kind: 'no-runs' };
-  else if (basis().scores) source = await loadScores(basis().scores, r);
+  else if (basis().scores) source = await loadScores(basis().scores, r, basis().measure ?? null);
   else source = await loadEssence(r);
   if (token !== rs.token) return;
   rs.source = source;
@@ -295,7 +306,7 @@ async function loadSource(root, token = ++rs.token) {
   paintResults(root);
 }
 
-async function loadScores(scoresApi, r) {
+async function loadScores(scoresApi, r, measure = null) {
   if (!r.scoresDate) return { kind: 'error' };
   try {
     const res = await api(`/event-scores/${scoresApi}?date=${encodeURIComponent(r.scoresDate)}`);
@@ -305,11 +316,15 @@ async function loadScores(scoresApi, r) {
     const fromGame = Array.isArray(res.game?.days) && res.game.days.length > 0;
     const days = fromGame ? [...res.game.days] : (res.summons || []).map((s) => s.summon).sort((a, b) => a - b);
     if (!days.length) return { kind: 'no-scores' };
+    // One of the run's rankings (Dark Omens): from the game, that ranking; a
+    // pasted run held the damage ranking only, so nothing else is in it.
+    const hasMeasure = !!measure && (res.game?.measures || []).some((m) => m.key === measure);
+    if (measure && !hasMeasure && (fromGame || measure !== 'damage')) return { kind: 'no-scores' };
     const players = (res.players || []).map((p) => ({
       key: p.memberId ? `m:${p.memberId}` : `n:${String(p.rawName || p.name).trim().toLowerCase()}`,
       memberId: p.memberId ?? null,
       name: p.name,
-      cumulative: p.cumulative || {},
+      cumulative: (hasMeasure ? p.measures?.[measure]?.cumulative : p.cumulative) || {},
     }));
     return { kind: 'scores', days, players, fromGame };
   } catch (err) {

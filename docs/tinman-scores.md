@@ -1,6 +1,6 @@
 # Event scores (Events → Ancients, Olympus, Ragnarok, Dark Omens)
 
-An event's own scores, from the game: Rise of the Ancients per summon, and Trials of Olympus, Ragnarok and Dark Omens' Spoils of Dread damage per day. **Nothing is pasted any more** (Nov 25 2026). The standings are read every scan, and every ~10 minutes between scans while Ancients runs, and each run's table is built from them. One source serves every reader: [event-scores.ts](../src/data/event-scores.ts) feeds the Events cards (through [routes/tinman.ts](../src/web/routes/tinman.ts)), Tools → Rewards, the member profile's Events card ([member-events.ts](../src/data/member-events.ts)) and the Performance page's Tin Man signal ([performance.ts](../src/data/performance.ts)). Before this the profile and Performance read only the pasted rows, so they missed every game-read run from Nov 17.
+An event's own scores, from the game: Rise of the Ancients per summon, and Trials of Olympus, Ragnarok and Dark Omens' three rankings per day. **Nothing is pasted any more** (Nov 25 2026). The standings are read every scan, and every ~10 minutes between scans while Ancients runs, and each run's table is built from them. One source serves every reader: [event-scores.ts](../src/data/event-scores.ts) feeds the Events cards (through [routes/tinman.ts](../src/web/routes/tinman.ts)), Tools → Rewards, the member profile's Events card ([member-events.ts](../src/data/member-events.ts)) and the Performance page's Tin Man signal ([performance.ts](../src/data/performance.ts)). Before this the profile and Performance read only the pasted rows, so they missed every game-read run from Nov 17.
 
 | Event | Built by | Columns |
 |---|---|---|
@@ -9,7 +9,6 @@ An event's own scores, from the game: Rise of the Ancients per summon, and Trial
 | Ragnarok, Dark Omens | [day-event-game.ts](../src/data/day-event-game.ts) | The run's game days. The ranking is cumulative: a day's points are the step at its 17:00 UTC end; the last day keeps every read until the run closes. A one-day run (Seasonal Kingdom Ragnarök, Nov 2026) is one column. |
 
 - **Runs pasted before the game read them stay readable**, read-only ([tinman-repo.ts](../src/data/repositories/tinman-repo.ts)): Ancients runs before v123, Olympus before Nov 24 2026, Ragnarok and Dark Omens before Nov 25. A run with both is the game's, except an Ancients run read before reads were kept (v123, totals only), which keeps its pasted per-summon table. A pasted run shows its upload chips (who, when, how many names unmatched) and a missed summon as "not uploaded" / "incl. S2".
-- **Dark Omens is unverified.** No run had been read when its table was built (Nov 25 2026). Its runs are found by title ("Dark Omens", [event-mapping.ts](../src/game-protocol/event-mapping.ts)); check on its first run that the ranking the game answers for it is the Spoils of Dread damage one the tab and Rewards show. If the damage ranking turns out to be a run of its own (as Olympus' stages are), map its title onto `dark-omens`.
 - **Runs are keyed** by their Tinman day for Ancients (the run's last day; `/api/events/ancients/occurrences` carries it as `tinmanDate`), and by their first game day for the per-day events (`scoresDate`). With no `?date=`, the newest run with scores is shown (Ancients: the newest Tinman day).
 - **API:** `/api/tinman` (Ancients) and `/api/event-scores/<event>`, GET only, plus Ancients' targets and vaults. The response carries `game` (columns, live, read time…) for a run from the game, else `summons` (the pasted uploads).
 - **Players are the game's**, each with their member when one is linked to the player id. A pasted run's unmatched names stay as their own rows.
@@ -26,7 +25,7 @@ An event's own scores, from the game: Rise of the Ancients per summon, and Trial
 
 ## The card
 
-[tinman-scores.js](../src/web/public/pages/tinman-scores.js). Every event's sentences are shared per kind: Ancients has its own, `dayEvent()` builds Olympus, Ragnarok and Dark Omens', so only the name and the API differ. Dark Omens' card is titled "Spoils of Dread damage" and its view tab reads *Damage*, because the event's other measure, Omen Essence donated, sits in the Essence column under *Participants* (resource tracking). Both feed Tools → Rewards ([rewards-tool.md](rewards-tool.md)). Adding another scored event means a builder, its key in `SCORE_EVENTS` (tinman-repo.ts), `SCORES_EVENT_KEYS` (events.js), the occurrences route in api.ts and the mount loop in server.ts.
+[tinman-scores.js](../src/web/public/pages/tinman-scores.js). Every event's sentences are shared per kind: Ancients has its own, `dayEvent()` builds Olympus, Ragnarok and Dark Omens', so only the name and the API differ. Dark Omens' card holds its three rankings (below); the Essence column under *Participants* is the Omen Essence the scans saw donated (resource tracking). All of it feeds Tools → Rewards ([rewards-tool.md](rewards-tool.md)). Adding another scored event means a builder, its key in `SCORE_EVENTS` (tinman-repo.ts), `SCORES_EVENT_KEYS` (events.js), the occurrences route in api.ts and the mount loop in server.ts.
 
 ## Olympus from the game
 
@@ -39,3 +38,14 @@ Since Nov 24 2026 the Olympus card fills itself for every run ([olympus-game.ts]
 - **The clan ranking**: the matchup's clans, best first, with the clan's own row in gold, each rival's tag, name, kingdom ("Kingdom #157") and members, and how far the clan is from the reward minimum.
 
 Tools → Rewards splits by the same Olympus points, as they stood after the picked day ([rewards-tool.md](rewards-tool.md)). Runs are keyed by their first game day, as pasted ones are: stage n read on game day d belongs to the run that started on d − (n − 1).
+
+## Dark Omens from the game
+
+Since Dec 9 2026 (recorded that day, [game-protocol.md](game-protocol.md#dark-omens-dec-9-2026)): Dark Omens counts three rankings, each a game event of its own, every one over the whole two-day run. The card shows each per day (D1, D2) and in total, one at a time ([day-event-game.ts](../src/data/day-event-game.ts)):
+
+- **Essence**, the default: DARK OMENS' Clan members ranking — the Omen Essence each member put into the chalice. What the clan usually splits rewards by (Tools → Rewards: *Members ranking*, the default there too). The player's own fields (`perSummon`, `total`, `cumulative`) carry it.
+- **Damage**: Spoils of Dread — damage to the monsters other clans summon on us. Every member's damage (210200), with the official place across the matchup where they are in its top 100.
+- **Restoration of Balance**: damage against the Epic Arcanomancer squad, ranked across all four clans of the matchup — a member outside its top 100 has no place and shows 0 (as Sealed in Flame).
+- **The clan ranking**, as Olympus': the matchup's clans with kingdoms and members, the clan's own row in gold, and the reward minimum.
+
+Each ranking is split into days the same way: the step at the 17:00 UTC reset between the scans either side; the last day keeps every read until the event closes. `measures` (in the card's order) and each player's `measures[key]` carry all three; a player missing from one has nothing there. The In-game rankings list shows DARK OMENS, Restoration of Balance and Spoils of Dread as three events.

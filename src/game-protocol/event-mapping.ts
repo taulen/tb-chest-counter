@@ -8,10 +8,12 @@
  *
  * Olympus' five stages are game events of their own ("Trial of the Chimera" …
  * "Trial of Briareus", game-protocol/olympus.ts) and map onto olympus too —
- * they are its days.
+ * they are its days. Dark Omens' own two rankings (Spoils of Dread,
+ * Restoration of Balance — game-protocol/dark-omens.ts) map onto dark-omens.
  */
 import { EVENT_CATALOG } from '../config/event-catalog.js';
 import { OLYMPUS_STAGES } from './olympus.js';
+import { DARK_OMENS_SUB_EVENTS } from './dark-omens.js';
 
 /** Case-, accent- and spacing-insensitive form of a title. */
 export function normalizeEventTitle(s: string): string {
@@ -29,6 +31,7 @@ function titleIndex(): Map<string, string> {
     }
   }
   for (const s of OLYMPUS_STAGES) index.set(normalizeEventTitle(s.title), 'olympus');
+  for (const s of DARK_OMENS_SUB_EVENTS) index.set(normalizeEventTitle(s.title), 'dark-omens');
   return index;
 }
 

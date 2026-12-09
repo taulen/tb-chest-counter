@@ -8,8 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
 import {
   isEventRunning, parseEventList, parseEventProgress, parseEventRanking, parseEventRatingScopes, parseEventStandings,
-  parseOlympusClanRanking, parseOlympusGroup, parseOlympusMembers, parseOlympusRewardMinimum,
+  parseOlympusClanRanking, parseOlympusGroup, parseOlympusMembers, parseOlympusRewardMinimum, parseOmensDamage,
 } from '../../src/game-protocol/messages.js';
+import { darkOmensSubEvent } from '../../src/game-protocol/dark-omens.js';
+import { saveClanInfo } from '../../src/data/repositories/game-clan-repo.js';
+import { buildGameDayEvent } from '../../src/data/day-event-game.js';
 import { figurineSummons } from '../../src/game-protocol/ancients.js';
 import { asIdRecord, buildEvents } from '../../src/game-protocol/static-data.js';
 import { catalogKeyForEventTitle, olympusStageDay } from '../../src/game-protocol/event-mapping.js';
@@ -199,6 +202,53 @@ describe('Sealed in Flame: the Ranking tab across the matchup (recorded Nov 25 2
     expect(isMatchupRankedRun({ code: 'multistage', title: 'Sealed in Flame' })).toBe(true);
     expect(isMatchupRankedRun({ code: 'multistage', title: 'Lava Fountain Trial' })).toBe(false);
     expect(isMatchupRankedRun({ code: 'some_tournament', title: 'Sealed in Flame' })).toBe(false);
+  });
+
+  it('keeps a member\'s own points outside the top 100 when they are real (Spoils of Dread\'s damage), still with no place', () => {
+    const members = [{ playerId: 1, points: 365205, rank: 1 }, { playerId: 2, points: 458, rank: 2 }];
+    const ranking = [{ playerId: 1, points: 365205, rank: 1 }];
+    expect(overlayRanking(members, ranking, { keepUnplaced: true })).toEqual([
+      { playerId: 1, points: 365205, rank: 1 },
+      { playerId: 2, points: 458, rank: 0 },
+    ]);
+    // Without it, as for Sealed in Flame: no place, no points.
+    expect(overlayRanking(members, ranking)[1]).toEqual({ playerId: 2, points: 0, rank: 0 });
+  });
+});
+
+describe('Dark Omens (recorded Dec 9 2026, CWB)', () => {
+  it('reads the Clan members tab (230002) — the Omen Essence each member put into the chalice — like Olympus\' 82003', () => {
+    const body: Wire[] = [[[[1, [1297080313077], 770000], [2, [4501125731535], 591500], [22, [390842355323], 0]]]];
+    expect(parseOlympusMembers(frame(230002, body))).toEqual([
+      { playerId: 1297080313077, points: 770000, rank: 1 },
+      { playerId: 4501125731535, points: 591500, rank: 2 },
+      { playerId: 390842355323, points: 0, rank: 22 },
+    ]);
+  });
+
+  it('reads every member\'s damage (210200, "omens_damage"), placing them in order; ties share the better place', () => {
+    const body: Wire[] = [[[[[[4518305598473], 365205], [[1297080143438], 313056], [[1], 0], [[2], 0], [[1297080241265], 192318]]]]];
+    expect(parseOmensDamage(frame(210200, body))).toEqual([
+      { playerId: 4518305598473, points: 365205, rank: 1 },
+      { playerId: 1297080143438, points: 313056, rank: 2 },
+      { playerId: 1297080241265, points: 192318, rank: 3 },
+      { playerId: 1, points: 0, rank: 4 },
+      { playerId: 2, points: 0, rank: 4 },
+    ]);
+    expect(parseOmensDamage(frame(210200, [[[[]]]]))).toEqual([]);
+  });
+
+  it('knows its two rankings of their own by code and title, ranks them across the matchup, and maps them onto dark-omens', () => {
+    expect(darkOmensSubEvent({ code: 'spoils_of_dread', title: 'Spoils of Dread' })).toBe('damage');
+    expect(darkOmensSubEvent({ code: 'sabotage', title: 'Restoration of Balance' })).toBe('restoration');
+    expect(darkOmensSubEvent({ code: 'sabotage', title: 'DARK OMENS' })).toBeNull();
+    expect(isMatchupRankedRun({ code: 'spoils_of_dread', title: 'Spoils of Dread' })).toBe(true);
+    expect(isMatchupRankedRun({ code: 'sabotage', title: 'Restoration of Balance' })).toBe(true);
+    expect(isMatchupRankedRun({ code: 'sabotage', title: 'DARK OMENS' })).toBe(false);
+    expect(['DARK OMENS', 'Spoils of Dread', 'Restoration of Balance'].map(catalogKeyForEventTitle)).toEqual(['dark-omens', 'dark-omens', 'dark-omens']);
+    // In-game rankings: the overall ranking and Restoration of Balance share a code but are two events.
+    expect(eventGroupKey({ eventType: 1033, code: 'sabotage', title: 'DARK OMENS' })).toBe('sabotage');
+    expect(eventGroupKey({ eventType: 1015, code: 'sabotage', title: 'Restoration of Balance' })).toBe('sabotage.restoration-of-balance');
   });
 });
 
@@ -431,5 +481,58 @@ describe('Olympus from the game', () => {
     expect(groupEventRuns(listEventRuns(CLAN)).map((g) => [g.key, g.runs])).toEqual([
       ['multistage.trial-of-the-basilisk', 1], ['multistage.trial-of-the-chimera', 1], ['multistage', 1],
     ]);
+  });
+});
+
+describe('Dark Omens from the game', () => {
+  let cleanup: () => void;
+  beforeEach(() => { ({ cleanup } = makeTestDb()); });
+  afterEach(() => cleanup());
+
+  const CLAN = 1;
+  const s = (iso: string) => Date.parse(iso) / 1000;
+  const OMENS = { eventType: 1033, run: 1, occurrence: 17 };
+  const SPOILS = { eventType: 1022, run: 51, occurrence: 17 };
+  const RESTORATION = { eventType: 1015, run: 80, occurrence: 17 };
+
+  it('splits its three rankings into the two days: Essence first (what a player\'s own fields carry), Damage, Restoration of Balance', () => {
+    // The Dec 8 2026 run: each ranking a run of its own; 38003's zeros first, then the real tabs.
+    saveEventRun(CLAN, { type: 1033, run: 1, occurrence: 17, state: 1, startsAt: s('2026-12-08T17:07:11Z'), endsAt: s('2026-12-10T17:00:00Z') },
+      { code: 'sabotage', title: 'DARK OMENS' }, '2026-12-09T11:41:40Z');
+    saveEventStandings(CLAN, OMENS, [{ playerId: 1, points: 0, rank: 1 }, { playerId: 2, points: 0, rank: 2 }], '2026-12-09T11:41:40Z');
+    saveEventStandings(CLAN, OMENS, [{ playerId: 1, points: 770000, rank: 1 }, { playerId: 2, points: 591500, rank: 2 }], '2026-12-09T13:00:00Z');
+    saveEventStandings(CLAN, OMENS, [{ playerId: 1, points: 800000, rank: 1 }, { playerId: 2, points: 600000, rank: 2 }], '2026-12-09T18:31:00Z');
+    saveEventStandings(CLAN, OMENS, [{ playerId: 1, points: 900000, rank: 1 }, { playerId: 2, points: 650000, rank: 2 }], '2026-12-10T12:00:00Z');
+    saveEventRun(CLAN, { type: 1022, run: 51, occurrence: 17, state: 1, startsAt: s('2026-12-08T17:00:56Z'), endsAt: s('2026-12-10T17:00:00Z') },
+      { code: 'spoils_of_dread', title: 'Spoils of Dread' }, '2026-12-09T13:00:00Z');
+    // Player 3 hit outside the matchup's top 100: their damage, no place.
+    saveEventStandings(CLAN, SPOILS, [{ playerId: 1, points: 365205, rank: 1 }, { playerId: 3, points: 458, rank: 0 }], '2026-12-09T13:00:00Z');
+    saveEventStandings(CLAN, SPOILS, [{ playerId: 1, points: 400000, rank: 1 }, { playerId: 3, points: 1000, rank: 0 }], '2026-12-10T12:00:00Z');
+    saveEventRun(CLAN, { type: 1015, run: 80, occurrence: 17, state: 1, startsAt: s('2026-12-08T17:00:52Z'), endsAt: s('2026-12-10T17:10:00Z') },
+      { code: 'sabotage', title: 'Restoration of Balance' }, '2026-12-09T13:00:00Z');
+    saveEventStandings(CLAN, RESTORATION, [{ playerId: 2, points: 19164497, rank: 2 }], '2026-12-09T13:00:00Z');
+    saveMatchup(CLAN, OMENS, {
+      groupId: 469, rewardMinPoints: 7050000,
+      clans: [{ gameClanId: 1219770712137, rank: 1, points: 18190560, kingdom: 284, tag: 'WLF', name: 'WLFS of Hellfyre' }, { gameClanId: 1297080123906, rank: 2, points: 10321442 }],
+    }, '2026-12-09T13:00:00Z');
+    saveClanInfo(CLAN, { gameClanId: 1297080123906, tag: 'CWB', name: 'ChaosWithoutBorders', foundedAt: null, language: '', capitalId: null, position: null, logo: null }, '2026-12-09T13:00:00Z');
+
+    const g = buildGameDayEvent(CLAN, 'dark-omens', '2026-12-08', 17, Date.parse('2026-12-10T13:00:00Z'))!;
+    expect(g.days).toEqual([1, 2]);
+    expect(g.columns.map((c) => c.live)).toEqual([false, true]);
+    expect(g.measures).toEqual([
+      { key: 'essence', title: 'DARK OMENS' }, { key: 'damage', title: 'Spoils of Dread' }, { key: 'restoration', title: 'Restoration of Balance' },
+    ]);
+    const p = (id: number) => g.players.find((x) => x.rawName === `#${id}`)!;
+    expect(g.players.map((x) => x.rawName)).toEqual(['#1', '#2', '#3']); // by Essence
+    // Essence: day 1 = the read before Dec 9 17:00; the 18:31 one counts on day 2, the last day keeps the newest.
+    expect([p(1).cumulative, p(1).perSummon, p(1).total]).toEqual([{ 1: 770000, 2: 900000 }, { 1: 770000, 2: 130000 }, 900000]);
+    expect(p(1).measures?.essence?.total).toBe(900000);
+    expect([p(1).measures?.damage?.perSummon, p(1).measures?.damage?.total]).toEqual([{ 1: 365205, 2: 34795 }, 400000]);
+    expect([p(3).total, p(3).measures?.damage?.cumulative, p(3).measures?.damage?.rank]).toEqual([0, { 1: 458, 2: 1000 }, 0]);
+    expect([p(2).measures?.restoration?.perSummon, p(2).measures?.restoration?.rank]).toEqual([{ 1: 19164497, 2: 0 }, 2]);
+    expect(p(1).measures?.restoration).toEqual({ cumulative: { 1: 0, 2: 0 }, perSummon: { 1: 0, 2: 0 }, total: 0, played: 0, rank: 0 });
+    expect(g.matchup?.rewardMinPoints).toBe(7050000);
+    expect(g.matchup?.clans.map((c) => [c.tag, c.own])).toEqual([['WLF', false], [null, true]]);
   });
 });

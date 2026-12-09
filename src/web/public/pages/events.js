@@ -957,9 +957,9 @@ function paint() {
     ? `<div class="ev-views">${segHtml({
         label: t('Show'),
         items: [
-          // Dark Omens' pasted ranking is Spoils of Dread damage, beside the
-          // Essence column under Participants — "Scores" would say neither.
-          { value: 'scores', label: currentEventKey === 'dark-omens' ? t('Damage') : t('Scores') },
+          // Dark Omens' scores card holds all three of its rankings (Essence,
+          // Damage, Restoration of Balance) since Dec 2026.
+          { value: 'scores', label: t('Scores') },
           { value: 'participants', label: t('Participants ({count})', { count: cache.uniqueParticipants || 0 }) },
           ...(hasVaults ? [{ value: 'vaults', label: t('Vaults ({count})', { count: vaultsCount(vaultsData) }) }] : []),
           ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitsCount(hitsData) }) }] : []),

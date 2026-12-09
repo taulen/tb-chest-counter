@@ -871,7 +871,9 @@ export function parseEventProgress(frame: Frame): GameEventProgress | null {
  * Message 82003 (ask `[[[1032, run]]]`): Olympus' Ranking → Clan members —
  * `[rank, [playerId], points]` per member in body[0][0]. Its 38003 answers
  * every member at 0; this is the tab the game shows (Aegladad 33,000 #1, and
- * the 82 rows summed to CWB's clan score, 393,845).
+ * the 82 rows summed to CWB's clan score, 393,845). Dark Omens' Clan members
+ * tab, 230002 (ask `[[[1033, run]]]`), answers in the same shape — the Omen
+ * Essence each member put into the chalice (CWB's leader 770,000, Dec 9 2026).
  */
 export function parseOlympusMembers(frame: Frame): GameEventStanding[] {
   const out: GameEventStanding[] = [];
@@ -884,6 +886,31 @@ export function parseOlympusMembers(frame: Frame): GameEventStanding[] {
     out.push({ playerId, points, rank });
   }
   return out;
+}
+
+/**
+ * Message 210200 (ask `[[[1033, run], "omens_damage"]]`): every member's damage
+ * to the monsters other clans summoned on the clan — the Spoils of Dread
+ * ranking for our clan alone — `[[playerId], damage]` best first in
+ * body[0][0][0]. No rank in it: a member's place is their order (ties share
+ * the better place). Recorded Dec 9 2026; it summed to exactly CWB's kingdom
+ * total in the Spoils of Dread ranking, 1,216,600.
+ */
+export function parseOmensDamage(frame: Frame): GameEventStanding[] {
+  const rows: Array<{ playerId: number; points: number }> = [];
+  for (const row of arr(arr(arr(arr(frame.body)[0])[0])[0])) {
+    const r = arr(row);
+    const playerId = id1(r[0]);
+    const points = num(r[1]);
+    if (playerId === null || points === null) continue;
+    rows.push({ playerId, points });
+  }
+  rows.sort((a, b) => b.points - a.points);
+  let rank = 0;
+  return rows.map((r, i) => {
+    if (i === 0 || r.points !== rows[i - 1].points) rank = i + 1;
+    return { ...r, rank };
+  });
 }
 
 /** Message 82001 (ask `[[[1032, run]]]`): `[[groupId], …]` — the clan's matchup, asked for its Clan ranking (82000). */

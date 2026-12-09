@@ -1618,6 +1618,31 @@ So for any event but a matchup-scoped one, 24003 holds nothing about our
 members; only the kingdom's place. Not read. Rise of the Ancients (1024) and
 Prime Arena `[8, 25]` weren't recorded.
 
+### Dark Omens (Dec 9 2026)
+
+Recorded from CWB's Dark Omens window ([dark-omens.ts](../src/game-protocol/dark-omens.ts)).
+Like Olympus, a clan-vs-clan event — four clans this time, group 469 — whose
+runs all answer 38003 with every member at 0. Three rankings, each a run of
+its own, and what each counts, per the clan:
+
+| Run | What it counts | Read with |
+|---|---|---|
+| DARK OMENS (1033/1, code `sabotage`, two days) | the Omen Essence each member put into the chalice — Ranking → Clan members | **230002** `[[[1033, run]]]` (kingdom server): `[rank, [playerId], points]`, 82003's shape. Its 88 rows summed to 9,360,400 against a clan score of 10,321,442 — the clan score holds more than the members' Essence |
+| Spoils of Dread (1022/51, code `spoils_of_dread`) | damage to the monsters other clans summon on us | **210200** `[[[1033, run], "omens_damage"]]` (asked with the DARK OMENS run): `[[playerId], damage]` best first for every member — summed to exactly the kingdom's 1,216,600 in 24003. Plus **24003** scoped `[3, 469]` for the official places (top 100 of all four clans); a member outside it keeps their damage, with no place |
+| Restoration of Balance (1015/80, code `sabotage`, `personal_rating`) | damage against the Epic Arcanomancer squad | **24003** scoped `[3, 469]`, as Sealed in Flame: a member outside the top 100 has no place and 0 |
+
+The matchup is Olympus': 82001 → group, 82000 on the rating proxy → the clans
+(WLF 18,190,560, CWB 10,321,442, PoM 6,143,039, xXx 4,125,152), 82002 → reward
+minimum (7,050,000) and the rewards for four places, the registration server
+(192) → the rivals' kingdoms (52, 169, 284), 15200 on each. No talents
+(74003). Also asked as the window opens, not read: 240000 (a per-player
+progress map), 210000 / 210001 (the account's own squad state), 29000, 230002's
+neighbours. The scan reads it all in collectEvents (game-protocol-phase.ts):
+DARK OMENS through readEventStandings (230002) and readOlympusMatchup
+(`talents: false`), Spoils of Dread and Restoration of Balance as
+matchup-ranked runs (isMatchupRankedRun), Spoils' base standings from 210200
+(`damageOf`).
+
 ## Names (static data)
 
 [`static-data.ts`](../src/game-protocol/static-data.ts) builds `names.json` per

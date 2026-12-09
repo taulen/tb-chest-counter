@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.matchupWithOwn = matchupWithOwn;
 exports.olympusGameRunDates = olympusGameRunDates;
 exports.buildGameOlympus = buildGameOlympus;
 /**
@@ -90,7 +91,7 @@ function umbrellaRun(clanId, date, rolloverUtcHour) {
     return (0, game_event_repo_js_1.listRunsOfType)(clanId, olympus_js_1.OLYMPUS_EVENT_TYPE)
         .find((r) => (r.startsAt ?? 0) < to && (r.endsAt === null || r.endsAt > from)) ?? null;
 }
-/** The run's matchup with the clan itself marked. */
+/** The run's matchup with the clan itself marked (Olympus' and Dark Omens'). */
 function matchupWithOwn(clanId, umbrella) {
     const m = umbrella ? (0, game_event_repo_js_1.getMatchup)(clanId, umbrella) : null;
     if (!m)

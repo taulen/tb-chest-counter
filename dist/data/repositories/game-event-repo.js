@@ -29,6 +29,7 @@ exports.getEventRun = getEventRun;
  */
 const database_js_1 = require("../database.js");
 const olympus_js_1 = require("../../game-protocol/olympus.js");
+const dark_omens_js_1 = require("../../game-protocol/dark-omens.js");
 const OPEN_ENDED = 4294967295;
 /** Record (or refresh) a run the list showed running. */
 function saveEventRun(clanId, e, meta, now = new Date().toISOString()) {
@@ -154,13 +155,16 @@ const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, 
  * event — and a code-less run by its type (`type-1029`). Olympus's overall
  * ranking and its stages share one code: the ranking keeps the code, each
  * stage and other sub-event is its own event by title
- * (`multistage.trial-of-the-chimera`).
+ * (`multistage.trial-of-the-chimera`). Dark Omens' overall ranking shares its
+ * code with Restoration of Balance the same way (`sabotage.restoration-of-balance`).
  */
 function eventGroupKey(r) {
     if (!r.code)
         return `type-${r.eventType}`;
     const code = /^[a-z0-9_]+$/.test(r.code) ? r.code : slugify(r.code) || `type-${r.eventType}`;
     if (r.code === olympus_js_1.OLYMPUS_CODE && r.eventType !== olympus_js_1.OLYMPUS_EVENT_TYPE)
+        return `${code}.${slugify(r.title) || r.eventType}`;
+    if (r.code === dark_omens_js_1.DARK_OMENS_CODE && r.eventType !== dark_omens_js_1.DARK_OMENS_EVENT_TYPE)
         return `${code}.${slugify(r.title) || r.eventType}`;
     return code;
 }

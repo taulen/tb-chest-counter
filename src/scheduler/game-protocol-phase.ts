@@ -54,6 +54,7 @@ import {
 import { readEventStandings } from './event-read.js';
 import { readOlympusMatchup } from './olympus-read.js';
 import { isMatchupRankedRun, OLYMPUS_EVENT_TYPE } from '../game-protocol/olympus.js';
+import { DARK_OMENS_EVENT_TYPE, darkOmensSubEvent } from '../game-protocol/dark-omens.js';
 import { TilePlan } from './map-plan.js';
 import { ANCIENTS_TREASURE_EVENT_TYPE } from '../game-protocol/ancients.js';
 import { listRunsOfType } from '../data/repositories/game-event-repo.js';
@@ -455,16 +456,21 @@ async function collectEvents(clanId: number, d: CaptureData, now: string): Promi
     }
     await pause();
   }
+  // Spoils of Dread's per-member damage is asked with the running Dark Omens run (210200).
+  const omens = running.find((e) => e.type === DARK_OMENS_EVENT_TYPE);
   for (const e of running) {
     const m = meta(e);
     const scope = scopes.get(`${e.type},${e.run}`);
-    // A matchup-ranked run without its scope isn't read: its Clan members tab alone is all zeros.
-    if (ranked.includes(e) && !scope) continue;
+    const damage = omens && darkOmensSubEvent({ code: m?.code ?? '', title: m?.title ?? '' }) === 'damage';
+    // A matchup-ranked run without its scope isn't read: its Clan members tab
+    // alone is all zeros — unless its members' own numbers come from elsewhere.
+    if (ranked.includes(e) && !scope && !damage) continue;
     try {
       const got = await readEventStandings(clanId, d.client, { eventType: e.type, run: e.run, occurrence: e.occurrence }, {
         now, gameDate: d.gameDate, source: 'scan', pause,
         entry: { e, code: m?.code ?? '', title: m?.title ?? '' },
         ranking: scope ? { scope: scope.scope, group: scope.group, gameClanId } : undefined,
+        damageOf: damage && omens ? { type: omens.type, run: omens.run } : undefined,
       });
       read++;
       if (got) {
@@ -472,11 +478,13 @@ async function collectEvents(clanId: number, d: CaptureData, now: string): Promi
         moved += got.moved;
         if (got.summonsLeft !== null) summons = `, Tin Man summons left ${got.summonsLeft}${got.summonsMax !== null ? ` of ${got.summonsMax}` : ''}`;
       }
-      if (e.type === OLYMPUS_EVENT_TYPE) {
+      if (e.type === OLYMPUS_EVENT_TYPE || e.type === DARK_OMENS_EVENT_TYPE) {
+        // The clan-vs-clan matchup: the same messages for both (Dark Omens has no talents).
+        const isOlympus = e.type === OLYMPUS_EVENT_TYPE;
         await pause();
         const note = await readOlympusMatchup(clanId, d.client, { eventType: e.type, run: e.run, occurrence: e.occurrence }, {
-          now, gameDate: d.gameDate, pause, ownClanId: gameClanId,
-        }).catch((err) => `olympus matchup failed: ${String(err)}`);
+          now, gameDate: d.gameDate, pause, ownClanId: gameClanId, talents: isOlympus, label: isOlympus ? 'olympus' : 'dark omens',
+        }).catch((err) => `${isOlympus ? 'olympus' : 'dark omens'} matchup failed: ${String(err)}`);
         summons += `, ${note}`;
       }
     } catch (err) {

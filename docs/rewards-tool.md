@@ -16,8 +16,9 @@ The pots fill themselves from the Clan Capital ledger: `GET /api/resources/clan-
 | Event | Basis | Read from |
 |---|---|---|
 | Olympus | Points | `/api/event-scores/olympus?date=<scoresDate>`: the members' Olympus points read from the game (`game.days` + each player's `cumulative`) |
-| Dark Omens | Omen Essence donated (default) | `/api/resources/summary?from&to` over the run's window, the same numbers as the Essence column on Events → Dark Omens |
-| Dark Omens | Spoils of Dread damage | `/api/event-scores/dark-omens?date=<scoresDate>`, read from the game ([tinman-scores.md](tinman-scores.md); unverified until a Dark Omens run is read) |
+| Dark Omens | Members ranking (default since Dec 9 2026) | `/api/event-scores/dark-omens?date=<scoresDate>`, the `essence` measure: DARK OMENS' Clan members ranking, the Omen Essence each member put into the chalice, read from the game — what the clan usually splits by ([tinman-scores.md](tinman-scores.md#dark-omens-from-the-game)) |
+| Dark Omens | Omen Essence donated | `/api/resources/summary?from&to` over the run's window, the same numbers as the Essence column on Events → Dark Omens (what the scans saw donated) |
+| Dark Omens | Spoils of Dread damage | the same API, the `damage` measure (a run pasted before the game read it: its pasted damage ranking) |
 
 Nothing is pasted any more (Nov 25 2026); a run pasted before the game read it keeps its pasted ranking, with its pasted days.
 

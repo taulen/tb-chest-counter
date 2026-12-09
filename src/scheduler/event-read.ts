@@ -17,11 +17,12 @@
  */
 import type { GameClient } from '../game-protocol/client.js';
 import {
-  parseEventProgress, parseEventRanking, parseEventStandings, parseOlympusMembers,
+  parseEventProgress, parseEventRanking, parseEventStandings, parseOlympusMembers, parseOmensDamage,
   type GameEventEntry, type GameEventProgress, type GameEventStanding,
 } from '../game-protocol/messages.js';
 import { ANCIENTS_EVENT_TYPE, figurineSummons } from '../game-protocol/ancients.js';
 import { OLYMPUS_EVENT_TYPE } from '../game-protocol/olympus.js';
+import { DARK_OMENS_EVENT_TYPE } from '../game-protocol/dark-omens.js';
 import { saveEventRead, saveEventRun, saveEventStandings, touchEventRun, type EventRunKey } from '../data/repositories/game-event-repo.js';
 import { saveRawSnapshot } from '../data/repositories/game-protocol-repo.js';
 
@@ -51,6 +52,8 @@ export async function readEventStandings(
      * can't be read stores nothing — the Clan members tab alone is all zeros.
      */
     ranking?: { scope: number; group: number; gameClanId: number };
+    /** Spoils of Dread: the running Dark Omens run its members' damage (210200) is asked with. */
+    damageOf?: { type: number; run: number };
   },
 ): Promise<EventReadResult | null> {
   const ref = key.eventType * 1000 + key.run;
@@ -68,18 +71,25 @@ export async function readEventStandings(
     await opts.pause?.();
   }
 
-  // Trials of Olympus answers 38003 with every member at 0: its Clan members
-  // tab is 82003 (game-protocol/olympus.ts).
+  // Trials of Olympus and Dark Omens answer 38003 with every member at 0: their
+  // Clan members tabs are 82003 and 230002 (olympus.ts, dark-omens.ts); Spoils
+  // of Dread's per-member damage is 210200, asked with the Dark Omens run.
   const olympus = key.eventType === OLYMPUS_EVENT_TYPE;
-  const frame = olympus ? await client.olympusMembers(key.eventType, key.run) : await client.eventStandings(key.eventType, key.run);
-  let standings = olympus ? parseOlympusMembers(frame) : parseEventStandings(frame);
+  const omens = key.eventType === DARK_OMENS_EVENT_TYPE;
+  const frame = olympus ? await client.olympusMembers(key.eventType, key.run)
+    : omens ? await client.darkOmensMembers(key.eventType, key.run)
+    : opts.damageOf ? await client.omensDamage(opts.damageOf.type, opts.damageOf.run)
+    : await client.eventStandings(key.eventType, key.run);
+  let standings = olympus || omens ? parseOlympusMembers(frame) : opts.damageOf ? parseOmensDamage(frame) : parseEventStandings(frame);
   if (!standings.length) return null;
   if (opts.ranking) {
     await opts.pause?.();
     const r = opts.ranking;
     const ranked = await client.eventRanking(key.eventType, key.run, r.scope, r.group, r.gameClanId);
     saveRawSnapshot(clanId, 'event_ranking', ref, opts.gameDate, ranked.body, opts.now);
-    standings = overlayRanking(standings, parseEventRanking(ranked).rows);
+    // Every member's damage is known (210200): one outside the Ranking tab's
+    // top 100 keeps it, with no place.
+    standings = overlayRanking(standings, parseEventRanking(ranked).rows, { keepUnplaced: !!opts.damageOf });
   }
 
   if (opts.entry) saveEventRun(clanId, opts.entry.e, { code: opts.entry.code, title: opts.entry.title }, opts.now);
@@ -107,9 +117,12 @@ export async function readEventStandings(
  * lists them, each with their place and points in the game's Ranking tab
  * (players of every clan of the matchup; only ours are kept). A member who
  * isn't in it — the tab shows the top 100 — has rank 0, "no rank", and 0
- * points.
+ * points; with `keepUnplaced` (the members' own points are real — Spoils of
+ * Dread's, from 210200) they keep their points, still with no place.
  */
-export function overlayRanking(members: GameEventStanding[], ranking: GameEventStanding[]): GameEventStanding[] {
+export function overlayRanking(
+  members: GameEventStanding[], ranking: GameEventStanding[], opts: { keepUnplaced?: boolean } = {},
+): GameEventStanding[] {
   const placed = new Map(ranking.map((r) => [r.playerId, r]));
-  return members.map((m) => placed.get(m.playerId) ?? { playerId: m.playerId, points: 0, rank: 0 });
+  return members.map((m) => placed.get(m.playerId) ?? { playerId: m.playerId, points: opts.keepUnplaced ? m.points : 0, rank: 0 });
 }

@@ -55,11 +55,10 @@ const EVENTS = {
   },
   olympus: dayEvent('olympus', () => tGame('Olympus'), () => tGame('Trials of Olympus')),
   ragnarok: dayEvent('ragnarok', () => tGame('Ragnarok'), () => tGame('Ragnarok')),
-  // Dark Omens' pasted ranking is the Spoils of Dread damage one; its Omen
-  // Essence measure is the Essence column under Participants (resource tracking).
-  'dark-omens': dayEvent('dark-omens', () => tGame('Spoils of Dread'), () => tGame('Dark Omens'), {
-    title: () => t('{event} damage', { event: esc(tGame('Spoils of Dread')) }),
-  }),
+  // Dark Omens from the game has three rankings (Essence, Damage, Restoration
+  // of Balance — dayMeasuresHtml); a run pasted before it was the Spoils of
+  // Dread damage ranking.
+  'dark-omens': dayEvent('dark-omens', () => tGame('Dark Omens'), () => tGame('Dark Omens')),
 };
 
 /**
@@ -124,8 +123,23 @@ function stageMeasure() {
   return !!data?.game && Array.isArray(data.game.stages) && (measure === 'stage' || !data.game.olympusPoints);
 }
 
+/** Dark Omens from the game: the ranking the day columns show (data.game.measures; null = the first). */
+let dayMeasure = null;
+
+/** The day event's ranking shown, or null when the run has one ranking only. */
+function dayMeasureKey() {
+  const ms = data?.game?.measures;
+  if (!Array.isArray(ms) || !ms.length) return null;
+  return ms.some((m) => m.key === dayMeasure) ? dayMeasure : ms[0].key;
+}
+
 /** A row's numbers in the measure shown: per column, total, columns played. */
 function measured(p) {
+  const dm = dayMeasureKey();
+  if (dm) {
+    const s = p.measures?.[dm];
+    return s ? { per: s.perSummon, total: s.total, played: s.played } : { per: {}, total: 0, played: 0 };
+  }
   if (!stageMeasure() || !data.game.olympusPoints) return { per: p.perSummon, total: p.total, played: p.played };
   const per = p.stagePoints || {};
   return { per, total: p.stageTotal || 0, played: Object.values(per).filter((v) => v > 0).length };
@@ -161,6 +175,7 @@ export async function mountTinmanScores(el, opts) {
     targetsText = '';
     targetsResult = null;
     belowOpen = false;
+    dayMeasure = null;
   }
   if (opts.date !== requested) {
     requested = opts.date;
@@ -274,7 +289,7 @@ function summonColumns() {
 function sortedPlayers(cols) {
   const players = [...(data?.players || [])];
   // Server order: total desc — Olympus points; the stage points rank on their own.
-  if (stageMeasure() && data.game.olympusPoints) players.sort((a, b) => measured(b).total - measured(a).total || a.name.localeCompare(b.name));
+  if ((stageMeasure() && data.game.olympusPoints) || dayMeasureKey()) players.sort((a, b) => measured(b).total - measured(a).total || a.name.localeCompare(b.name));
   players.forEach((p, i) => { p._rank = i + 1; });
   // A summon column that no longer exists (another run) sorts by total instead.
   const key = sort.key.startsWith('s:') && !cols.some((c) => c.uploaded && `s:${c.summon}` === sort.key)
@@ -487,7 +502,7 @@ function gameStripHtml() {
   if (Array.isArray(g.days)) {
     if ((g.columns || []).some((c) => c.live)) parts.push(`<span class="game-run-badge is-live">● ${esc(L.liveBadge())}</span>`);
     parts.push(`<span class="tinman-chip-meta">${t('Read {time}', { time: esc(formatRelativeTime(g.readAt)) })}</span>`);
-    return `<div class="tinman-chips tinman-game-strip">${parts.join('')}</div>`;
+    return `<div class="tinman-chips tinman-game-strip">${parts.join('')}</div>${matchupHtml(g.matchup)}${dayMeasuresHtml(g)}`;
   }
   if (g.summonsLeft !== null && g.summonsMax) {
     parts.push(`<span class="tinman-chip tinman-chip-plain"><strong>${t('Summons left: {left} of {max}', { left: g.summonsLeft, max: g.summonsMax })}</strong></span>`);
@@ -529,6 +544,28 @@ function olympusStripHtml(g) {
   return `<div class="tinman-chips tinman-game-strip">${days}<span class="tinman-chip-meta">${t('Read {time}', { time: esc(formatRelativeTime(g.readAt)) })}</span></div>
     ${matchupHtml(g.matchup)}
     <div class="olympus-measure">${toggle}<p class="muted-copy tinman-note">${esc(note)}</p>${sideNotes}</div>`;
+}
+
+/**
+ * Dark Omens from the game: which of its three rankings the columns show —
+ * Essence (into the chalice; the event's Clan members ranking), Damage (to the
+ * monsters other clans summon on us; Spoils of Dread) and Restoration of
+ * Balance (against the Epic Arcanomancer squad) — each per day and in total.
+ */
+function dayMeasuresHtml(g) {
+  const ms = Array.isArray(g.measures) ? g.measures : [];
+  if (!ms.length) return '';
+  const label = (m) => (m.key === 'essence' ? t('Essence') : m.key === 'damage' ? t('Damage') : tGame(m.title));
+  const current = dayMeasureKey();
+  const toggle = ms.length > 1 ? segHtml({ label: t('Show'), items: ms.map((m) => ({ value: m.key, label: label(m) })), current, attr: 'day-measure' }) : '';
+  const notes = {
+    essence: () => t('The {essence} each member put into the chalice — the event\'s Clan members ranking.', { essence: tGame('Omen Essence') }),
+    damage: () => t('Damage each member dealt to the monsters other clans summoned on us — the {event} ranking.', { event: tGame('Spoils of Dread') }),
+    restoration: () => t('Damage each member dealt to the {target} — {event}. Its places are across all the matchup\'s clans.', { target: tGame('Epic Arcanomancer squad'), event: tGame('Restoration of Balance') }),
+  };
+  const note = notes[current]?.() ?? '';
+  const split = t('The game counts each ranking over the whole run; the site splits it into days at the 17:00 UTC reset, from the scans either side. The last day keeps everything until the event closes.');
+  return `<div class="olympus-measure">${toggle}<p class="muted-copy tinman-note">${esc(note)} ${esc(split)}</p></div>`;
 }
 
 /** The matchup's clans, best first, ours marked; the reward minimum under them. */
@@ -645,8 +682,9 @@ function tableHtml(cols) {
       ? `<td class="num" data-label="${t('Target')}" title="${esc(t('{points} for the run', { points: Math.round(full).toLocaleString() }))}">${formatCompact(expected)}</td>`
       : `<td class="num" data-label="${t('Target')}"><span class="events-zero">—</span></td>`;
     const pastedCount = cols.filter((c) => c.uploaded && !c.side).length;
+    // Days for Olympus and the per-day events (Ragnarök, Dark Omens), counted in the ranking shown.
     const playedText = !data.game ? L.played(p.played, pastedCount)
-      : Array.isArray(data.game.stages)
+      : Array.isArray(data.game.stages) || Array.isArray(data.game.days)
         ? tn(pastedCount, '{played} of {n} day', '{played} of {n} days', { n: pastedCount, played: m.played })
       : cols.some((c) => c.last > c.summon)
         ? tn(pastedCount, '{played} of {n} column', '{played} of {n} columns', { n: pastedCount, played: p.played })
@@ -708,6 +746,14 @@ function wire() {
     btn.addEventListener('click', () => {
       page += btn.dataset.tinmanPage === 'next' ? 1 : -1;
       if (page < 1) page = 1;
+      paint();
+    });
+  });
+  el.querySelectorAll('[data-day-measure]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (dayMeasureKey() === btn.dataset.dayMeasure) return;
+      dayMeasure = btn.dataset.dayMeasure;
+      page = 1;
       paint();
     });
   });

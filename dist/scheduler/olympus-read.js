@@ -5,6 +5,7 @@ const messages_js_1 = require("../game-protocol/messages.js");
 const game_event_repo_js_1 = require("../data/repositories/game-event-repo.js");
 const game_protocol_repo_js_1 = require("../data/repositories/game-protocol-repo.js");
 async function readOlympusMatchup(clanId, client, key, opts) {
+    const label = opts.label ?? 'olympus';
     const ref = key.eventType * 1000 + key.run;
     const step = async (fn) => {
         try {
@@ -28,18 +29,20 @@ async function readOlympusMatchup(clanId, client, key, opts) {
         (0, game_protocol_repo_js_1.saveRawSnapshot)(clanId, 'olympus_rewards', ref, opts.gameDate, f.body, opts.now);
         return (0, messages_js_1.parseOlympusRewardMinimum)(f);
     });
-    await step(async () => {
-        const f = await client.olympusClanTalents(key.eventType, key.run);
-        (0, game_protocol_repo_js_1.saveRawSnapshot)(clanId, 'olympus_talents', ref, opts.gameDate, f.body, opts.now);
-    });
+    if (opts.talents !== false) {
+        await step(async () => {
+            const f = await client.olympusClanTalents(key.eventType, key.run);
+            (0, game_protocol_repo_js_1.saveRawSnapshot)(clanId, 'olympus_talents', ref, opts.gameDate, f.body, opts.now);
+        });
+    }
     if (groupId === null && !ranking.length && rewardMinPoints === null)
-        return 'olympus matchup unreadable';
+        return `${label} matchup unreadable`;
     (0, game_event_repo_js_1.saveMatchup)(clanId, key, { groupId, rewardMinPoints, clans: ranking.map((c) => ({ gameClanId: c.clanId, rank: c.rank, points: c.points })) }, opts.now);
     // Each clan's headline, once per run: ours on our own server, a rival on
     // its kingdom's (the registration server says which).
     const missing = (0, game_event_repo_js_1.matchupClansWithoutName)(clanId, key);
     if (!missing.length)
-        return `olympus: ${ranking.length} clans`;
+        return `${label}: ${ranking.length} clans`;
     const own = opts.ownClanId;
     const rivals = missing.filter((id) => id !== own);
     const kingdoms = new Map(missing.includes(own) ? [[own, client.realmId]] : []);
@@ -62,6 +65,6 @@ async function readOlympusMatchup(clanId, client, key, opts) {
     }
     if (named.length)
         (0, game_event_repo_js_1.saveMatchup)(clanId, key, { groupId, rewardMinPoints, clans: named }, opts.now);
-    return `olympus: ${ranking.length} clans, ${named.filter((c) => c.name).length} named`;
+    return `${label}: ${ranking.length} clans, ${named.filter((c) => c.name).length} named`;
 }
 //# sourceMappingURL=olympus-read.js.map

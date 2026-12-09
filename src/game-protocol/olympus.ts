@@ -17,6 +17,7 @@
  * Ranking → Clan members showed 33,000); its Clan members tab is 82003
  * (messages.ts, recorded that day).
  */
+import { darkOmensSubEvent } from './dark-omens.js';
 
 export const OLYMPUS_CODE = 'multistage';
 
@@ -37,10 +38,15 @@ export const OLYMPUS_EVENT_TYPE = 1032;
  */
 export const OLYMPUS_MATCHUP_RANKED_TITLES: readonly string[] = ['Sealed in Flame'];
 
-/** A run whose standings are our members' places in the matchup's Ranking tab (OLYMPUS_MATCHUP_RANKED_TITLES). */
+/**
+ * A run whose standings are our members' places in the matchup's Ranking tab:
+ * OLYMPUS_MATCHUP_RANKED_TITLES, and Dark Omens' Spoils of Dread and
+ * Restoration of Balance (dark-omens.ts), recorded Dec 9 2026 the same way.
+ */
 export function isMatchupRankedRun(r: { code: string; title: string }): boolean {
   const title = r.title.trim().toLowerCase();
-  return r.code === OLYMPUS_CODE && OLYMPUS_MATCHUP_RANKED_TITLES.some((t) => t.toLowerCase() === title);
+  if (r.code === OLYMPUS_CODE) return OLYMPUS_MATCHUP_RANKED_TITLES.some((t) => t.toLowerCase() === title);
+  return darkOmensSubEvent(r) !== null;
 }
 
 /** The run's days in order: day n is stage n. */

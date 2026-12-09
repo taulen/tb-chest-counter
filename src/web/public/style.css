@@ -10302,7 +10302,10 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .olympus-matchup .ui-row.is-own .ui-row-n { color: var(--accent-gold); }
 .olympus-matchup .tinman-note { padding: 6px 0 0; }
 .olympus-measure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 20px 0; }
-.olympus-measure .ui-seg { flex: none; }
+.olympus-measure .ui-seg { flex: none; max-width: 100%; }
+/* A ranking's official name can be long ("Wiederherstellung des Gleichgewichts"):
+   it wraps inside its button instead of running past the card on a phone. */
+.olympus-measure .ui-seg-btn { white-space: normal; line-height: 1.2; padding-block: 4px; }
 .olympus-measure .tinman-note { flex: 1 1 260px; margin: 0; padding: 0; }
 /* A side event's line (Sealed in Flame, D3.5) sits under the measure note, full width. */
 .olympus-measure .tinman-note.olympus-side-note { flex-basis: 100%; }

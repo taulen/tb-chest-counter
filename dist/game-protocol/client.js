@@ -508,6 +508,14 @@ class GameClient {
     olympusMembers(type, run) {
         return this.ask(82003, [[[type, run]]]);
     }
+    /** Dark Omens' Ranking → Clan members (230002): the Omen Essence each member put into the chalice. Read-only. */
+    darkOmensMembers(type, run) {
+        return this.ask(230002, [[[type, run]]]);
+    }
+    /** Dark Omens' damage per member (210200, "omens_damage"), asked with the umbrella run: the Spoils of Dread for our clan. Read-only. */
+    omensDamage(type, run) {
+        return this.ask(210200, [[[type, run], 'omens_damage']]);
+    }
     /** The clan's Olympus matchup (82001): its group id, which the Clan ranking is asked by. Read-only. */
     olympusGroup(type, run) {
         return this.ask(82001, [[[type, run]]]);

@@ -13,6 +13,9 @@
  *
  * Read-only requests, the ones the client sends as the Olympus window opens.
  * Each step fails on its own: whatever was read is stored.
+ *
+ * Dark Omens' window asks the same (recorded Dec 9 2026: group 469, four
+ * clans, minimum 7,050,000) — without talents, which it has none of.
  */
 import type { GameClient } from '../game-protocol/client.js';
 import {
@@ -25,8 +28,15 @@ export async function readOlympusMatchup(
   clanId: number,
   client: GameClient,
   key: EventRunKey,
-  opts: { now: string; gameDate: string; pause?: () => Promise<void>; /** Our clan's game id. */ ownClanId: number },
+  opts: {
+    now: string; gameDate: string; pause?: () => Promise<void>; /** Our clan's game id. */ ownClanId: number;
+    /** Archive the clan's talents (74003) — Olympus only. Default true. */
+    talents?: boolean;
+    /** How the scan note names the event. Default 'olympus'. */
+    label?: string;
+  },
 ): Promise<string> {
+  const label = opts.label ?? 'olympus';
   const ref = key.eventType * 1000 + key.run;
   const step = async <T>(fn: () => Promise<T>): Promise<T | null> => {
     try {
@@ -49,17 +59,19 @@ export async function readOlympusMatchup(
     saveRawSnapshot(clanId, 'olympus_rewards', ref, opts.gameDate, f.body, opts.now);
     return parseOlympusRewardMinimum(f);
   });
-  await step(async () => {
-    const f = await client.olympusClanTalents(key.eventType, key.run);
-    saveRawSnapshot(clanId, 'olympus_talents', ref, opts.gameDate, f.body, opts.now);
-  });
-  if (groupId === null && !ranking.length && rewardMinPoints === null) return 'olympus matchup unreadable';
+  if (opts.talents !== false) {
+    await step(async () => {
+      const f = await client.olympusClanTalents(key.eventType, key.run);
+      saveRawSnapshot(clanId, 'olympus_talents', ref, opts.gameDate, f.body, opts.now);
+    });
+  }
+  if (groupId === null && !ranking.length && rewardMinPoints === null) return `${label} matchup unreadable`;
   saveMatchup(clanId, key, { groupId, rewardMinPoints, clans: ranking.map((c) => ({ gameClanId: c.clanId, rank: c.rank, points: c.points })) }, opts.now);
 
   // Each clan's headline, once per run: ours on our own server, a rival on
   // its kingdom's (the registration server says which).
   const missing = matchupClansWithoutName(clanId, key);
-  if (!missing.length) return `olympus: ${ranking.length} clans`;
+  if (!missing.length) return `${label}: ${ranking.length} clans`;
   const own = opts.ownClanId;
   const rivals = missing.filter((id) => id !== own);
   const kingdoms = new Map<number, number | null>(missing.includes(own) ? [[own, client.realmId]] : []);
@@ -80,5 +92,5 @@ export async function readOlympusMatchup(
     });
   }
   if (named.length) saveMatchup(clanId, key, { groupId, rewardMinPoints, clans: named }, opts.now);
-  return `olympus: ${ranking.length} clans, ${named.filter((c) => c.name).length} named`;
+  return `${label}: ${ranking.length} clans, ${named.filter((c) => c.name).length} named`;
 }

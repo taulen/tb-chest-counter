@@ -96,8 +96,8 @@ function umbrellaRun(clanId: number, date: string, rolloverUtcHour: number): Sto
     .find((r) => (r.startsAt ?? 0) < to && (r.endsAt === null || r.endsAt > from)) ?? null;
 }
 
-/** The run's matchup with the clan itself marked. */
-function matchupWithOwn(clanId: number, umbrella: StoredEventRun | null): GameOlympus['matchup'] {
+/** The run's matchup with the clan itself marked (Olympus' and Dark Omens'). */
+export function matchupWithOwn(clanId: number, umbrella: StoredEventRun | null): GameOlympus['matchup'] {
   const m = umbrella ? getMatchup(clanId, umbrella) : null;
   if (!m) return null;
   const ownId = getClanInfo(clanId)?.gameClanId ?? null;

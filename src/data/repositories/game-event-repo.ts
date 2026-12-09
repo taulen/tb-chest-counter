@@ -8,6 +8,7 @@
 import { getDb } from '../database.js';
 import type { GameEventEntry, GameEventStanding } from '../../game-protocol/messages.js';
 import { OLYMPUS_CODE, OLYMPUS_EVENT_TYPE } from '../../game-protocol/olympus.js';
+import { DARK_OMENS_CODE, DARK_OMENS_EVENT_TYPE } from '../../game-protocol/dark-omens.js';
 
 export interface EventRunKey {
   eventType: number;
@@ -216,12 +217,14 @@ const slugify = (s: string): string => s.toLowerCase().normalize('NFKD').replace
  * event — and a code-less run by its type (`type-1029`). Olympus's overall
  * ranking and its stages share one code: the ranking keeps the code, each
  * stage and other sub-event is its own event by title
- * (`multistage.trial-of-the-chimera`).
+ * (`multistage.trial-of-the-chimera`). Dark Omens' overall ranking shares its
+ * code with Restoration of Balance the same way (`sabotage.restoration-of-balance`).
  */
 export function eventGroupKey(r: Pick<StoredEventRun, 'eventType' | 'code' | 'title'>): string {
   if (!r.code) return `type-${r.eventType}`;
   const code = /^[a-z0-9_]+$/.test(r.code) ? r.code : slugify(r.code) || `type-${r.eventType}`;
   if (r.code === OLYMPUS_CODE && r.eventType !== OLYMPUS_EVENT_TYPE) return `${code}.${slugify(r.title) || r.eventType}`;
+  if (r.code === DARK_OMENS_CODE && r.eventType !== DARK_OMENS_EVENT_TYPE) return `${code}.${slugify(r.title) || r.eventType}`;
   return code;
 }
 
