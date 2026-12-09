@@ -6,9 +6,9 @@
 // Where the scores come from, per event:
 //  - Olympus: the cumulative clan ranking on Events → Olympus, read from the
 //    game, as it stood after the picked day (the latest, unless told otherwise).
-//  - Dark Omens: Omen Essence donated in the run's window (resource tracking,
-//    the same numbers as the Essence column on Events → Dark Omens), or the
-//    Spoils of Dread damage ranking on Events → Dark Omens, read from the game.
+//  - Dark Omens: the members ranking on Events → Dark Omens — the Omen Essence
+//    each member put into the chalice — or its Spoils of Dread damage ranking,
+//    or both at a share of the pot each; all read from the game.
 // Runs pasted by hand before the game was read keep their pasted rankings.
 //
 // The pots fill themselves: what the clan won in the run — the Dragon Coins and
@@ -38,7 +38,6 @@ const PAGE_SIZE = 25;
 const MAX_RUNS = 12;
 const PREFS_KEY = 'tbcc.rewards.prefs.v1';
 const EXCLUDED_KEY = 'tbcc.rewards.excluded.v1';
-const ESSENCE_SLUG = 'omen-essence';
 const POTS = ['coins', 'fragments'];
 /** The combined split's starting share by Essence (the members ranking leads; damage tops it up). */
 const DEFAULT_MIX = 80;
@@ -46,9 +45,9 @@ const DEFAULT_MIX = 80;
 const WIN_PENDING_MS = 4 * 3_600_000;
 
 /**
- * What a split can be based on. `scores` bases read /event-scores/<api> (the
- * event's own ranking, read from the game); the
- * essence one reads Resources.
+ * What a split can be based on: each reads /event-scores/<api>, the event's
+ * own ranking read from the game (`measure`: one of its rankings; `mixed`:
+ * several, at a share of the pot each).
  */
 const BASES = {
   olympus: {
@@ -79,16 +78,13 @@ const BASES = {
     label: () => t('{event} damage', { event: esc(tGame('Spoils of Dread')) }),
     column: () => t('Damage'),
   },
-  essence: {
-    scores: null,
-    label: () => t('{resource} donated', { resource: esc(tGame('Omen Essence')) }),
-    column: () => t('Essence'),
-  },
+  // No "Omen Essence donated" (resource tracking) since Dec 9 2026: the
+  // members ranking is that same Essence, as the game counts it (the user).
 };
 
 const EVENTS = {
   olympus: { name: () => tGame('Olympus'), bases: ['olympus'] },
-  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['members', 'mixed', 'essence', 'damage'] },
+  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['members', 'mixed', 'damage'] },
 };
 
 /** Module state for the mounted tool — rebuilt on every page render. */
@@ -308,8 +304,7 @@ async function loadSource(root, token = ++rs.token) {
   const r = run();
   let source;
   if (!r) source = { kind: 'no-runs' };
-  else if (basis().scores) source = await loadScores(basis().scores, r, basis().measure ?? null, basis().mixed ?? null);
-  else source = await loadEssence(r);
+  else source = await loadScores(basis().scores, r, basis().measure ?? null, basis().mixed ?? null);
   if (token !== rs.token) return;
   rs.source = source;
   rs.loading = false;
@@ -352,30 +347,6 @@ async function loadScores(scoresApi, r, measure = null, mixed = null) {
       cumulative: (hasMeasure ? p.measures?.[measure]?.cumulative : p.cumulative) || {},
     }));
     return { kind: 'scores', days, players, fromGame };
-  } catch (err) {
-    if (err?.name === 'UnauthenticatedError' || err?.name === 'AbortError') throw err;
-    return { kind: 'error' };
-  }
-}
-
-/** Omen Essence donated in the run's window — the Events → Dark Omens Essence column's numbers. */
-async function loadEssence(r) {
-  if (!r.from || !r.to) return { kind: 'no-window' };
-  try {
-    const qs = new URLSearchParams({ from: r.from.slice(0, 10), to: r.to.slice(0, 10) });
-    const [typesRes, summaryRes] = await Promise.all([api('/resources/types'), api(`/resources/summary?${qs}`)]);
-    const types = Array.isArray(typesRes) ? typesRes : (typesRes?.types ?? []);
-    const essence = types.find((type) => type.slug === ESSENCE_SLUG);
-    if (!essence) return { kind: 'no-essence', from: qs.get('from'), to: qs.get('to') };
-    const byMember = new Map();
-    for (const row of Array.isArray(summaryRes?.rows) ? summaryRes.rows : []) {
-      if (row.resourceTypeId !== essence.id || !(row.sentAmount > 0)) continue;
-      const p = byMember.get(row.memberId) ?? { key: `m:${row.memberId}`, memberId: row.memberId, name: row.memberName, score: 0 };
-      p.score += row.sentAmount;
-      byMember.set(row.memberId, p);
-    }
-    if (!byMember.size) return { kind: 'no-essence', from: qs.get('from'), to: qs.get('to') };
-    return { kind: 'essence', players: [...byMember.values()], from: qs.get('from'), to: qs.get('to') };
   } catch (err) {
     if (err?.name === 'UnauthenticatedError' || err?.name === 'AbortError') throw err;
     return { kind: 'error' };
@@ -466,16 +437,8 @@ function statusHtml() {
         ? tn(src.players.length, '{n} player in the ranking pasted after day {day}.', '{n} players in the ranking pasted after day {day}.', { day })
         : tn(src.players.length, '{n} player · scores as they stood after day {day} (day {last} is pasted too).', '{n} players · scores as they stood after day {day} (day {last} is pasted too).', { day, last });
     }
-    case 'essence':
-      return tn(src.players.length, '{n} member donated {resource} between {from} and {to}.', '{n} members donated {resource} between {from} and {to}.', {
-        resource: esc(tGame('Omen Essence')), from: esc(src.from), to: esc(src.to),
-      });
     case 'no-scores':
       return t('No scores for this run yet — they are read from the game while the event runs.');
-    case 'no-essence':
-      return t('Nobody donated {resource} between {from} and {to}.', { resource: esc(tGame('Omen Essence')), from: esc(src.from), to: esc(src.to) });
-    case 'no-window':
-      return t('The event calendar is unavailable, so this run\'s dates aren\'t known.');
     case 'no-runs':
       return t('No runs to pick from — the event calendar is unavailable and the game has no scores for this event yet.');
     default:
@@ -543,14 +506,14 @@ function potsSourceHtml() {
 /** The players with their score for the current pick, ranked; null while there are none. */
 function rankedPlayers() {
   const src = rs.source;
-  if (!src || (src.kind !== 'scores' && src.kind !== 'essence')) return null;
+  if (!src || src.kind !== 'scores') return null;
   const day = pickedDay();
   const players = src.players.map((p) => {
     const scores = src.mixed ? Object.fromEntries(src.mixed.map((k) => [k, scoreAfterDay(p.cumulatives[k], day)])) : null;
     return {
       ...p,
       // The combined split ranks by its first ranking (Essence) until the split orders it by share.
-      score: scores ? scores[src.mixed[0]] : src.kind === 'scores' ? scoreAfterDay(p.cumulative, day) : p.score,
+      score: scores ? scores[src.mixed[0]] : scoreAfterDay(p.cumulative, day),
       ...(scores ? { scores } : {}),
       left: !!(p.memberId && rs.activeIds && !rs.activeIds.has(p.memberId)),
       unmatched: !p.memberId,
@@ -861,7 +824,7 @@ function howItWorksHtml() {
           <li>${t('<strong>Leaving someone out.</strong> Untick them: they get nothing, and their part is spread over everyone else by score. Who you leave out is remembered in this browser.')}</li>
           <li>${t('<strong>Left the clan.</strong> Players the roster no longer lists start unticked — a reward can only be sent to a member.')}</li>
           <li>${t('<strong>{olympus}.</strong> The clan ranking on Events → {olympus}, read from the game, as it stood after the day you pick. The ranking keeps growing through the run, so the last day is the whole run.', { olympus: esc(tGame('Olympus')) })}</li>
-          <li>${t('<strong>{omens}.</strong> The members ranking on Events → {omens} — the {essence} each member put into the chalice, read from the game — or the {spoils} damage ranking, or both at a share of the pot each: the pot is cut by the slider, and each part is shared by its own ranking. Or the {essence} the scans saw donated.', { omens: esc(tGame('Dark Omens')), essence: esc(tGame('Omen Essence')), spoils: esc(tGame('Spoils of Dread')) })}</li>
+          <li>${t('<strong>{omens}.</strong> The members ranking on Events → {omens} — the {essence} each member put into the chalice, read from the game — or the {spoils} damage ranking, or both at a share of the pot each: the pot is cut by the slider, and each part is shared by its own ranking.', { omens: esc(tGame('Dark Omens')), essence: esc(tGame('Omen Essence')), spoils: esc(tGame('Spoils of Dread')) })}</li>
         </ul>
         <p class="muted-copy">${t('Splits like {link}. Where a leftover fragment could go either way, it may land on a different player.', { link: `<a href="https://totalcalculator.org/rewards.php" target="_blank" rel="noopener">${t('totalcalculator.org\'s rewards page')}</a>` })}</p>
       </div>

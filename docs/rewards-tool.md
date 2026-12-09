@@ -17,14 +17,15 @@ The pots fill themselves from the Clan Capital ledger: `GET /api/resources/clan-
 |---|---|---|
 | Olympus | Points | `/api/event-scores/olympus?date=<scoresDate>`: the members' Olympus points read from the game (`game.days` + each player's `cumulative`) |
 | Dark Omens | Members ranking (default since Dec 9 2026) | `/api/event-scores/dark-omens?date=<scoresDate>`, the `essence` measure: DARK OMENS' Clan members ranking, the Omen Essence each member put into the chalice, read from the game — what the clan usually splits by ([tinman-scores.md](tinman-scores.md#dark-omens-from-the-game)) |
-| Dark Omens | Omen Essence donated | `/api/resources/summary?from&to` over the run's window, the same numbers as the Essence column on Events → Dark Omens (what the scans saw donated) |
+| Dark Omens | Members ranking + damage | the same API, both measures at a share of the pot each (the slider, 80% Essence to start): each pot is cut into the parts first, each part shared by its own ranking (`distributeMixedRewards`) |
 | Dark Omens | Spoils of Dread damage | the same API, the `damage` measure (a run pasted before the game read it: its pasted damage ranking) |
+
+There is no "Omen Essence donated" basis since Dec 9 2026: the members ranking is that same Essence as the game counts it (the user's call).
 
 Nothing is pasted any more (Nov 25 2026); a run pasted before the game read it keeps its pasted ranking, with its pasted days.
 
-- **Runs** are `/api/events/<event>/occurrences`, newest first, capped at 12. If the calendar feed is down, a scores basis falls back to the dates of the runs with scores. Essence then has no window and says so.
+- **Runs** are `/api/events/<event>/occurrences`, newest first, capped at 12. If the calendar feed is down, they fall back to the dates of the runs with scores.
 - **The ranking is cumulative**, so "Scores after day N" reads each player's points as they stood after day N (`scoreAfterDay`), carrying a missed day forward the way the Events card does. The default is the latest day.
-- **Essence comes from the Clan Capital ledger**, which every scan reads for every clan. A run with no Omen Essence donated in its window says so ("Nobody donated…"); split by damage instead.
 
 ## The split
 
