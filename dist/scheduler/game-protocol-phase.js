@@ -126,7 +126,7 @@ async function runGameProtocolCapture(clanId, opts) {
         const gameDate = (0, game_day_js_1.currentGameDate)(opts.rolloverUtcHour);
         (0, game_protocol_repo_js_1.savePlayers)(clanId, record.members, players, new Date().toISOString(), gameDate);
         const newGifts = (0, game_protocol_repo_js_1.saveGifts)(clanId, gifts);
-        const ledgerNew = (0, game_protocol_repo_js_1.saveLedger)(clanId, ledger);
+        const { added: ledgerNew, updated: ledgerRaised } = (0, game_protocol_repo_js_1.saveLedger)(clanId, ledger);
         const unnamed = gifts.filter((g) => !g.chestName).length;
         // Members: link to game ids, exact names, roles, seen, might/hero snapshot, departures.
         let memberIds = new Map();
@@ -150,7 +150,8 @@ async function runGameProtocolCapture(clanId, opts) {
         };
         (0, game_protocol_repo_js_1.finishCaptureRun)(runId, { ...outcome, gameClanId: record.clanId, namesVersion: names.version, durationMs: Date.now() - started });
         log.info(`Clan #${clanId} game capture: ${record.members.length} members, ${gifts.length} gift entries ` +
-            `(${newGifts} new${unnamed ? `, ${unnamed} with no name yet` : ''}), ${ledgerNew} new ledger entries; ` +
+            `(${newGifts} new${unnamed ? `, ${unnamed} with no name yet` : ''}), ${ledgerNew} new ledger entries` +
+            `${ledgerRaised ? ` (${ledgerRaised} raised since read)` : ''}; ` +
             `${syncNote} — in ${Date.now() - started} ms`);
         return { ...outcome, data, clanFrame };
     }

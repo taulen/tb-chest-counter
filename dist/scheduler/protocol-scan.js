@@ -247,13 +247,22 @@ function importLedger(clanId, sessionId, d, memberFor, rolloverUtcHour) {
     const db = (0, database_js_1.getDb)();
     const afterDate = db.prepare('SELECT MAX(transaction_date) AS d FROM resource_transactions WHERE clan_id = ? AND game_entry_id IS NULL').get(clanId).d ?? '';
     const minEntry = Math.min(...d.ledger.map((e) => e.entryId));
-    const have = new Set(db.prepare('SELECT game_entry_id AS id FROM resource_transactions WHERE clan_id = ? AND game_entry_id >= ?').all(clanId, minEntry).map((r) => r.id));
+    // Entries already imported, with their amount: the game raises an entry
+    // when the member donates again (saveLedger), and its row follows.
+    const have = new Map(db.prepare('SELECT game_entry_id AS id, amount FROM resource_transactions WHERE clan_id = ? AND game_entry_id >= ?').all(clanId, minEntry).map((r) => [r.id, r.amount]));
     const { rows, skipped } = (0, ledger_rows_js_1.ledgerToRows)(d.ledger, d.names, (0, resource_repo_js_1.listResourceTypes)(), {
         afterDate,
         rolloverUtcHour,
         untrackedSlugs: resource_repo_js_1.UNTRACKED_RESOURCE_SLUGS,
     });
     const fresh = rows.filter((r) => !have.has(r.entryId));
+    const raised = rows.filter((r) => have.has(r.entryId) && have.get(r.entryId) !== r.amount);
+    if (raised.length) {
+        const update = db.prepare('UPDATE resource_transactions SET amount = ? WHERE clan_id = ? AND game_entry_id = ?');
+        db.transaction(() => { for (const r of raised)
+            update.run(r.amount, clanId, r.entryId); })();
+        log.info(`Clan #${clanId} ledger: ${raised.length} entr${raised.length === 1 ? 'y' : 'ies'} raised since read (${raised.map((r) => `#${r.entryId} ${have.get(r.entryId)} → ${r.amount}`).join(', ')})`);
+    }
     const unexpected = Object.entries(skipped).filter(([why]) => /unmapped|several|kind /.test(why));
     if (unexpected.length) {
         log.info(`Clan #${clanId} ledger: left out ${unexpected.map(([why, n]) => `${n}× ${why}`).join(', ')}`);

@@ -210,18 +210,38 @@ function saveGifts(clanId, gifts, now = new Date().toISOString()) {
     })();
     return fresh;
 }
-/** Insert ledger entries not seen before. Returns how many were new. */
+/** Ledger kind 1: the clan paying a member — kept as first read (saveLedger). */
+const LEDGER_PAYOUT_KIND = 1;
+/**
+ * Store ledger entries: the new ones, and the new amounts of an entry the game
+ * has raised since a scan read it. The game adds a member's later donation to
+ * their entry instead of writing a new one (Dec 9 2026, Dark Omens' Omen
+ * Essence: five members' entries stood below what the game's members ranking
+ * credits them, bostero 2's at 55,000 of 455,000, with no entry missing); the
+ * entry keeps its id and first time.
+ *
+ * Payouts (kind 1) keep what was first read: a Dragon Coins send is confirmed
+ * by its payout's exact amount (game-protocol/dragon-coin-returns.ts), which a
+ * payout grown by a later one would no longer match.
+ */
 function saveLedger(clanId, entries, now = new Date().toISOString()) {
     const db = (0, database_js_1.getDb)();
     const insert = db.prepare(`INSERT OR IGNORE INTO game_ledger (clan_id, entry_id, player_id, kind, resource, amounts, occurred_at, captured_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    const raise = db.prepare('UPDATE game_ledger SET amounts = ? WHERE clan_id = ? AND entry_id = ? AND kind != ? AND amounts != ?');
     let added = 0;
+    let updated = 0;
     db.transaction(() => {
         for (const e of entries) {
-            added += insert.run(clanId, e.entryId, e.playerId, e.kind, e.resource, JSON.stringify(e.amounts), e.occurredAt, now).changes;
+            const amounts = JSON.stringify(e.amounts);
+            const fresh = insert.run(clanId, e.entryId, e.playerId, e.kind, e.resource, amounts, e.occurredAt, now).changes;
+            if (fresh)
+                added += fresh;
+            else
+                updated += raise.run(amounts, clanId, e.entryId, LEDGER_PAYOUT_KIND, amounts).changes;
         }
     })();
-    return added;
+    return { added, updated };
 }
 /**
  * The clan-won ledger entries (kinds 5/8: what the clan itself won, credited to

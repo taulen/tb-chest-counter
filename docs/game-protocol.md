@@ -1410,6 +1410,16 @@ form for each value — 181 captured requests re-encode byte-identical.
 | 38000 | `[[[type, run]]]` | the event window's header for the clan (asked as the window opens, before 38003). Rise of the Ancients: body[0] `[[occurrence, bossId, summonsLeft, 0, [0], [0,0,0]], {artifactId: [level, points]}]` — bossId is the clan's Ancient (T44 f9 `clanBossAtoms` 6000–6249), summonsLeft the window's "Summons left" (CWB 2, SIK 1 on Nov 17 2026, as the game showed), the map the clan's artifacts (1 Tome of Knowledge, 2 — 4 in the Seasonal Kingdom run — Enchanted Figurine, 3 Mysterious Clock; SIK's Tome 26 / Clock 16 match its screen). Fields 3–5 not decoded |
 | 15200 | `[[[clanId], …]]` | clans' headline: logo, tag, name, members / limit, might |
 
+**A ledger entry can grow after it is read.** The game adds a member's later
+donation to their entry rather than writing a new one (Dec 9 2026: Dark
+Omens' Omen Essence, item 703005 — five members' entries stood below what the
+game's members ranking credited them, bostero 2's at 55,000 of 455,000, with
+no entry id missing). Every scan re-reads ~14 days of entries, so
+`saveLedger` takes an entry's new amounts (same id and time) and the import
+updates its resource row; payouts (kind 1) keep their first amounts, since a
+Dragon Coins send is confirmed by its payout's exact amount. An entry raised
+after it dropped out of that window stays as last read.
+
 Gifts: lifetime 20 h (arrival = expiry − 72000 s). `tab` 1 = Gifts, 2 =
 Triumphal; `count` is chests in the entry (Bank bundles 3 or 30). Gift ids are
 sequential per clan, so gaps are losses. Ledger kinds seen: 4 donation (res 20

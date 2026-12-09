@@ -237,7 +237,7 @@ export async function runGameProtocolCapture(
     const gameDate = currentGameDate(opts.rolloverUtcHour);
     savePlayers(clanId, record.members, players, new Date().toISOString(), gameDate);
     const newGifts = saveGifts(clanId, gifts);
-    const ledgerNew = saveLedger(clanId, ledger);
+    const { added: ledgerNew, updated: ledgerRaised } = saveLedger(clanId, ledger);
     const unnamed = gifts.filter((g) => !g.chestName).length;
 
     // Members: link to game ids, exact names, roles, seen, might/hero snapshot, departures.
@@ -264,7 +264,8 @@ export async function runGameProtocolCapture(
     finishCaptureRun(runId, { ...outcome, gameClanId: record.clanId, namesVersion: names.version, durationMs: Date.now() - started });
     log.info(
       `Clan #${clanId} game capture: ${record.members.length} members, ${gifts.length} gift entries ` +
-      `(${newGifts} new${unnamed ? `, ${unnamed} with no name yet` : ''}), ${ledgerNew} new ledger entries; ` +
+      `(${newGifts} new${unnamed ? `, ${unnamed} with no name yet` : ''}), ${ledgerNew} new ledger entries` +
+      `${ledgerRaised ? ` (${ledgerRaised} raised since read)` : ''}; ` +
       `${syncNote} — in ${Date.now() - started} ms`,
     );
     return { ...outcome, data, clanFrame };

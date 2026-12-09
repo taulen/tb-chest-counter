@@ -252,4 +252,15 @@ describe('recordAndClaim', () => {
     const listed = sessionRepo.getRecentSessions(10, 1);
     expect(listed.find((s) => s.id === first)?.resourceRows).toBe(1);
   });
+
+  it('follows an entry the game raised since it was read (a later donation added to it): the row\'s amount, no new row', async () => {
+    const bostero = upsertMember('bostero 2', 1).id;
+    const at = Date.parse('2026-12-09T01:08:22Z') / 1000;
+    const read = (amount: number): LedgerEntry[] => [{ entryId: 26154, playerId: 601, kind: 3, resource: 2, occurredAt: at, amounts: { 2: amount } }];
+    const run = (amount: number) => recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([], new Map([[601, bostero]]), fakeClient(), read(amount)));
+    expect((await run(55000)).resourceRows).toBe(1);
+    expect((await run(455000)).resourceRows).toBe(0); // updated, not a second row
+    expect(getDb().prepare('SELECT amount, game_entry_id FROM resource_transactions WHERE game_entry_id = 26154').all())
+      .toEqual([{ amount: 455000, game_entry_id: 26154 }]);
+  });
 });
