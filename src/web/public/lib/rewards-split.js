@@ -112,6 +112,57 @@ export function distributeRewards(players, pots) {
 }
 
 /**
+ * Share both pots over the players by several rankings at once — Dark Omens'
+ * members ranking (Essence) and damage, at a share of the pot each (the
+ * clan's choice, Dec 2026). Each pot is first cut into parts by the percents
+ * (largest remainder, so the parts add up to the pot), then each part is shared
+ * by its own ranking exactly as distributeRewards does, and a player's amounts
+ * are the sum. Scores in different units never meet: a part only compares
+ * players within its own ranking.
+ *
+ * A ranking nobody included scored in hands its part to the others, which
+ * would otherwise go to no one (no damage yet early in a run). Excluded players
+ * weigh nothing in every part.
+ *
+ * @template {{ scores: Record<string, number>, included: boolean }} P
+ * @param {P[]} players
+ * @param {{ coins: number, fragments: number }} pots
+ * @param {Array<{ key: string, percent: number }>} parts whole percents
+ * @returns {{
+ *   rows: Array<P & { share: number, coins: number, fragments: number }>,
+ *   scoreTotals: Record<string, number>,
+ *   parts: Array<{ key: string, percent: number }>,
+ *   recipients: number,
+ * }}
+ */
+export function distributeMixedRewards(players, pots, parts) {
+  const weightsOf = (key) => players.map((p) => (p.included ? Math.max(0, Number(p.scores?.[key]) || 0) : 0));
+  const all = parts.map((part) => {
+    const weights = weightsOf(part.key);
+    return { key: part.key, percent: Math.max(0, Math.round(Number(part.percent) || 0)), weights, total: weights.reduce((a, b) => a + b, 0) };
+  });
+  const live = all.filter((part) => part.percent > 0 && part.total > 0);
+  const percentSum = live.reduce((a, part) => a + part.percent, 0);
+  const coinParts = splitPot(live.map((part) => part.percent), pots.coins);
+  const fragmentParts = splitPot(live.map((part) => part.percent), pots.fragments);
+  const coins = players.map(() => 0);
+  const fragments = players.map(() => 0);
+  const share = players.map(() => 0);
+  live.forEach((part, k) => {
+    splitPot(part.weights, coinParts[k]).forEach((v, i) => { coins[i] += v; });
+    splitPot(part.weights, fragmentParts[k]).forEach((v, i) => { fragments[i] += v; });
+    part.weights.forEach((w, i) => { share[i] += (part.percent / percentSum) * (w / part.total); });
+  });
+  return {
+    rows: players.map((p, i) => ({ ...p, share: share[i], coins: coins[i], fragments: fragments[i] })),
+    scoreTotals: Object.fromEntries(all.map((part) => [part.key, part.total])),
+    // The parts that actually shared the pots, as percents of it.
+    parts: live.map((part) => ({ key: part.key, percent: Math.round((part.percent / percentSum) * 100) })),
+    recipients: share.filter((s) => s > 0).length,
+  };
+}
+
+/**
  * Read a pot typed by hand: "7000000", "7,000,000", "7 000 000", or with a
  * k / m / b suffix ("7.5m", "7,5m"). Anything unreadable is 0.
  */

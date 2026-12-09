@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 // Plain ESM with no DOM access at import time.
-import { splitPot, scoreAfterDay, distributeRewards, parsePot } from '../../src/web/public/lib/rewards-split.js';
+import { splitPot, scoreAfterDay, distributeRewards, distributeMixedRewards, parsePot } from '../../src/web/public/lib/rewards-split.js';
 
 const REFERENCE: Array<{ scores: number[]; pot: number; want: number[] }> = [
   // Dragon Coins
@@ -122,6 +122,43 @@ describe('distributeRewards', () => {
     const res = distributeRewards([{ score: 9, included: false }], { coins: 10, fragments: 0 });
     expect(res.rows[0].coins).toBe(0);
     expect(res.recipients).toBe(0);
+  });
+});
+
+describe('distributeMixedRewards (Dark Omens: Essence + damage at a share of the pot each)', () => {
+  const p = (essence: number, damage: number, included = true) => ({ scores: { essence, damage }, included });
+
+  it('cuts each pot into the parts first, shares each part by its own ranking, and adds them up exactly', () => {
+    // 80% of 1,000 coins by Essence (800), 20% by damage (200).
+    const res = distributeMixedRewards([p(770000, 0), p(230000, 300000), p(0, 100000)], { coins: 1000, fragments: 7 },
+      [{ key: 'essence', percent: 80 }, { key: 'damage', percent: 20 }]);
+    expect(res.rows.map((r) => r.coins)).toEqual([616, 184 + 150, 50]);
+    expect(res.rows.reduce((a, r) => a + r.coins, 0)).toBe(1000);
+    // 7 fragments: parts 6 (80% of 7 = 5.6, the larger remainder) and 1.
+    expect(res.rows.reduce((a, r) => a + r.fragments, 0)).toBe(7);
+    expect(res.rows[0].share).toBeCloseTo(0.8 * 0.77);
+    expect(res.rows[1].share).toBeCloseTo(0.8 * 0.23 + 0.2 * 0.75);
+    expect(res.scoreTotals).toEqual({ essence: 1000000, damage: 400000 });
+    expect(res.parts).toEqual([{ key: 'essence', percent: 80 }, { key: 'damage', percent: 20 }]);
+    expect(res.recipients).toBe(3);
+  });
+
+  it('hands a ranking nobody scored in its part to the others, so no coin goes to no one', () => {
+    const res = distributeMixedRewards([p(600, 0), p(400, 0)], { coins: 100, fragments: 0 },
+      [{ key: 'essence', percent: 80 }, { key: 'damage', percent: 20 }]);
+    expect(res.rows.map((r) => r.coins)).toEqual([60, 40]);
+    expect(res.parts).toEqual([{ key: 'essence', percent: 100 }]);
+  });
+
+  it('leaves excluded players out of every part, and a 100/0 mix is the plain split', () => {
+    const players = [p(500, 10), p(300, 90, false), p(200, 0)];
+    const mixed = distributeMixedRewards(players, { coins: 10, fragments: 0 }, [{ key: 'essence', percent: 50 }, { key: 'damage', percent: 50 }]);
+    // Essence's 5 over 500 and 200 (B left out): 3.57 + the leftover → 4, and 1.43 → 1; damage's 5 all to A.
+    expect(mixed.rows.map((r) => r.coins)).toEqual([9, 0, 1]);
+    expect(mixed.rows.reduce((a, r) => a + r.coins, 0)).toBe(10);
+    const pure = distributeMixedRewards(players, { coins: 10, fragments: 0 }, [{ key: 'essence', percent: 100 }, { key: 'damage', percent: 0 }]);
+    const plain = distributeRewards(players.map((x) => ({ score: x.scores.essence, included: x.included })), { coins: 10, fragments: 0 });
+    expect(pure.rows.map((r) => r.coins)).toEqual(plain.rows.map((r) => r.coins));
   });
 });
 

@@ -31,7 +31,7 @@ import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt } from '../lib/game-art.js';
 import { resourceIconOnly } from '../lib/resource-format.js';
 import { formatCompact } from '../lib/ancient-planner.js';
-import { distributeRewards, scoreAfterDay, parsePot } from '../lib/rewards-split.js';
+import { distributeRewards, distributeMixedRewards, scoreAfterDay, parsePot } from '../lib/rewards-split.js';
 
 const PAGE_SIZE = 25;
 /** Runs offered in the picker, newest first. */
@@ -40,6 +40,8 @@ const PREFS_KEY = 'tbcc.rewards.prefs.v1';
 const EXCLUDED_KEY = 'tbcc.rewards.excluded.v1';
 const ESSENCE_SLUG = 'omen-essence';
 const POTS = ['coins', 'fragments'];
+/** The combined split's starting share by Essence (the members ranking leads; damage tops it up). */
+const DEFAULT_MIX = 80;
 /** How long after a run's end its win may still be on its way (the server's WINNINGS_AFTER_MS). */
 const WIN_PENDING_MS = 4 * 3_600_000;
 
@@ -64,6 +66,13 @@ const BASES = {
     label: () => t('Members ranking'),
     column: () => t('Essence'),
   },
+  // Both, at a share of the pot each (the slider; distributeMixedRewards).
+  mixed: {
+    scores: 'dark-omens',
+    mixed: ['essence', 'damage'],
+    label: () => t('Members ranking + damage'),
+    column: () => t('Essence'),
+  },
   damage: {
     scores: 'dark-omens',
     measure: 'damage',
@@ -79,7 +88,7 @@ const BASES = {
 
 const EVENTS = {
   olympus: { name: () => tGame('Olympus'), bases: ['olympus'] },
-  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['members', 'essence', 'damage'] },
+  'dark-omens': { name: () => tGame('Dark Omens'), bases: ['members', 'mixed', 'essence', 'damage'] },
 };
 
 /** Module state for the mounted tool — rebuilt on every page render. */
@@ -98,7 +107,7 @@ function loadPrefs() {
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ event: rs.event, basis: rs.basisByEvent }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ event: rs.event, basis: rs.basisByEvent, mix: rs.mix }));
   } catch { /* not remembered, still works */ }
 }
 
@@ -160,6 +169,8 @@ export async function renderRewardsTool(mount) {
     copied: false,
     /** Bumped by every load, so a slow answer for an old pick is dropped. */
     token: 0,
+    /** The combined split's share of the pot by Essence, in whole percent; damage gets the rest. */
+    mix: Number.isInteger(prefs.mix) && prefs.mix >= 0 && prefs.mix <= 100 ? prefs.mix : DEFAULT_MIX,
   };
 
   mount.innerHTML = `
@@ -297,7 +308,7 @@ async function loadSource(root, token = ++rs.token) {
   const r = run();
   let source;
   if (!r) source = { kind: 'no-runs' };
-  else if (basis().scores) source = await loadScores(basis().scores, r, basis().measure ?? null);
+  else if (basis().scores) source = await loadScores(basis().scores, r, basis().measure ?? null, basis().mixed ?? null);
   else source = await loadEssence(r);
   if (token !== rs.token) return;
   rs.source = source;
@@ -306,7 +317,7 @@ async function loadSource(root, token = ++rs.token) {
   paintResults(root);
 }
 
-async function loadScores(scoresApi, r, measure = null) {
+async function loadScores(scoresApi, r, measure = null, mixed = null) {
   if (!r.scoresDate) return { kind: 'error' };
   try {
     const res = await api(`/event-scores/${scoresApi}?date=${encodeURIComponent(r.scoresDate)}`);
@@ -316,6 +327,20 @@ async function loadScores(scoresApi, r, measure = null) {
     const fromGame = Array.isArray(res.game?.days) && res.game.days.length > 0;
     const days = fromGame ? [...res.game.days] : (res.summons || []).map((s) => s.summon).sort((a, b) => a - b);
     if (!days.length) return { kind: 'no-scores' };
+    // Several rankings at once (Dark Omens' Essence + damage): each player's
+    // points after each day in every one; only a run from the game has them.
+    if (mixed) {
+      const have = (res.game?.measures || []).map((m) => m.key);
+      if (!mixed.every((k) => have.includes(k))) return { kind: 'no-scores' };
+      const players = (res.players || []).map((p) => ({
+        key: p.memberId ? `m:${p.memberId}` : `n:${String(p.rawName || p.name).trim().toLowerCase()}`,
+        memberId: p.memberId ?? null,
+        name: p.name,
+        cumulative: p.cumulative || {},
+        cumulatives: Object.fromEntries(mixed.map((k) => [k, p.measures?.[k]?.cumulative || {}])),
+      }));
+      return { kind: 'scores', days, players, fromGame, mixed };
+    }
     // One of the run's rankings (Dark Omens): from the game, that ranking; a
     // pasted run held the damage ranking only, so nothing else is in it.
     const hasMeasure = !!measure && (res.game?.measures || []).some((m) => m.key === measure);
@@ -391,15 +416,32 @@ function sourceHtml() {
         <select id="rw-day" class="input tool-select" data-rw="day">${src.days.map((d) => `<option value="${d}" ${d === pickedDay() ? 'selected' : ''}>${esc(t('Day {day}', { day: d }))}</option>`).join('')}</select>
       </div>`
     : '';
+  // The combined split's share of the pot by each ranking.
+  const mixSlider = basis().mixed
+    ? `<div class="tool-slider-row rewards-mix">
+        <div class="tool-slider-head">
+          <label class="tool-slider-label" for="rw-mix">${t('Share of the pot by Essence')}</label>
+          <span class="tool-slider-readout rewards-mix-readout">${mixReadout()}</span>
+        </div>
+        <div class="tool-slider-controls">
+          <input type="range" class="tool-slider" id="rw-mix" min="0" max="100" step="5" value="${rs.mix}" data-rw="mix">
+        </div>
+      </div>`
+    : '';
   return `
     ${eventChips}
     ${basisChips}
+    ${mixSlider}
     <div class="tool-inline-field rewards-inline">
       <label for="rw-run">${t('Run')}</label>
       ${runSelect}
     </div>
     ${daySelect}
     <p class="muted-copy rewards-status" role="status">${statusHtml()}</p>`;
+}
+
+function mixReadout() {
+  return t('<strong>{essence}%</strong> by Essence · {damage}% by damage', { essence: rs.mix, damage: 100 - rs.mix });
 }
 
 /** The day the scores are read after: the picked one, else the latest. */
@@ -503,12 +545,17 @@ function rankedPlayers() {
   const src = rs.source;
   if (!src || (src.kind !== 'scores' && src.kind !== 'essence')) return null;
   const day = pickedDay();
-  const players = src.players.map((p) => ({
-    ...p,
-    score: src.kind === 'scores' ? scoreAfterDay(p.cumulative, day) : p.score,
-    left: !!(p.memberId && rs.activeIds && !rs.activeIds.has(p.memberId)),
-    unmatched: !p.memberId,
-  }));
+  const players = src.players.map((p) => {
+    const scores = src.mixed ? Object.fromEntries(src.mixed.map((k) => [k, scoreAfterDay(p.cumulatives[k], day)])) : null;
+    return {
+      ...p,
+      // The combined split ranks by its first ranking (Essence) until the split orders it by share.
+      score: scores ? scores[src.mixed[0]] : src.kind === 'scores' ? scoreAfterDay(p.cumulative, day) : p.score,
+      ...(scores ? { scores } : {}),
+      left: !!(p.memberId && rs.activeIds && !rs.activeIds.has(p.memberId)),
+      unmatched: !p.memberId,
+    };
+  });
   players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   return players.map((p, i) => ({
     ...p,
@@ -520,7 +567,14 @@ function rankedPlayers() {
 function currentSplit() {
   const players = rankedPlayers();
   if (!players) return null;
-  return distributeRewards(players, { coins: rs.coins, fragments: rs.fragments });
+  const pots = { coins: rs.coins, fragments: rs.fragments };
+  const mixed = rs.source?.mixed;
+  if (!mixed) return distributeRewards(players, pots);
+  // Essence at rs.mix percent of the pot, damage the rest; ranked by the combined share.
+  const split = distributeMixedRewards(players, pots, [{ key: mixed[0], percent: rs.mix }, { key: mixed[1], percent: 100 - rs.mix }]);
+  const rows = [...split.rows].sort((a, b) => b.share - a.share || b.score - a.score || a.name.localeCompare(b.name))
+    .map((p, i) => ({ ...p, rank: i + 1 }));
+  return { ...split, rows, scoreTotal: split.scoreTotals[mixed[0]] };
 }
 
 const fmtInt = (n) => Math.round(n).toLocaleString();
@@ -585,9 +639,17 @@ function resultsHeadHtml(split) {
     summary: [
       tn(recipients, '<strong>{n}</strong> player shares', '<strong>{n}</strong> players share'),
       leftOut ? tn(leftOut, '<strong>{n}</strong> left out', '<strong>{n}</strong> left out') : '',
-      t('{column} total <strong>{total}</strong>', { column: basis().column(), total: formatCompact(scoreTotal) }),
+      ...(split.scoreTotals
+        ? Object.entries(split.scoreTotals).map(([k, total]) => t('{column} total <strong>{total}</strong>', { column: scoreColumn(k), total: formatCompact(total) }))
+        : [t('{column} total <strong>{total}</strong>', { column: basis().column(), total: formatCompact(scoreTotal) })]),
     ].filter(Boolean).join(' · '),
-    note: anyPot ? '' : `<p class="muted-copy rewards-note">${t('Enter the clan\'s totals above to see what each player gets.')}</p>`,
+    note: [
+      anyPot ? '' : `<p class="muted-copy rewards-note">${t('Enter the clan\'s totals above to see what each player gets.')}</p>`,
+      // A ranking nobody has points in hands its part to the other (distributeMixedRewards).
+      split.parts && split.parts.length === 1 && rs.mix > 0 && rs.mix < 100
+        ? `<p class="muted-copy rewards-note">${t('Only {column} has points so far, so the whole pot goes by it.', { column: scoreColumn(split.parts[0].key) })}</p>`
+        : '',
+    ].join(''),
   };
 }
 
@@ -609,8 +671,16 @@ function tableAreaHtml(split) {
   return `${tableHtml(pageRows)}${pagination}`;
 }
 
+/** A ranking's column name in the combined split. */
+function scoreColumn(key) {
+  return key === 'damage' ? t('Damage') : t('Essence');
+}
+
 function tableHtml(rows) {
   const column = basis().column();
+  // The combined split shows both rankings' scores.
+  const mixed = rs.source?.mixed ?? null;
+  const scoreCols = mixed ? mixed.map((k) => ({ label: scoreColumn(k), of: (p) => p.scores?.[k] ?? 0 })) : [{ label: column, of: (p) => p.score }];
   const coinsLabel = esc(tGame('Dragon Coins'));
   const fragLabel = t('Clan fragments');
   const body = rows.map((p) => {
@@ -630,7 +700,7 @@ function tableHtml(rows) {
         <td data-role="lead" class="rewards-take"><input type="checkbox" class="rewards-check" data-rw-take="${esc(p.key)}" ${p.included ? 'checked' : ''} aria-label="${label}" title="${label}"></td>
         <td data-role="hidden">${p.rank}</td>
         <td data-role="primary"><span class="mrow-name">${nameHtml}${tag}</span><span class="mrow-sub">${sub}</span></td>
-        <td class="num" data-label="${esc(column)}" title="${fmtInt(p.score)}">${formatCompact(p.score)}</td>
+        ${scoreCols.map((c) => `<td class="num" data-label="${esc(c.label)}" title="${fmtInt(c.of(p))}">${formatCompact(c.of(p))}</td>`).join('')}
         <td class="num" data-label="${t('Share')}">${share}</td>
         <td class="num rewards-amount" data-role="metric" data-label="${coinsLabel}">${amount(p.coins, rs.coins)}</td>
         <td class="num rewards-amount" data-label="${esc(fragLabel)}">${amount(p.fragments, rs.fragments)}</td>
@@ -638,12 +708,12 @@ function tableHtml(rows) {
   }).join('');
   return `
     <table class="table-responsive ui-table rewards-table">
-      <colgroup><col class="col-take"><col class="col-rank"><col class="col-member"><col class="col-score"><col class="col-share"><col class="col-amount"><col class="col-amount"></colgroup>
+      <colgroup><col class="col-take"><col class="col-rank"><col class="col-member">${scoreCols.map(() => '<col class="col-score">').join('')}<col class="col-share"><col class="col-amount"><col class="col-amount"></colgroup>
       <thead><tr>
         <th><span class="visually-hidden">${t('Included')}</span></th>
         <th>${t('Rank')}</th>
         <th>${t('Player')}</th>
-        <th class="num">${esc(column)}</th>
+        ${scoreCols.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}
         <th class="num">${t('Share')}</th>
         <th class="num">${coinsLabel}</th>
         <th class="num">${esc(fragLabel)}</th>
@@ -751,6 +821,13 @@ function onInput(e) {
     rs.fromLedger[el.dataset.pot] = false;
     paintPotsSource(root);
     paintResults(root);
+  } else if (el.dataset.rw === 'mix') {
+    // Only the readout and the results repaint, so the slider keeps its drag.
+    rs.mix = Math.min(100, Math.max(0, Math.round(Number(el.value) || 0)));
+    const readout = root.querySelector('.rewards-mix-readout');
+    if (readout) readout.innerHTML = mixReadout();
+    savePrefs();
+    paintResults(root);
   } else if (el.dataset.rw === 'search') {
     rs.query = el.value;
     rs.page = 1;
@@ -784,7 +861,7 @@ function howItWorksHtml() {
           <li>${t('<strong>Leaving someone out.</strong> Untick them: they get nothing, and their part is spread over everyone else by score. Who you leave out is remembered in this browser.')}</li>
           <li>${t('<strong>Left the clan.</strong> Players the roster no longer lists start unticked — a reward can only be sent to a member.')}</li>
           <li>${t('<strong>{olympus}.</strong> The clan ranking on Events → {olympus}, read from the game, as it stood after the day you pick. The ranking keeps growing through the run, so the last day is the whole run.', { olympus: esc(tGame('Olympus')) })}</li>
-          <li>${t('<strong>{omens}.</strong> {essence} donated during the run, from resource tracking, or the {spoils} damage ranking on Events → {omens}, read from the game.', { omens: esc(tGame('Dark Omens')), essence: esc(tGame('Omen Essence')), spoils: esc(tGame('Spoils of Dread')) })}</li>
+          <li>${t('<strong>{omens}.</strong> The members ranking on Events → {omens} — the {essence} each member put into the chalice, read from the game — or the {spoils} damage ranking, or both at a share of the pot each: the pot is cut by the slider, and each part is shared by its own ranking. Or the {essence} the scans saw donated.', { omens: esc(tGame('Dark Omens')), essence: esc(tGame('Omen Essence')), spoils: esc(tGame('Spoils of Dread')) })}</li>
         </ul>
         <p class="muted-copy">${t('Splits like {link}. Where a leftover fragment could go either way, it may land on a different player.', { link: `<a href="https://totalcalculator.org/rewards.php" target="_blank" rel="noopener">${t('totalcalculator.org\'s rewards page')}</a>` })}</p>
       </div>
