@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { decodeFrames, encodeFrame, type Frame, type Wire } from '../../src/game-protocol/codec.js';
+import { describeLoginReply, loginHead, loginReplySession, requestHead } from '../../src/game-protocol/client.js';
+
+// Shapes as the 351 client sends them (Dec 10 2026); every value is made up.
+const PLAYER = 4_599_900_000_001;
+const SESSION = 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=';
+const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJKb3VybmFsIn0=.c2lnbmF0dXJl';
+
+const frame = (type: number, body: Wire[]): Frame => ({ type, seq: 1, head: [type, 1], body, children: [], events: [] });
+
+describe('request head (ClientRequestHeader)', () => {
+  it('has the five fields CmdId, RequestId, Session, ServerSig, AccessToken', () => {
+    expect(requestHead(15000, 7, PLAYER, SESSION, JWT)).toEqual([15000, 7, [[PLAYER], SESSION], '', JWT]);
+  });
+
+  it('logs in with an empty session and an empty access token', () => {
+    expect(loginHead(PLAYER)).toEqual([203, 1, [[PLAYER], ''], '', '']);
+  });
+
+  it('survives the wire: the decoded head keeps all five fields', () => {
+    const [f] = decodeFrames(encodeFrame(requestHead(402, 3, PLAYER, SESSION, JWT), [[[[PLAYER]]]]));
+    expect(f.head).toEqual([402, 3, [[PLAYER], SESSION], '', JWT]);
+  });
+});
+
+describe('loginReplySession', () => {
+  it('takes the base64 string session of the 351 login reply', () => {
+    expect(loginReplySession([[PLAYER], 0, SESSION, null, 1])).toBe(SESSION);
+  });
+
+  it('still takes the binary id the 350 reply carried', () => {
+    const bin = { $bin: 12, hex: 'ab'.repeat(12) };
+    expect(loginReplySession([[PLAYER], 0, bin])).toEqual(bin);
+  });
+
+  it('is null for an empty string, a missing slot, a number or no list', () => {
+    expect(loginReplySession([[PLAYER], 0, ''])).toBeNull();
+    expect(loginReplySession([[PLAYER], 0])).toBeNull();
+    expect(loginReplySession([[PLAYER], 0, 17])).toBeNull();
+    expect(loginReplySession(undefined)).toBeNull();
+    expect(loginReplySession({ $bin: 12, hex: '' })).toBeNull();
+  });
+});
+
+describe('describeLoginReply', () => {
+  it('says the reply was empty, or which messages came instead of 203', () => {
+    expect(describeLoginReply([])).toBe('an empty reply');
+    expect(describeLoginReply([frame(204, [[]]), frame(2, [])])).toBe('no 203 in the reply (message types 204, 2)');
+  });
+
+  it("names what sat in the session slot and quotes the game's own words", () => {
+    expect(describeLoginReply([frame(203, [[[PLAYER], 0, 5, 'Maintenance in progress']])]))
+      .toBe('the 203 reply\'s session slot held number; it said "Maintenance in progress"');
+    expect(describeLoginReply([frame(203, [[[PLAYER], 0, null]])])).toBe("the 203 reply's session slot held null");
+  });
+
+  it('never repeats a token or a session: strings without a space stay out', () => {
+    const text = describeLoginReply([frame(203, [[[PLAYER], 0, [SESSION], JWT, SESSION]])]);
+    expect(text).toBe("the 203 reply's session slot held a list of 1");
+    expect(text).not.toContain(SESSION);
+    expect(text).not.toContain(JWT);
+  });
+});

@@ -1360,14 +1360,40 @@ login into another's file.
 2. `POST /restapi/totalbattle/web/` JSON-RPC `GetGameStartData(suid, token,
    human_data)` → `sig`, `realmID`, `stringGuid` (player id), `accountId`,
    `human_data` (server echo: ip, country, language, email), `new_token`.
-3. `POST <logic_url>` message **203**, seq 1, zero session id, body
+3. `POST <logic_url>` message **203**, head `[203, 1, [[playerId], ""], "", ""]`
+   (no session, no access token yet), body
    `[[suid], [""], sig, loginHumanArray, "", 0, 0, deviceId, 0, 1, "{}",
    [accountId, createdAt], deviceInfo, ["webgl", clientVersion]]`. The human
    array is the client's fixed field order (12 fields, two blanks, the rest) —
-   see `loginHumanArray`. Reply `body[0]`: `[2]` session id (12-byte bin),
-   `[0][0]` player id, `[6][2]` `[nickname, [clanId], …]`, `[6][1][3]` realm.
-4. Every further message: head `[type, ++seq, [[playerId], sessionId], ""]` +
-   body. No trailer needed.
+   see `loginHumanArray`. Reply `body[0]`: `[2]` session id (a base64 string;
+   a 12-byte bin before Dec 10 2026), `[0][0]` player id, `[6][2]`
+   `[nickname, [clanId], …]`, `[6][1][3]` realm, and the Journal JWT
+   (`findJournalToken`).
+4. Every further message: head `[type, ++seq, [[playerId], sessionId], "", jwt]`
+   + body. No trailer needed.
+
+### Request head
+
+The head is the client's `ClientRequestHeader`, field for field: CmdId,
+RequestId, Session `[[playerId], session]`, ServerSig (always `""`),
+**AccessToken**. Code: `requestHead` / `loginHead` in `client.ts`.
+
+**Dec 10 2026 (client 351.0.1146):** the patch added AccessToken (a 5th field)
+and the `SESSION_TOKEN` hot feature flag, and turned the session id from a
+12-byte binary into a base64 string. The real client sends the login with an
+empty session and an empty token, then puts the login reply's Journal JWT
+(`"aud": "Journal"`, ~36 days valid) in every head. Our 4-field heads still got
+a reply, but its session was a string where we only accepted a binary, so every
+scan failed "game login did not return a session" from the 12:45 UTC
+maintenance until the fix (it named the client version, which was right all
+along). Found by diffing the two builds' `global-metadata.dat` (the generated
+types under `Rk.Rubens.Generated`) and one capture of the real client.
+
+The new `GET_ACCESS_TOKEN` (214) renews the token on a timer
+(`SessionTokenService`). The client sent none in a short capture and our
+sessions live an hour at most, so we never send it; the reply's shape is
+unrecorded. Command ids are the client's `CommandCodes` (LOGIN_USER = 203,
+GET_CLAN_DYN = 15000, …), int32 constants in the metadata.
 
 The device identity (`deviceId`, fingerprint) is generated once per clan and
 kept in `data/clans/<id>/game-device.json`. The WebGL client version isn't in

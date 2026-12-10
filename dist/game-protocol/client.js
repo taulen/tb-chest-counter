@@ -18,6 +18,10 @@ exports.classifyTokenLogin = classifyTokenLogin;
 exports.confirmRotatedToken = confirmRotatedToken;
 exports.loginHumanArray = loginHumanArray;
 exports.buildLoginBody = buildLoginBody;
+exports.requestHead = requestHead;
+exports.loginHead = loginHead;
+exports.loginReplySession = loginReplySession;
+exports.describeLoginReply = describeLoginReply;
 /**
  * A direct client for Total Battle's game server — no browser.
  *
@@ -25,9 +29,10 @@ exports.buildLoginBody = buildLoginBody;
  *      The reply sets a fresh website token (__Host-user_auth_token) and embeds
  *      the game account id ("suid") and the realm → game-server map.
  *   2. JSON-RPC GetGameStartData(suid, token) → `sig`, realm, player id.
- *   3. Game login (message 203, seq 1, zero session id) carrying `sig` and the
- *      account's human/device data → the reply holds the session id.
- *   4. Every further message is `[type, ++seq, [[playerId], sessionId], ""]`.
+ *   3. Game login (message 203, seq 1, empty session) carrying `sig` and the
+ *      account's human/device data → the reply holds the session id and the
+ *      Journal JWT.
+ *   4. Every further message is `[type, ++seq, [[playerId], sessionId], "", jwt]`.
  *
  * The game host gets no cookies at all; the session id is the whole auth. The
  * website token rotates on every GetGameStartData, which is why step 1 runs on
@@ -376,7 +381,74 @@ function buildLoginBody(start, suid, device, clientVersion) {
             [start.accountId, start.accountCreatedAt], DEVICE_INFO, ['webgl', clientVersion],
         ]];
 }
-const ZERO_SESSION = { $bin: 12, hex: '000000000000000000000000' };
+/**
+ * A request's head, as the client's ClientRequestHeader lists its fields:
+ * CmdId, RequestId, Session (`[[playerId], session]`), ServerSig (always ""),
+ * AccessToken. The 351 client (Dec 10 2026) added AccessToken — the Journal
+ * JWT the login reply carries — and the game server answered our 4-field heads
+ * without a usable login from then on. See docs/game-protocol.md#request-head.
+ */
+function requestHead(type, seq, playerId, session, accessToken) {
+    return [type, seq, [[playerId], session], '', accessToken];
+}
+/** The login's head: seq 1, no session yet (""), no access token yet (""). */
+function loginHead(playerId) {
+    return requestHead(203, 1, playerId, '', '');
+}
+/**
+ * The session id in a login reply's root (`[2]`). Opaque: we only echo it
+ * back. A base64 string since the 351 client (Dec 10 2026); a 12-byte binary
+ * id before. Null when the slot holds neither.
+ */
+function loginReplySession(root) {
+    const s = Array.isArray(root) ? root[2] : undefined;
+    if (typeof s === 'string')
+        return s.length > 0 ? s : null;
+    if (s && typeof s === 'object' && '$bin' in s && typeof s.hex === 'string' && s.hex.length > 0)
+        return s;
+    return null;
+}
+function wireKind(v) {
+    if (v === undefined)
+        return 'nothing';
+    if (v === null)
+        return 'null';
+    if (Array.isArray(v))
+        return `a list of ${v.length}`;
+    if (typeof v === 'object')
+        return '$bin' in v ? `binary type ${v.$bin}` : 'a map';
+    if (typeof v === 'string')
+        return `a string of ${v.length} chars`;
+    return typeof v;
+}
+/**
+ * What a login reply without a usable session held, for the error: the reply's
+ * message types, what sat in the session slot, and any human-readable text in
+ * it (a string with a space, ≤ 120 chars — the game's own error words). Never
+ * a token or session value: those have no spaces. Pure; unit-tested.
+ */
+function describeLoginReply(replies) {
+    const types = replies.map((m) => m.type);
+    const login = replies.find((m) => m.type === 203);
+    if (!login)
+        return types.length ? `no 203 in the reply (message types ${types.join(', ')})` : 'an empty reply';
+    const root = login.body[0];
+    const words = [];
+    const walk = (v, depth) => {
+        if (words.length >= 3 || depth > 4 || v === undefined || v === null)
+            return;
+        if (typeof v === 'string') {
+            if (v.includes(' ') && v.length <= 120)
+                words.push(JSON.stringify(v));
+        }
+        else if (Array.isArray(v))
+            for (const x of v)
+                walk(x, depth + 1);
+    };
+    walk(root, 0);
+    const slot = Array.isArray(root) ? wireKind(root[2]) : `no list (${wireKind(root)})`;
+    return `the 203 reply's session slot held ${slot}${words.length ? `; it said ${words.join(', ')}` : ''}`;
+}
 class GameClient {
     url;
     playerId;
@@ -389,7 +461,9 @@ class GameClient {
     servers;
     journalToken;
     seq = 1;
-    constructor(url, playerId, realmId, clanId, nickname, session, 
+    constructor(url, playerId, realmId, clanId, nickname, 
+    /** Opaque, echoed in every head: a base64 string since Dec 10 2026 (a 12-byte binary before). */
+    session, 
     /** The website user id (`tb:<n>`), which is also the chat (Sendbird) user id. */
     suid = '', 
     /** The rating server (the site page's rating_url): the event list (24001) is asked there, never on the realm. */
@@ -430,13 +504,16 @@ class GameClient {
         if (!url)
             throw new GameProtocolError(`no game server listed for realm ${start.realmId}`);
         const clientVersion = opts.clientVersion ?? (0, client_version_js_1.gameClientVersion)();
-        const loginFrame = (0, codec_js_1.encodeFrame)([203, 1, [[start.playerId], ZERO_SESSION], ''], buildLoginBody(start, boot.suid, device, clientVersion));
-        const reply = (0, codec_js_1.messages)((0, codec_js_1.decodeFrames)(await post(url, loginFrame))).find((m) => m.type === 203);
+        const loginFrame = (0, codec_js_1.encodeFrame)(loginHead(start.playerId), buildLoginBody(start, boot.suid, device, clientVersion));
+        const replies = (0, codec_js_1.messages)((0, codec_js_1.decodeFrames)(await post(url, loginFrame)));
+        const reply = replies.find((m) => m.type === 203);
         // Reply body[0]: [ [playerId], 0, sessionId, …, [ [playerId], [[suid], …, realm, …], [nickname, [clanId], …] ], … ]
         const root = reply?.body[0];
-        const session = Array.isArray(root) ? root[2] : undefined;
-        if (!session || typeof session !== 'object' || !('$bin' in session) || session.$bin !== 12) {
-            throw new GameProtocolError(`game login did not return a session (sent client version ${clientVersion}; System → Game Patch shows the live build's)`);
+        const session = loginReplySession(root);
+        if (session === null) {
+            // What came back, not a guess at why: on Dec 10 2026 this said "client
+            // version" for six hours while the real change was the session's type.
+            throw new GameProtocolError(`game login did not return a session: ${describeLoginReply(replies)} (sent client version ${clientVersion})`);
         }
         const profile = Array.isArray(root) && Array.isArray(root[6]) ? root[6][2] : undefined;
         const nickname = Array.isArray(profile) && typeof profile[0] === 'string' ? profile[0] : '';
@@ -448,13 +525,22 @@ class GameClient {
         }, (0, journal_token_js_1.findJournalToken)(root ?? null));
     }
     /**
+     * The head's AccessToken: the login reply's Journal JWT, as the real client
+     * sends it on every request after the login (~36 days valid; a session lives
+     * an hour at most). "" when the reply had none. The client can also renew it
+     * with GET_ACCESS_TOKEN (214) on a timer; never seen on the wire, not sent.
+     */
+    get accessToken() {
+        return this.journalToken ?? '';
+    }
+    /**
      * Send one message and return every message in the reply. `url` is the
      * realm server unless given: the rating server takes the same session and
      * the same running request number (the client numbers both from one counter).
      */
     async request(type, body, url = this.url, headers = {}) {
         this.seq += 1;
-        const frame = (0, codec_js_1.encodeFrame)([type, this.seq, [[this.playerId], this.session], ''], body);
+        const frame = (0, codec_js_1.encodeFrame)(requestHead(type, this.seq, this.playerId, this.session, this.accessToken), body);
         return (0, codec_js_1.messages)((0, codec_js_1.decodeFrames)(await post(url, frame, headers)));
     }
     /** The first reply message of `type`, or throw. */
