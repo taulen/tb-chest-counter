@@ -51,8 +51,13 @@ blank on every clan. Nothing said so until someone looked at the tab.
   owner. Hourly retries of the same patch stay green (no repeat emails); the
   first run that reads closes the issue. It also checks what prod only warns
   about: every art bundle, the unit frames from the client build, all four
-  text languages, no empty tree.
-- **The System dot** on prod, from step 4 above.
+  text languages, no empty tree. "Hourly" is the cron: GitHub drops scheduled
+  runs under load, and in Dec 2026 it ran about twice a day (04:19, 12:57,
+  00:51 …), so the canary is a backstop that can lag a patch by up to ~12 h.
+- **The System dot** on prod, from step 4 above — the prompt one: prod's
+  watcher reads the versions config every 10 min. On Dec 10 2026 the
+  Login protocol reader would have lit it at 11:19, 90 min before the change
+  went live.
 
 ## Fixing one
 
