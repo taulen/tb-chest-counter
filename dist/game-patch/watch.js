@@ -40,21 +40,24 @@ function fingerprintFromConfig(body) {
 }
 async function defaultRuns() {
     // Imported lazily: each pulls in its own (large) module graph.
-    const [names, trees, art, client] = await Promise.all([
+    const [names, trees, art, client, protocol] = await Promise.all([
         import('../game-protocol/static-data.js'),
         import('../game-protocol/tech-trees.js'),
         import('../game-art/store.js'),
         import('./client-version.js'),
+        import('./client-protocol.js'),
     ]);
     return {
         names: () => names.loadGameNames(),
         trees: () => trees.loadTechTrees(),
         art: () => art.ensureGameArt(),
         client: () => client.ensureClientVersion(),
+        protocol: () => protocol.ensureClientProtocol(),
         clearRetries: () => {
             names.clearGameNamesRetry();
             trees.clearTechTreesRetry();
             client.clearClientVersionRetry();
+            protocol.clearClientProtocolRetry();
         },
     };
 }
@@ -127,7 +130,7 @@ async function runCheck(opts) {
         if (opts.force)
             runs.clearRetries();
         // In order: art selects by name (names), and its client download records the
-        // client version, sparing the client reader a second download.
+        // client version and protocol, sparing those readers a second download.
         for (const r of toRun) {
             try {
                 await runs[r]();
@@ -150,6 +153,9 @@ let pollTimer = null;
 function startGamePatchWatch(firstDelayMs = FIRST_CHECK_MS, intervalMs = POLL_MS) {
     if (firstTimer || pollTimer)
         return;
+    // The kept client protocol against THIS build's pin, before any download: a
+    // deploy that follows a protocol change clears its warning at once.
+    void import('./client-protocol.js').then((m) => m.recheckClientProtocol()).catch(() => undefined);
     const run = () => {
         void checkGamePatch();
     };

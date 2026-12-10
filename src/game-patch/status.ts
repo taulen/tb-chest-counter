@@ -4,7 +4,9 @@
  * Four things are rebuilt from the game's own files whenever it publishes a
  * patch: names and texts (static-data.ts), research trees (tech-trees.ts), art
  * (game-art/store.ts) and the client version the scan's login sends
- * (client-version.ts). Each reports here when it reads a patch or fails to.
+ * (client-version.ts) — plus whether the new client still speaks the protocol
+ * our login and requests send (client-protocol.ts). Each reports here when it
+ * reads a patch or fails to.
  *
  * A failure is one alerting warning (it lights the System dot) per reader and
  * game version, cleared by `resolveEntries` when that reader next succeeds —
@@ -22,7 +24,7 @@ import { resolveEntries } from '../utils/log-buffer.js';
 
 const log = childLogger('game-patch');
 
-export const PATCH_READERS = ['names', 'trees', 'art', 'client'] as const;
+export const PATCH_READERS = ['names', 'trees', 'art', 'client', 'protocol'] as const;
 export type PatchReader = (typeof PATCH_READERS)[number];
 
 export const READER_LABELS: Record<PatchReader, string> = {
@@ -30,6 +32,7 @@ export const READER_LABELS: Record<PatchReader, string> = {
   trees: 'Research trees',
   art: 'Game art',
   client: 'Client version',
+  protocol: 'Login protocol',
 };
 
 export interface ReaderStatus {
@@ -125,9 +128,10 @@ export function reportReaderOk(reader: PatchReader, live: string): void {
 
 /**
  * `reader` could not read game version `live` (null = it couldn't tell which)
- * and serves `served` meanwhile. Warns once per reader and version.
+ * and serves `served` meanwhile. Warns once per reader and version — with
+ * `warning` as the text when the generic "can't be read" doesn't fit.
  */
-export function reportReaderFailed(reader: PatchReader, live: string | null, served: string | null, err: unknown): void {
+export function reportReaderFailed(reader: PatchReader, live: string | null, served: string | null, err: unknown, warning?: string): void {
   const prev = readPatchStatus().readers[reader];
   const now = new Date().toISOString();
   const again = !!prev && !prev.ok && prev.live === live;
@@ -142,6 +146,10 @@ export function reportReaderFailed(reader: PatchReader, live: string | null, ser
     };
   });
   if (again) return;
+  if (warning) {
+    log.warn({ resolveKey: warningKey(reader) }, warning);
+    return;
+  }
   log.warn(
     { resolveKey: warningKey(reader) },
     `Game patch: ${READER_LABELS[reader]} can't be read for game version ${live ?? '(unknown)'}: ${errText(err)}. ` +

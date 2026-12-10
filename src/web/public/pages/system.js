@@ -276,7 +276,8 @@ export async function deleteScheduleCorrection(id, rerender) {
 
 // ─── Game Patch ───
 // What each reader of the game's files made of the live game patch: names and
-// texts, research trees, art, the client version the scan's login sends
+// texts, research trees, art, the client version the scan's login sends, and
+// whether the new client still speaks the protocol the scan sends
 // (src/game-patch/status.ts; docs/game-patches.md). One that can't be read
 // keeps the previous patch's and lights the System dot until it reads.
 
@@ -285,7 +286,11 @@ const PATCH_READER_LABELS = {
   trees: t('Research trees'),
   art: t('Game art'),
   client: t('Client version'),
+  protocol: t('Login protocol'),
 };
+
+/** The protocol reader's failure when the client was read and differs (client-protocol.ts), not unreadable. */
+const PROTOCOL_CHANGED = /^the live client changed/;
 
 const CLIENT_VERSION_SOURCES = {
   game: t('read from the game build'),
@@ -304,7 +309,17 @@ function gamePatchRowHtml(r, clientVersion) {
   let band = '';
   let state = esc(t('Not checked yet'));
   let sub = '';
-  if (r.checkedAt && r.ok) {
+  if (r.reader === 'protocol' && r.checkedAt && r.ok) {
+    band = 'band-ok';
+    state = `<span aria-hidden="true">✓</span> ${esc(t('Matches'))}`;
+    sub = t('Build {version} speaks what the scan sends · checked {date}', { version, date: formatDate(r.checkedAt) });
+  } else if (r.reader === 'protocol' && r.checkedAt && PROTOCOL_CHANGED.test(r.error || '')) {
+    band = 'band-behind';
+    state = `<span aria-hidden="true">✗</span> ${esc(t('Changed'))}`;
+    sub = t('Build {version} changed what the scan sends, since {date}. Scans can fail until ours follows it.', {
+      version, date: formatDate(r.failingSince || r.checkedAt),
+    });
+  } else if (r.checkedAt && r.ok) {
     band = 'band-ok';
     state = `<span aria-hidden="true">✓</span> ${esc(t('Read'))}`;
     sub = t('Version {version} · checked {date}', { version, date: formatDate(r.checkedAt) });

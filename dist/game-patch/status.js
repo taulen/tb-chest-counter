@@ -16,7 +16,9 @@ exports.resetPatchStatusMemo = resetPatchStatusMemo;
  * Four things are rebuilt from the game's own files whenever it publishes a
  * patch: names and texts (static-data.ts), research trees (tech-trees.ts), art
  * (game-art/store.ts) and the client version the scan's login sends
- * (client-version.ts). Each reports here when it reads a patch or fails to.
+ * (client-version.ts) — plus whether the new client still speaks the protocol
+ * our login and requests send (client-protocol.ts). Each reports here when it
+ * reads a patch or fails to.
  *
  * A failure is one alerting warning (it lights the System dot) per reader and
  * game version, cleared by `resolveEntries` when that reader next succeeds —
@@ -32,12 +34,13 @@ const path_1 = __importDefault(require("path"));
 const logger_js_1 = require("../utils/logger.js");
 const log_buffer_js_1 = require("../utils/log-buffer.js");
 const log = (0, logger_js_1.childLogger)('game-patch');
-exports.PATCH_READERS = ['names', 'trees', 'art', 'client'];
+exports.PATCH_READERS = ['names', 'trees', 'art', 'client', 'protocol'];
 exports.READER_LABELS = {
     names: 'Game names and texts',
     trees: 'Research trees',
     art: 'Game art',
     client: 'Client version',
+    protocol: 'Login protocol',
 };
 function warningKey(reader) {
     return `game-patch:${reader}`;
@@ -102,9 +105,10 @@ function reportReaderOk(reader, live) {
 }
 /**
  * `reader` could not read game version `live` (null = it couldn't tell which)
- * and serves `served` meanwhile. Warns once per reader and version.
+ * and serves `served` meanwhile. Warns once per reader and version — with
+ * `warning` as the text when the generic "can't be read" doesn't fit.
  */
-function reportReaderFailed(reader, live, served, err) {
+function reportReaderFailed(reader, live, served, err, warning) {
     const prev = readPatchStatus().readers[reader];
     const now = new Date().toISOString();
     const again = !!prev && !prev.ok && prev.live === live;
@@ -120,6 +124,10 @@ function reportReaderFailed(reader, live, served, err) {
     });
     if (again)
         return;
+    if (warning) {
+        log.warn({ resolveKey: warningKey(reader) }, warning);
+        return;
+    }
     log.warn({ resolveKey: warningKey(reader) }, `Game patch: ${exports.READER_LABELS[reader]} can't be read for game version ${live ?? '(unknown)'}: ${errText(err)}. ` +
         (served ? `Serving the previous patch's (${served}) until it can.` : 'Nothing to serve until it can.') +
         ' System → Game Patch has every reader; docs/game-patches.md says how to fix it.');

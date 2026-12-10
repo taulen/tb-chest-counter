@@ -138,9 +138,13 @@ export async function ensureClientVersion(fetchImpl: typeof fetch = fetch, dir: 
     const url = client.webglDataUrl(build);
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`GET ${url} → HTTP ${res.status}`);
-    const version = client.clientVersionFromBundle(client.readClientBundle(Buffer.from(await res.arrayBuffer())));
+    const webData = Buffer.from(await res.arrayBuffer());
+    const version = client.clientVersionFromBundle(client.readClientBundle(webData));
     rememberClientVersion(build, version, dir);
     failed = null;
+    // The same download carries the build's protocol types (client-protocol.ts).
+    const { rememberClientProtocol } = await import('./client-protocol.js');
+    rememberClientProtocol(build, client.parseUnityWebData(webData), dir);
   } catch (err) {
     failed = { build, at: Date.now() };
     reportReaderFailed('client', build, clientVersionInfo(dir).version, err);

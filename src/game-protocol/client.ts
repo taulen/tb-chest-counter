@@ -24,6 +24,7 @@ import { decodeFrames, encodeFrame, messages, type Frame, type Wire, type BinVal
 import { SiteCookieJar, authTokenAccounts } from './site-session.js';
 import { findJournalToken } from './journal-token.js';
 import { gameClientVersion } from '../game-patch/client-version.js';
+import { readPatchStatus } from '../game-patch/status.js';
 
 const SITE = 'https://totalbattle.com';
 const RPC_URL = `${SITE}/restapi/totalbattle/web/`;
@@ -549,8 +550,10 @@ export class GameClient {
     if (session === null) {
       // What came back, not a guess at why: on Dec 10 2026 this said "client
       // version" for six hours while the real change was the session's type.
+      const protocol = readPatchStatus().readers.protocol;
+      const changed = protocol && !protocol.ok && protocol.error ? `; System → Game Patch: ${protocol.error}` : '';
       throw new GameProtocolError(
-        `game login did not return a session: ${describeLoginReply(replies)} (sent client version ${clientVersion})`,
+        `game login did not return a session: ${describeLoginReply(replies)} (sent client version ${clientVersion})${changed}`,
       );
     }
     const profile = Array.isArray(root) && Array.isArray(root[6]) ? (root[6][2] as Wire[] | undefined) : undefined;

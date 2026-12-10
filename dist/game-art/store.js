@@ -56,6 +56,7 @@ const unit_frames_js_1 = require("./unit-frames.js");
 const webgl_client_js_1 = require("./webgl-client.js");
 const status_js_1 = require("../game-patch/status.js");
 const client_version_js_1 = require("../game-patch/client-version.js");
+const client_protocol_js_1 = require("../game-patch/client-protocol.js");
 const log = (0, logger_js_1.childLogger)('game-art');
 /** Daily check failures repeat with the same cause; one line per 6 h is plenty. */
 const warner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 6 * 60 * 60 * 1000);
@@ -608,7 +609,7 @@ const CLIENT_TIMEOUT_MS = 300_000;
  * from the previous version when it read the same build, else extracted from
  * the build's data file. Names in `skip` are never written (adding frames to a
  * live version only ever adds files). Throws when the build yields none.
- * A download also records the build's client version in `artDir`.
+ * A download also records the build's client version and protocol in `artDir`.
  */
 async function collectUnitFrames(fetchImpl, client, artDir, outDir, prev, prevDir, skip) {
     const wanted = (0, unit_frames_js_1.clientUiTextures)();
@@ -618,15 +619,17 @@ async function collectUnitFrames(fetchImpl, client, artDir, outDir, prev, prevDi
             return copied;
     }
     const names = new Set(wanted);
-    const bundle = (0, webgl_client_js_1.readClientBundle)(await fetchBuffer(fetchImpl, (0, webgl_client_js_1.webglDataUrl)(client), CLIENT_TIMEOUT_MS, 2));
-    // The same file carries the build's version, which the scan's login sends:
-    // read it here rather than download the ~43 MB again for it.
+    const webData = await fetchBuffer(fetchImpl, (0, webgl_client_js_1.webglDataUrl)(client), CLIENT_TIMEOUT_MS, 2);
+    const bundle = (0, webgl_client_js_1.readClientBundle)(webData);
+    // The same file carries the build's version, which the scan's login sends,
+    // and its protocol types: read them here rather than download ~43 MB again.
     try {
         (0, client_version_js_1.rememberClientVersion)(client, (0, webgl_client_js_1.clientVersionFromBundle)(bundle), artDir);
     }
     catch (err) {
         (0, status_js_1.reportReaderFailed)('client', client, (0, client_version_js_1.clientVersionInfo)(artDir).version, err);
     }
+    (0, client_protocol_js_1.rememberClientProtocol)(client, (0, webgl_client_js_1.parseUnityWebData)(webData), artDir);
     const { images: found, errors } = (0, webgl_client_js_1.texturesFromClientBundle)(bundle, (n) => names.has(n));
     if (!found.length)
         throw new Error(errors[0] ?? 'no unit frame textures in the client build');

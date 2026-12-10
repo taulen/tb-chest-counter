@@ -2,7 +2,8 @@
 /**
  * Read the live game patch with this checkout's own code, into a scratch dir,
  * and say whether every reader can: names and texts, research trees, art
- * (every bundle, the client's unit frames), the client version.
+ * (every bundle, the client's unit frames), the client version, and whether
+ * the new client still speaks the protocol our scan sends (login protocol).
  *
  * RUNS-BY-HAND: it is the canary that must NOT depend on prod — the
  * game-patch GitHub workflow runs it hourly on GitHub's runners (it downloads
@@ -67,11 +68,12 @@ async function check() {
   delete process.env.GAME_CLIENT_VERSION;
 
   const dist = (p) => import(pathToFileURL(path.join(repo, 'dist', p)).href);
-  const [{ loadGameNames }, { loadTechTrees }, store, { ensureClientVersion }, status] = await Promise.all([
+  const [{ loadGameNames }, { loadTechTrees }, store, { ensureClientVersion }, { ensureClientProtocol }, status] = await Promise.all([
     dist('game-protocol/static-data.js'),
     dist('game-protocol/tech-trees.js'),
     dist('game-art/store.js'),
     dist('game-patch/client-version.js'),
+    dist('game-patch/client-protocol.js'),
     dist('game-patch/status.js'),
   ]);
 
@@ -137,6 +139,13 @@ async function check() {
     const info = await ensureClientVersion();
     const problems = info.source === 'game' ? [] : [`not read from the build (would send the ${info.source} ${info.version})`];
     return { detail: `${info.version} from build ${info.build ?? '?'}`, problems };
+  });
+
+  await step('protocol', 'Login protocol', async () => {
+    // The art run's client download usually read it already; this reports it.
+    const changes = await ensureClientProtocol();
+    if (changes === null) throw new Error(readerStatus('protocol')?.error ?? 'the client build could not be read');
+    return { detail: changes.length ? `${changes.length} change(s) to what the scan sends` : 'the client speaks what the scan sends', problems: [] };
   });
 
   const failed = results.filter((r) => !r.ok);

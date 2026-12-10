@@ -48,6 +48,7 @@ const codec_js_1 = require("./codec.js");
 const site_session_js_1 = require("./site-session.js");
 const journal_token_js_1 = require("./journal-token.js");
 const client_version_js_1 = require("../game-patch/client-version.js");
+const status_js_1 = require("../game-patch/status.js");
 const SITE = 'https://totalbattle.com';
 const RPC_URL = `${SITE}/restapi/totalbattle/web/`;
 const CHROME = '157.0.0.0';
@@ -513,7 +514,9 @@ class GameClient {
         if (session === null) {
             // What came back, not a guess at why: on Dec 10 2026 this said "client
             // version" for six hours while the real change was the session's type.
-            throw new GameProtocolError(`game login did not return a session: ${describeLoginReply(replies)} (sent client version ${clientVersion})`);
+            const protocol = (0, status_js_1.readPatchStatus)().readers.protocol;
+            const changed = protocol && !protocol.ok && protocol.error ? `; System → Game Patch: ${protocol.error}` : '';
+            throw new GameProtocolError(`game login did not return a session: ${describeLoginReply(replies)} (sent client version ${clientVersion})${changed}`);
         }
         const profile = Array.isArray(root) && Array.isArray(root[6]) ? root[6][2] : undefined;
         const nickname = Array.isArray(profile) && typeof profile[0] === 'string' ? profile[0] : '';

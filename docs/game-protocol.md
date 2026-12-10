@@ -1387,7 +1387,9 @@ a reply, but its session was a string where we only accepted a binary, so every
 scan failed "game login did not return a session" from the 12:45 UTC
 maintenance until the fix (it named the client version, which was right all
 along). Found by diffing the two builds' `global-metadata.dat` (the generated
-types under `Rk.Rubens.Generated`) and one capture of the real client.
+types under `Rk.Rubens.Generated`) and one capture of the real client. Since
+then the **Login protocol** reader does that diff on every client patch and
+alerts before the maintenance: [game-patches.md](game-patches.md#the-login-protocol-dec-10-2026).
 
 The new `GET_ACCESS_TOKEN` (214) renews the token on a timer
 (`SessionTokenService`). The client sent none in a short capture and our

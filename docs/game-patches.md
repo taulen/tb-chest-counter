@@ -3,7 +3,9 @@
 The game publishes a patch whenever its versions config changes
 (`versions.totalbattle.com/config?branch=current&simple=true`). Four parts of
 the app rebuild from the game's own files on a patch; a scan itself does not
-depend on them, but the site does.
+depend on them, but the site does. A fifth reader checks the one thing a scan
+DOES depend on: that the new client still speaks the protocol our login and
+requests send.
 
 | Reader | What it reads | Key in the versions config | Code |
 |---|---|---|---|
@@ -11,6 +13,7 @@ depend on them, but the site does.
 | Research trees | the same static data + ~25 layout bundles via the asset catalogue | + `unity_catalog_version.webgl` | `game-protocol/tech-trees.ts` `loadTechTrees` |
 | Game art | the asset catalogue + ~5,200 bundles; unit frames from the client build | `unity_catalog_version.webgl`, `webgl_client_version.default` | `game-art/store.ts` `ensureGameArt` |
 | Client version | PlayerSettings.bundleVersion in the client build's data file | `webgl_client_version.default` | `game-patch/client-version.ts` |
+| Login protocol | the client build's `global-metadata.dat`: protocol types and command ids, against `PROTOCOL_PIN` | `webgl_client_version.default` | `game-patch/client-protocol.ts` |
 
 New content (a new chest, research, icon, translation) needs nothing from us:
 the readers pick it up. What needs a fix is a change in the **shape** of a file,
@@ -22,7 +25,7 @@ blank on every clan. Nothing said so until someone looked at the tab.
 ## What happens on a patch
 
 1. **The watcher** (`game-patch/watch.ts`, started at boot) reads the versions
-   config every 10 min (~16 KB). When a part changed, it runs all four readers
+   config every 10 min (~16 KB). When a part changed, it runs all five readers
    at once instead of each waiting for its own trigger (a scan, a page load,
    the daily art run).
 2. **Each reader reports** to `game-patch/status.ts` (`data/game-patch.json`):
@@ -70,6 +73,45 @@ blank on every clan. Nothing said so until someone looked at the tab.
    (`scripts/deploy-when-idle.mjs`). Prod's reader clears its warning on its
    next retry, or at once with System → Game Patch → Check now; the canary
    closes the issue within the hour.
+
+## The login protocol (Dec 10 2026)
+
+Client 351.0.1146 added a field to every request's head and turned the login's
+session id into a string; the game's 12:45 UTC maintenance made it live, and
+every scan failed for six hours with an error that blamed the client version.
+The change had been in the client since 11:19, readable by anyone who looked:
+the client's protocol classes (`Rk.Rubens.Generated.*`) are generated, their
+field order is the wire order, and their names are in the build's IL2CPP
+metadata (`Il2CppData/Metadata/global-metadata.dat`, inside the same
+Triumph.data the client-version reader downloads).
+
+So on every client build the **Login protocol** reader reads, from that file
+(`il2cpp-metadata.ts`, metadata v31 only — another version fails loudly):
+
+- the field lists of the types `client.ts` mirrors: the request/reply/event
+  heads, the login request and reply, and the nested lists the login body
+  sends (HumanData, ClientStatDevice, ClientStatAppInfo…);
+- the id of every command `client.ts` sends, by the client's own name
+  (`CommandCodes`: LOGIN_USER = 203, GET_CLAN_DYN = 15000…). A test fails when
+  `client.ts` sends a number that isn't pinned.
+
+and compares them with `PROTOCOL_PIN`. A difference is a failed reader — an
+alerting warning naming each change ("ClientRequestHeader +AccessToken"),
+System → Game Patch → Login protocol "Changed", and a `game-patch` issue from
+the hourly canary. A client patch usually ships hours before the maintenance
+that makes it live, so that is the window to fix `client.ts`. A login that
+fails while the reader says "Changed" quotes the change in the scan's error.
+
+Fixing one: diff the two builds' metadata (`research/tools/meta.mjs <file>
+<typeRegex>`; the previous build's hash is in the last good canary run), record
+the real client once (`research/tools/capture.mjs`, your own account) to see
+values the names don't show — the session's new type was only visible there —
+follow it in `client.ts` (`requestHead`, `loginHead`, `loginReplySession`,
+`buildLoginBody`), then update `PROTOCOL_PIN`. The deploy re-judges the kept
+shape at boot (`recheckClientProtocol`), so the warning clears at once.
+
+Names only: a field that keeps its name but changes type (string ↔ binary)
+passes the check.
 
 ## The client version the login sends
 

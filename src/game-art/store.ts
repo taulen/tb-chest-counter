@@ -42,6 +42,7 @@ import {
 import { clientUiTextures, itemFrameArt, unitFrameArt } from './unit-frames.js';
 import {
   clientVersionFromBundle,
+  parseUnityWebData,
   readClientBundle,
   texturesFromClientBundle,
   webglClientVersionFromConfig,
@@ -49,6 +50,7 @@ import {
 } from './webgl-client.js';
 import { reportReaderFailed, reportReaderOk } from '../game-patch/status.js';
 import { clientVersionInfo, rememberClientVersion } from '../game-patch/client-version.js';
+import { rememberClientProtocol } from '../game-patch/client-protocol.js';
 
 const log = childLogger('game-art');
 /** Daily check failures repeat with the same cause; one line per 6 h is plenty. */
@@ -681,7 +683,7 @@ interface UnitFrames {
  * from the previous version when it read the same build, else extracted from
  * the build's data file. Names in `skip` are never written (adding frames to a
  * live version only ever adds files). Throws when the build yields none.
- * A download also records the build's client version in `artDir`.
+ * A download also records the build's client version and protocol in `artDir`.
  */
 async function collectUnitFrames(
   fetchImpl: typeof fetch,
@@ -698,14 +700,16 @@ async function collectUnitFrames(
     if (copied) return copied;
   }
   const names = new Set(wanted);
-  const bundle = readClientBundle(await fetchBuffer(fetchImpl, webglDataUrl(client), CLIENT_TIMEOUT_MS, 2));
-  // The same file carries the build's version, which the scan's login sends:
-  // read it here rather than download the ~43 MB again for it.
+  const webData = await fetchBuffer(fetchImpl, webglDataUrl(client), CLIENT_TIMEOUT_MS, 2);
+  const bundle = readClientBundle(webData);
+  // The same file carries the build's version, which the scan's login sends,
+  // and its protocol types: read them here rather than download ~43 MB again.
   try {
     rememberClientVersion(client, clientVersionFromBundle(bundle), artDir);
   } catch (err) {
     reportReaderFailed('client', client, clientVersionInfo(artDir).version, err);
   }
+  rememberClientProtocol(client, parseUnityWebData(webData), artDir);
   const { images: found, errors } = texturesFromClientBundle(bundle, (n) => names.has(n));
   if (!found.length) throw new Error(errors[0] ?? 'no unit frame textures in the client build');
   const images: Record<string, GameArtImage> = {};

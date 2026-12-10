@@ -33,6 +33,7 @@ function runs(): PatchReaderRuns & { calls: string[]; cleared: number } {
     trees: async () => { calls.push('trees'); },
     art: async () => { calls.push('art'); },
     client: async () => { calls.push('client'); },
+    protocol: async () => { calls.push('protocol'); },
     clearRetries: () => { r.cleared++; },
   };
   return r;
@@ -56,7 +57,7 @@ afterEach(() => {
 
 const markAllOk = (): void => {
   updatePatchStatus((s) => {
-    for (const r of ['names', 'trees', 'art', 'client'] as const) {
+    for (const r of ['names', 'trees', 'art', 'client', 'protocol'] as const) {
       s.readers[r] = { live: 'x', served: 'x', ok: true, error: null, checkedAt: new Date().toISOString() };
     }
   });
@@ -74,7 +75,7 @@ describe('checkGamePatch', () => {
     const r = runs();
     const note = vi.fn(async () => { r.calls.push('note'); });
     await checkGamePatch({ fetchImpl, runs: r, note });
-    expect(r.calls).toEqual(['names', 'trees', 'art', 'client', 'note']);
+    expect(r.calls).toEqual(['names', 'trees', 'art', 'client', 'protocol', 'note']);
     markAllOk();
     r.calls.length = 0;
     await checkGamePatch({ fetchImpl, runs: r, note, force: true });
@@ -87,7 +88,7 @@ describe('checkGamePatch', () => {
 
   it('reads everything the first time it sees the game, then nothing while the patch is unchanged and read', async () => {
     const r = runs();
-    expect((await checkGamePatch({ fetchImpl, runs: r })).ran).toEqual(['names', 'trees', 'art', 'client']);
+    expect((await checkGamePatch({ fetchImpl, runs: r })).ran).toEqual(['names', 'trees', 'art', 'client', 'protocol']);
     expect(readPatchStatus().fingerprint).toEqual({ static: 's1', translations: 't1.json', catalog: 'c1', client: 'b1' });
 
     markAllOk();
@@ -107,7 +108,7 @@ describe('checkGamePatch', () => {
     r.calls.length = 0;
     const res = await checkGamePatch({ fetchImpl, runs: r });
     expect(res.changed).toEqual(['catalog']);
-    expect(r.calls).toEqual(['names', 'trees', 'art', 'client']);
+    expect(r.calls).toEqual(['names', 'trees', 'art', 'client', 'protocol']);
     expect(readPatchStatus().fingerprint?.catalog).toBe('c2');
     expect(readPatchStatus().patchSeenAt! >= firstSeen!).toBe(true);
   });
@@ -135,7 +136,7 @@ describe('checkGamePatch', () => {
     markAllOk();
     r.calls.length = 0;
     await checkGamePatch({ fetchImpl, runs: r, force: true });
-    expect(r.calls).toEqual(['names', 'trees', 'art', 'client']);
+    expect(r.calls).toEqual(['names', 'trees', 'art', 'client', 'protocol']);
     expect(r.cleared).toBe(1);
   });
 
@@ -146,7 +147,7 @@ describe('checkGamePatch', () => {
       throw new Error('boom');
     };
     await checkGamePatch({ fetchImpl, runs: r });
-    expect(r.calls).toEqual(['names', 'trees', 'art', 'client']);
+    expect(r.calls).toEqual(['names', 'trees', 'art', 'client', 'protocol']);
   });
 
   it('records a versions endpoint failure and runs nothing', async () => {
