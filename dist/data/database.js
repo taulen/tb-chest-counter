@@ -3274,6 +3274,35 @@ const MIGRATIONS = [
             }
         },
     },
+    {
+        // Point values on source keys no chest can ever reach (config-integrity's
+        // "source-key-dead" at every start; Dec 11 2026). None scored anything:
+        //   'rise of the anclents event'   an OCR misread from April; every clan
+        //                                  holds the real key beside it
+        //   'cursed citadel 20' / '25'     the game names every citadel's source
+        //                                  "Level N Citadel" — Cursed is the chest —
+        //                                  so these never match (the clan that set
+        //                                  them has the same values on the citadel)
+        //   'epic 10'                      Epic Crypts start at level 15
+        // The board listed the last three from the defaults (dropped from
+        // SOURCE_POINTS too) and every saved value keeps its row listed, so only
+        // removing the rows takes them off. A dated step left with no value goes
+        // with them, as a board save does. Idempotent: replays delete nothing.
+        version: 156,
+        run: (database) => {
+            const keys = ['rise of the anclents event', 'cursed citadel 20', 'cursed citadel 25', 'epic 10'];
+            const marks = keys.map(() => '?').join(', ');
+            const steps = database.prepare(`SELECT DISTINCT change_id FROM source_point_overrides WHERE source_key IN (${marks}) AND change_id IS NOT NULL`).all(...keys).map((r) => r.change_id);
+            database.prepare(`DELETE FROM source_point_overrides WHERE source_key IN (${marks})`).run(...keys);
+            const orphan = database.prepare(`
+        DELETE FROM source_point_changes
+         WHERE id = ? AND kind = 'step'
+           AND NOT EXISTS (SELECT 1 FROM source_point_overrides o WHERE o.change_id = source_point_changes.id)
+      `);
+            for (const id of steps)
+                orphan.run(id);
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

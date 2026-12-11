@@ -4,7 +4,8 @@ import {
   applyCopyFrom, applyPointChanges, getPointsBoard, PointsChangeError, previewCopyFrom, previewPointChanges, previewRecalculate,
   type BoardSource,
 } from '../../src/data/points-board.js';
-import { invalidateSourceKeySummary } from '../../src/data/repositories/source-points-repo.js';
+import { invalidateSourceKeySummary, upsertStep } from '../../src/data/repositories/source-points-repo.js';
+import { checkConfigIntegrity } from '../../src/data/config-integrity.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
 
 /** These tests predate dated changes: a save rescores every record, as a
@@ -357,6 +358,53 @@ describe('migration v77: Tartaros crypts get their own source key', () => {
   });
 });
 
+describe('migration v156: values on source keys no chest can reach', () => {
+  it('removes them, and a dated step left empty, and changes no score', () => {
+    // A Cursed Citadel Chest arrives from "Level 20 Citadel": it scores the citadel's key.
+    record('Level 20 Citadel', 'Cursed Citadel Chest', 2, 60);
+    record('Rise of the Ancients event', 'Ancients Chest', 1, 10);
+    override('elven citadel 20', '', 60);
+    override('cursed citadel 20', '', 60);
+    override('cursed citadel 25', '', 140);
+    override('rise of the ancients event', '', 10);
+    override('rise of the anclents event', '', 25); // the OCR misread
+    // A dated step holding only a dead value goes; one that keeps a live value stays.
+    const db = getDb();
+    const now = new Date().toISOString();
+    const dead = upsertStep(1, '2026-11-20', 'taulen', '', now);
+    const live = upsertStep(1, '2026-11-21', 'taulen', '', now);
+    const dated = db.prepare(`INSERT INTO source_point_overrides (clan_id, source_key, chest_name, point_value, effective_from, change_id, updated_at)
+      VALUES (1, ?, '', ?, ?, ?, ?)`);
+    dated.run('epic 10', 5, '2026-11-20', dead, now);
+    dated.run('rise of the ancients event', 12, '2026-11-21', live, now);
+    const deadKeys = () => checkConfigIntegrity(getDb())
+      .filter((f) => f.kind === 'source-points/source-key-dead').map((f) => f.subject).sort();
+    expect(deadKeys()).toEqual(['cursed citadel 20', 'cursed citadel 25', 'epic 10', 'rise of the anclents event']);
+
+    getDb().prepare('DELETE FROM schema_version WHERE version >= 156').run();
+    closeDb();
+    initDatabase(dbPath);
+    invalidateSourceKeySummary();
+
+    expect(overrideRows()).toEqual([
+      { source_key: 'elven citadel 20', chest_name: '', point_value: 60 },
+      { source_key: 'rise of the ancients event', chest_name: '', point_value: 10 },
+      { source_key: 'rise of the ancients event', chest_name: '', point_value: 12 },
+    ]);
+    const steps = getDb().prepare("SELECT id FROM source_point_changes WHERE kind = 'step' ORDER BY id").all() as { id: number }[];
+    expect(steps.map((r) => r.id)).toEqual([live]);
+    expect(deadKeys()).toEqual([]);
+    expect(source('elven citadel 20').chests.find((c) => c.name === 'Cursed Citadel Chest')?.points).toBe(60);
+    expect(previewRecalculate(1).records).toBe(0);
+
+    // A replay finds nothing left to remove.
+    getDb().prepare('DELETE FROM schema_version WHERE version >= 156').run();
+    closeDb();
+    initDatabase(dbPath);
+    expect(overrideRows()).toHaveLength(3);
+  });
+});
+
 /** `count` clan-2 chest_records of an existing chest + source, stored at `points`. */
 function recordClan2(source: string, chest: string, count: number, points: number): void {
   const db = getDb();
@@ -428,7 +476,7 @@ describe('per-clan values', () => {
     const board = getPointsBoard(1);
     const find = (key: string) => board.sources.find((s) => s.key === key);
     // Flat default only: no chest names, pays the source-wide value.
-    expect(find('cursed citadel 20')).toMatchObject({ label: 'Cursed Citadel · Level 20', records: 0, points: 20, chests: [], unset: false });
+    expect(find('tartaros 35')).toMatchObject({ label: 'Tartaros Crypt · Level 35', records: 0, points: 1000, chests: [], unset: false });
     // Per-chest defaults: the chests are listed too.
     expect(find('summoning dark omens')?.chests.map((c) => [c.name, c.points])).toEqual([
       ['Epic Omen Chest', 150], ['Major Omen Chest', 100], ['Minor Omen Chest', 50],
@@ -436,9 +484,16 @@ describe('per-clan values', () => {
     expect(find('lvl 20 24 raid runic squad')?.label).toBe('Raid Runic Squad · Level 20–24');
     expect(find('azada s shop')?.label).toBe('Azada\'s Shop');
 
-    const result = applyPointChanges(1, [{ sourceKey: 'cursed citadel 20', chestName: '', points: 90 }], HISTORY);
-    expect(result.edits).toEqual([expect.objectContaining({ key: 'cursed citadel 20', from: 20, to: 90 })]);
-    expect(source('cursed citadel 20').points).toBe(90);
+    const result = applyPointChanges(1, [{ sourceKey: 'tartaros 35', chestName: '', points: 900 }], HISTORY);
+    expect(result.edits).toEqual([expect.objectContaining({ key: 'tartaros 35', from: 1000, to: 900 })]);
+    expect(source('tartaros 35').points).toBe(900);
+  });
+
+  it("offers no row for a source the game can't produce", () => {
+    // Epic Crypts start at 15; a citadel's source never says "Cursed".
+    const keys = getPointsBoard(1).sources.map((s) => s.key);
+    expect(keys).not.toContain('epic 10');
+    expect(keys.filter((k) => k.startsWith('cursed citadel'))).toEqual([]);
   });
 });
 

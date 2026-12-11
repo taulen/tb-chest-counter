@@ -24,16 +24,20 @@ const SOURCE_POINTS: Record<string, number> = {
   // scoring, not a local house rule.
   'common 5': 1, 'common 10': 5, 'common 15': 25, 'common 20': 80, 'common 25': 275,
   'rare 10': 8, 'rare 15': 40, 'rare 20': 140, 'rare 25': 360, 'rare 30': 600,
-  'epic 10': 10, 'epic 15': 60, 'epic 20': 225, 'epic 25': 450, 'epic 30': 700, 'epic 35': 1000,
+  // No 'epic 10': the game's Epic Crypts run 15–35 (T22 CryptStatic), and
+  // a default for a level that doesn't exist was a row on the Source Points
+  // board that no chest could ever reach (Dec 11 2026).
+  'epic 15': 60, 'epic 20': 225, 'epic 25': 450, 'epic 30': 700, 'epic 35': 1000,
   // Tartaros crypts pay the EPIC ladder one level down. They used to share the
   // common key (any crypt that isn't epic or rare) and were scored per-chest
   // under it; migration v77 moved those overrides onto these keys.
   'tartaros 10': 8, 'tartaros 15': 60, 'tartaros 20': 225, 'tartaros 25': 450, 'tartaros 30': 700, 'tartaros 35': 1000,
   'elven citadel 10': 4, 'elven citadel 15': 20, 'elven citadel 20': 60, 'elven citadel 25': 250, 'elven citadel 30': 500,
-  // Cursed citadels are still on the pre-rescale values — no override was ever
-  // set for them, so these two are the only crypt/citadel rows here that the
-  // live deployment has not confirmed. Left as they were rather than guessed at.
-  'cursed citadel 20': 20, 'cursed citadel 25': 40,
+  // No 'cursed citadel N': the game names every citadel's gift source
+  // "Level N Citadel" — Cursed is the CHEST (Cursed Citadel Chest), not the
+  // source — so a cursed key never matches a chest since the protocol scan
+  // (Nov 2026). Cursed chests score under the citadel's key; a value of their
+  // own goes on the Cursed Citadel Chest line under that citadel (Dec 11 2026).
   'arena': 10,
   'union reward': 50,
   'jormungandr shop': 25,
