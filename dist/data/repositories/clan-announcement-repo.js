@@ -7,6 +7,10 @@ exports.saveAnnouncement = saveAnnouncement;
 exports.isClanPlayer = isClanPlayer;
 exports.listAnnouncements = listAnnouncements;
 exports.getAnnouncementText = getAnnouncementText;
+exports.listAnnouncementsToRepost = listAnnouncementsToRepost;
+exports.markAnnouncementPosted = markAnnouncementPosted;
+exports.markAnnouncementPostFailed = markAnnouncementPostFailed;
+exports.retryAnnouncementPosts = retryAnnouncementPosts;
 exports.getJournalRead = getJournalRead;
 exports.setJournalRead = setJournalRead;
 /**
@@ -56,6 +60,39 @@ function listAnnouncements(clanId, limit = 50, sinceIso = null) {
 function getAnnouncementText(clanId, entryId) {
     const r = (0, database_js_1.getDb)().prepare('SELECT text FROM clan_announcements WHERE clan_id = ? AND entry_id = ?').get(clanId, entryId);
     return r?.text ?? null;
+}
+/**
+ * The clan's announcements made since `sinceS` (unix s) that are not on
+ * Discord yet and have failed fewer than `maxAttempts` times, oldest first.
+ */
+function listAnnouncementsToRepost(clanId, sinceS, maxAttempts, limit) {
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT entry_id, announced_at, author_player_id, text, discord_attempts, discord_tried_at FROM clan_announcements
+     WHERE clan_id = ? AND announced_at >= ? AND discord_posted_at IS NULL AND discord_attempts < ?
+     ORDER BY announced_at, entry_id LIMIT ?`).all(clanId, sinceS, maxAttempts, limit);
+    const names = (0, game_player_names_js_1.gamePlayerNames)(clanId, [...new Set(rows.map((r) => r.author_player_id).filter((p) => p !== null))]);
+    return rows.filter((r) => r.text.trim()).map((r) => ({
+        entryId: r.entry_id,
+        atMs: r.announced_at * 1000,
+        author: r.author_player_id !== null ? names.get(r.author_player_id)?.name ?? '' : '',
+        text: r.text,
+        attempts: r.discord_attempts,
+        triedAt: r.discord_tried_at,
+    }));
+}
+/** Discord took it: never posted again. */
+function markAnnouncementPosted(clanId, entryId, nowIso) {
+    (0, database_js_1.getDb)().prepare('UPDATE clan_announcements SET discord_posted_at = ? WHERE clan_id = ? AND entry_id = ?').run(nowIso, clanId, entryId);
+}
+/** One more failed post; returns the failures so far. */
+function markAnnouncementPostFailed(clanId, entryId, nowMs) {
+    const r = (0, database_js_1.getDb)().prepare(`UPDATE clan_announcements SET discord_attempts = discord_attempts + 1, discord_tried_at = ?
+     WHERE clan_id = ? AND entry_id = ? RETURNING discord_attempts`).get(nowMs, clanId, entryId);
+    return r?.discord_attempts ?? 0;
+}
+/** Start the tries over for every announcement not on Discord yet (the settings were saved). Returns how many. */
+function retryAnnouncementPosts(clanId) {
+    return (0, database_js_1.getDb)().prepare(`UPDATE clan_announcements SET discord_attempts = 0, discord_tried_at = NULL
+     WHERE clan_id = ? AND discord_posted_at IS NULL AND discord_attempts > 0`).run(clanId).changes;
 }
 function getJournalRead(clanId) {
     const r = (0, database_js_1.getDb)().prepare('SELECT player_id, stop_cursor, resume_cursor, sweep_top, swept_at, checked_at FROM clan_journal_reads WHERE clan_id = ?').get(clanId);

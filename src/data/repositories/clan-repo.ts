@@ -57,6 +57,21 @@ export interface Clan {
    * weekStart). DMs go to the same recipients as the daily digest.
    */
   discordWeeklyDigestEnabled: boolean;
+  /**
+   * Re-post the clan's in-game announcements (read from the scanner account's
+   * journal) to Discord as they arrive (v154, discord/announcement-posts.ts).
+   */
+  discordAnnouncementsEnabled: boolean;
+  /** Where they go; '' = the clan's Discord channel (`discordChannelId`). */
+  discordAnnouncementsChannelId: string;
+  /**
+   * Unix seconds the switch (with Discord itself on) last went on; only
+   * announcements made since then are posted. Null while it never was.
+   */
+  discordAnnouncementsSince: number | null;
+  /** The last re-post attempt (ISO, '' before the first) and its error ('' = it went out). */
+  lastAnnouncementPostAt: string;
+  lastAnnouncementPostError: string;
 
   // ChestTracker per-clan
   ctShareCode: string;
@@ -195,6 +210,11 @@ function rowToClan(row: Record<string, unknown>): Clan {
     discordDailyDigestShareUserId: (row.discord_daily_digest_share_user_id as string) || '',
     discordCommandsEnabled: !!(row.discord_commands_enabled as number),
     discordWeeklyDigestEnabled: !!(row.discord_weekly_digest_enabled as number),
+    discordAnnouncementsEnabled: !!(row.discord_announcements_enabled as number | undefined),
+    discordAnnouncementsChannelId: (row.discord_announcements_channel_id as string | undefined) || '',
+    discordAnnouncementsSince: (row.discord_announcements_since as number | null | undefined) ?? null,
+    lastAnnouncementPostAt: (row.last_announcement_post_at as string | undefined) || '',
+    lastAnnouncementPostError: (row.last_announcement_post_error as string | undefined) || '',
     ctShareCode: (row.ct_share_code as string) || '',
     ctPollIntervalHours: (row.ct_poll_interval_hours as number | null) ?? null,
     ctBackfillWeeks: (row.ct_backfill_weeks as number | null) ?? null,
@@ -495,12 +515,26 @@ export interface DiscordSettings {
   dailyDigestShareUserId: string;
   commandsEnabled: boolean;
   weeklyDigestEnabled: boolean;
+  announcementsEnabled: boolean;
+  /** '' = the clan's Discord channel. */
+  announcementsChannelId: string;
 }
 
-export function setClanDiscordSettings(id: number, s: DiscordSettings): void {
+/**
+ * Save the clan's Discord settings. When announcement re-posting goes on —
+ * the switch itself, or Discord as a whole with the switch already on — its
+ * start moves to `nowMs`: announcements made before it are never posted, so
+ * switching on doesn't flood the channel with the clan's history.
+ */
+export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = Date.now()): void {
   const db = getDb();
+  const announcing = s.enabled && s.announcementsEnabled ? 1 : 0;
+  // SET expressions read the row as it was, so the CASE sees the old switches.
   db.prepare(`
     UPDATE clans SET
+      discord_announcements_since = CASE
+        WHEN ? = 1 AND (discord_enabled = 0 OR discord_announcements_enabled = 0 OR discord_announcements_since IS NULL) THEN ?
+        ELSE discord_announcements_since END,
       discord_enabled = ?,
       discord_token = ?,
       discord_channel_id = ?,
@@ -510,9 +544,13 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings): void {
       discord_daily_digest_enabled = ?,
       discord_daily_digest_share_user_id = ?,
       discord_commands_enabled = ?,
-      discord_weekly_digest_enabled = ?
+      discord_weekly_digest_enabled = ?,
+      discord_announcements_enabled = ?,
+      discord_announcements_channel_id = ?
     WHERE id = ?
   `).run(
+    announcing,
+    Math.floor(nowMs / 1000),
     s.enabled ? 1 : 0,
     s.token,
     s.channelId,
@@ -523,8 +561,16 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings): void {
     s.dailyDigestShareUserId,
     s.commandsEnabled ? 1 : 0,
     s.weeklyDigestEnabled ? 1 : 0,
+    s.announcementsEnabled ? 1 : 0,
+    s.announcementsChannelId,
     id,
   );
+}
+
+/** The last announcement re-post attempt, for the clan card: error '' = it went out. */
+export function setClanAnnouncementPostStatus(id: number, status: { at: string; error: string }): void {
+  getDb().prepare('UPDATE clans SET last_announcement_post_at = ?, last_announcement_post_error = ? WHERE id = ?')
+    .run(status.at, status.error, id);
 }
 
 export interface ChestTrackerSettings {

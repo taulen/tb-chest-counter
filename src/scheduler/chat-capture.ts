@@ -244,13 +244,23 @@ async function readSharedReports(clanId: number, chat: ClanChat): Promise<void> 
  * token (clan-announcements.ts) — never from chat links. Never pauses polling.
  */
 async function readAnnouncements(clanId: number, chat: ClanChat): Promise<void> {
-  if (!chat.journalToken) return;
+  if (chat.journalToken) {
+    try {
+      const r = await readJournalAnnouncements(clanId, chat.journalToken);
+      if (r.tokenBad) chat.journalToken = null;
+      if (r.note) log.info(`Clan #${clanId} ${r.note}`);
+    } catch (err) {
+      log.warn({ noAlert: true }, `Clan #${clanId}: announcements not read this time: ${String(err)}`);
+    }
+  }
+  // Re-posted to Discord when the clan has it on (discord/announcement-posts.ts):
+  // what this read brought, and any post still waiting out a failure. Loaded
+  // lazily, as the scan loop does: the bot's module graph reaches the web routes.
   try {
-    const r = await readJournalAnnouncements(clanId, chat.journalToken);
-    if (r.tokenBad) chat.journalToken = null;
-    if (r.note) log.info(`Clan #${clanId} ${r.note}`);
+    const { postClanAnnouncements } = await import('../discord/bot.js');
+    await postClanAnnouncements(clanId);
   } catch (err) {
-    log.warn({ noAlert: true }, `Clan #${clanId}: announcements not read this time: ${String(err)}`);
+    log.warn({ noAlert: true }, `Clan #${clanId}: announcements not posted to Discord this time: ${String(err)}`);
   }
 }
 

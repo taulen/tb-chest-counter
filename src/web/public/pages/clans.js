@@ -404,6 +404,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         // normalises) a comma-separated list.
         dailyDigestShareUserId: readRecipientIds(el, clanId).join(', '),
         commandsEnabled: el.querySelector(`#clan-discord-cmds-${clanId}`).checked,
+        announcementsEnabled: el.querySelector(`#clan-discord-ann-${clanId}`).checked,
+        announcementsChannelId: el.querySelector(`#clan-discord-ann-channel-${clanId}`).value,
       };
       // Strip the token field if blank — keeps the existing token in the DB.
       if (!body.token) delete body.token;
@@ -457,6 +459,16 @@ export async function renderClans(el, refreshClanIndicator, requested) {
           : t('DM test failed: {error}', { error: j.error || t('unknown') }), t('Digest DM test'));
       } catch {
         notify(t('DM test failed.'), t('Digest DM test'));
+      }
+    } else if (action === 'clan-discord-announcement-test' && clanId) {
+      try {
+        const r = await fetch(`/api/clans/${clanId}/discord/announcement-test`, { method: 'POST' });
+        const j = await r.json();
+        notify(j.ok
+          ? (j.message || t('Announcement posted.'))
+          : t('Test failed: {error}', { error: j.error || t('unknown') }), t('Announcement test'));
+      } catch {
+        notify(t('Test failed.'), t('Announcement test'));
       }
     } else if (action === 'clan-ct-save' && clanId) {
       const body = {
@@ -726,6 +738,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
       // the dropdowns exist to prevent.
       const channel = el.querySelector(`#clan-discord-channel-${clanId}`);
       if (channel) channel.value = '';
+      const annChannel = el.querySelector(`#clan-discord-ann-channel-${clanId}`);
+      if (annChannel) annChannel.value = '';
       await loadDiscordDirectory(el, clanId, target.value || undefined);
     } else if (action === 'clan-discord-add-recipient') {
       const picked = target.value;
@@ -906,6 +920,24 @@ function renderWeeklyDigestStatus(clan) {
   `;
 }
 
+/** The announcement re-posts' line: the last attempt, ✓ or ⚠ with its error. */
+function renderAnnouncementPostStatus(clan) {
+  if (!clan.discordEnabled || !clan.discordAnnouncementsEnabled) return '';
+  if (!clan.lastAnnouncementPostAt) {
+    return `<p class="muted-copy digest-status-line">${t('Announcements: none posted yet — the next new one goes out once the site reads it from the game.')}</p>`;
+  }
+  const when = formatRelativeTime(clan.lastAnnouncementPostAt);
+  if (!clan.lastAnnouncementPostError) {
+    return `<p class="digest-status-line"><span class="chest-type uncommon">${t('Last announcement posted: ✓ {when}', { when: escapeHtml(when) })}</span></p>`;
+  }
+  return `
+    <p class="digest-status-line">
+      <span class="chest-type common">${t('Last announcement post: ⚠ {when}', { when: escapeHtml(when) })}</span>
+    </p>
+    <ul class="muted-copy digest-status-errors"><li>${escapeHtml(clan.lastAnnouncementPostError)}</li></ul>
+  `;
+}
+
 // Three states: never signed in, signed in but cookies expired (needs
 // re-auth), and signed in with valid-looking cookies. The middle state
 // only flips on when a scan or the session check saw the saved session
@@ -965,14 +997,14 @@ const discordManualMode = new Set();
  * One Server/Channel field: a <select> of names, or a plain text input when
  * `entries` is null (manual mode, or nothing loaded from Discord yet).
  */
-function renderDiscordPicker(clanId, kind, storedValue, entries, placeholder) {
+function renderDiscordPicker(clanId, kind, storedValue, entries, placeholder, noneLabel = t('— none —')) {
   const id = `clan-discord-${kind}-${clanId}`;
   const value = storedValue || '';
   if (!entries) {
     return `<input id="${id}" class="input" type="text" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}">`;
   }
   const known = entries.some((e) => e.id === value);
-  let options = `<option value=""${value ? '' : ' selected'}>${t('— none —')}</option>`;
+  let options = `<option value=""${value ? '' : ' selected'}>${noneLabel}</option>`;
   // A configured id the list doesn't contain still has to be selectable, or
   // opening the page would silently clear it on the next save.
   if (value && !known) {
@@ -994,8 +1026,13 @@ function renderDiscordPicker(clanId, kind, storedValue, entries, placeholder) {
 }
 
 function pickerLabel(kind, entry) {
-  if (kind === 'channel') return `#${entry.name}`;
+  if (kind === 'channel' || kind === 'ann-channel') return `#${entry.name}`;
   return entry.name;
+}
+
+/** The announcements channel: blank posts them to the clan's channel above. */
+function annChannelPickerHtml(clanId, value, channels) {
+  return renderDiscordPicker(clanId, 'ann-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
 }
 
 // ─── Digest DM recipients: one input per person ───
@@ -1091,6 +1128,11 @@ function syncDiscordPickers(el, clanId) {
   // channels that cannot receive this clan's messages.
   const channels = dir && dir.guildId && dir.guildId === guildValue ? dir.channels : null;
   channelField.innerHTML = renderDiscordPicker(clanId, 'channel', channelValue, channels, t('Channel ID'));
+  const annField = el.querySelector(`#clan-discord-ann-channel-field-${clanId}`);
+  if (annField) {
+    const annValue = el.querySelector(`#clan-discord-ann-channel-${clanId}`)?.value ?? '';
+    annField.innerHTML = annChannelPickerHtml(clanId, annValue, channels);
+  }
   const memberField = el.querySelector(`#clan-discord-member-field-${clanId}`);
   if (memberField) {
     const forThisGuild = dir && dir.guildId && dir.guildId === guildValue ? dir : null;
@@ -1333,6 +1375,13 @@ ${battleReportsSectionHtml(clan.id)}
         </div>
         <p class="muted-copy mt-4 hint-text">${t("The weekly digest follows this clan's <strong>Week</strong> setting — currently <strong>{week}</strong> — and goes out with the daily one, after the first scan once the week has ended.", { week: `<span id="clan-week-current-${clan.id}">${escapeHtml(weekStartLabel(clan.weekStart))}</span>` })}</p>
         <div class="inline-form-row mt-8">
+          <div><label class="checkbox-row"><input type="checkbox" id="clan-discord-ann-${clan.id}" ${clan.discordAnnouncementsEnabled ? 'checked' : ''}> ${t('Re-post in-game announcements')}</label></div>
+          <div class="form-row-grow"><label>${t('Announcements channel')}</label>
+            <div id="clan-discord-ann-channel-field-${clan.id}">${annChannelPickerHtml(clan.id, clan.discordAnnouncementsChannelId, cachedChannels)}</div>
+          </div>
+        </div>
+        <p class="muted-copy mt-4 hint-text">${t('Each clan announcement the site reads from the game (<strong>My Clan → Announcements</strong>) is posted there once, as the leaders wrote it — only those made after this is switched on. The bot needs <strong>Send Messages</strong> and <strong>Embed Links</strong> in that channel.')}</p>
+        <div class="inline-form-row mt-8">
           <div class="form-row-grow">
             <label>${t('Digest DM recipients (optional)')}</label>
             <div id="clan-discord-recipients-${clan.id}" class="digest-recipient-list">${renderRecipientRows(clan.id, clan.discordDailyDigestShareUserId)}</div>
@@ -1357,8 +1406,10 @@ ${battleReportsSectionHtml(clan.id)}
           <button class="btn btn-primary" data-action="clan-discord-save" data-clan-id="${clan.id}">${t('Save Discord')}</button>
           <button class="btn" data-action="clan-discord-test" data-clan-id="${clan.id}">${t('Send test message')}</button>
           <button class="btn" data-action="clan-discord-digest-dm-test" data-clan-id="${clan.id}" title="${t("Save first, then send a DM with today's data so far to verify delivery")}">${t('Send test DM')}</button>
+          <button class="btn" data-action="clan-discord-announcement-test" data-clan-id="${clan.id}" title="${t('Save first, then post the newest announcement to its channel, marked as a test')}">${t('Test announcement post')}</button>
         </div>
         ${renderDigestStatus(clan)}
+        ${renderAnnouncementPostStatus(clan)}
         </div>
         </section>
         <section class="clan-section">

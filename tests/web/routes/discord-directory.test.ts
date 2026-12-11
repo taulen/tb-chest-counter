@@ -94,6 +94,8 @@ function configureClan1(guildId: string): void {
     weeklyDigestEnabled: false,
     dailyDigestShareUserId: '',
     commandsEnabled: false,
+    announcementsEnabled: false,
+    announcementsChannelId: '',
   });
 }
 

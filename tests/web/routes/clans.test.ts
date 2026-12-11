@@ -172,6 +172,21 @@ describe('clans router — baseline coverage for Phase B1 split', () => {
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);
     });
+
+    it('saves the announcement re-post switch and channel, and keeps them when a save leaves them out', async () => {
+      await request(app).put('/api/clans/1/discord')
+        .send({ enabled: true, channelId: '12345', announcementsEnabled: true, announcementsChannelId: ' 777 ' });
+      const read = async () => (await request(app).get('/api/clans')).body.clans.find((c: { id: number }) => c.id === 1);
+      let c = await read();
+      expect(c.discordAnnouncementsEnabled).toBe(true);
+      expect(c.discordAnnouncementsChannelId).toBe('777');
+      expect(typeof c.discordAnnouncementsSince).toBe('number');
+
+      await request(app).put('/api/clans/1/discord').send({ enabled: true, channelId: '12345' });
+      c = await read();
+      expect(c.discordAnnouncementsEnabled).toBe(true);
+      expect(c.discordAnnouncementsChannelId).toBe('777');
+    });
   });
 
   describe('POST /api/clans/:clanId/discord/test', () => {

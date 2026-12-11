@@ -5,7 +5,8 @@ import {
 } from '../../../data/repositories/clan-repo.js';
 import { logAction } from '../../../data/repositories/user-repo.js';
 import { requireClanAdmin } from '../../middleware/auth.js';
-import { reloadClanBot, sendClanTestMessage, sendClanDigestDmTest, isClanBotConnected } from '../../../discord/bot.js';
+import { reloadClanBot, sendClanTestMessage, sendClanDigestDmTest, sendClanAnnouncementTest, isClanBotConnected } from '../../../discord/bot.js';
+import { retryAnnouncementPosts } from '../../../data/repositories/clan-announcement-repo.js';
 import { normalizeDigestRecipients } from '../../../discord/digest-recipients.js';
 import { fetchDiscordDirectory, fetchBotGuilds, describeDiscordError } from '../../../discord/directory.js';
 import { loadConfig } from '../../../config/index.js';
@@ -57,7 +58,16 @@ export function createDiscordRouter(): Router {
       dailyDigestShareUserId: digestShareUserId,
       commandsEnabled: body.commandsEnabled ?? existing.discordCommandsEnabled,
       weeklyDigestEnabled: body.weeklyDigestEnabled ?? existing.discordWeeklyDigestEnabled,
+      announcementsEnabled: typeof body.announcementsEnabled === 'boolean'
+        ? body.announcementsEnabled
+        : existing.discordAnnouncementsEnabled,
+      announcementsChannelId: typeof body.announcementsChannelId === 'string'
+        ? body.announcementsChannelId.trim()
+        : existing.discordAnnouncementsChannelId,
     });
+    // A save is how a channel or permission gets fixed: announcements that
+    // failed to post, or were given up on, are tried again from scratch.
+    retryAnnouncementPosts(id);
     logAction(req.user!.id, 'clan.discord.update', { clanId: id });
 
     // Reply now — settings are persisted. The Discord client lifecycle
@@ -107,6 +117,22 @@ export function createDiscordRouter(): Router {
       return;
     }
     res.status(400).json({ error: result.error || 'DM test failed' });
+  });
+
+  /**
+   * Post the clan's newest in-game announcement to the channel announcements
+   * go to, marked as a test — the saved settings, nothing recorded. Shows
+   * what a re-post looks like and that the bot may post there, without
+   * waiting for the leaders' next announcement.
+   */
+  router.post('/:clanId/discord/announcement-test', requireClanAdmin, async (req, res) => {
+    const id = req.parsedClanId!;
+    const result = await sendClanAnnouncementTest(id);
+    if (result.ok) {
+      res.json({ ok: true, message: result.message });
+      return;
+    }
+    res.status(400).json({ error: result.error || 'Announcement test failed' });
   });
 
   /**

@@ -8,6 +8,8 @@ import {
   formatWeeklyDigestShareText,
 } from './embeds.js';
 import { parseDigestRecipients } from './digest-recipients.js';
+import { announcementEmbed, repostAnnouncements } from './announcement-posts.js';
+import { listAnnouncements } from '../data/repositories/clan-announcement-repo.js';
 import * as chestRepo from '../data/repositories/chest-repo.js';
 import * as sessionRepo from '../data/repositories/session-repo.js';
 import {
@@ -46,6 +48,12 @@ interface ClanCtx {
   digestEnabled: boolean;
   /** Weekly digest after the rollover that ends the clan's week. */
   weeklyDigestEnabled: boolean;
+  /** Re-post the clan's in-game announcements (announcement-posts.ts). */
+  announcementsEnabled: boolean;
+  /** '' = channelId. */
+  announcementsChannelId: string;
+  /** Unix s the switch went on; only announcements since then are posted. */
+  announcementsSince: number | null;
   digestShareUserIds: string[];
   digestUtcHour: number;
   digestTimer: ReturnType<typeof setTimeout> | null;
@@ -124,6 +132,8 @@ async function ensureClient(token: string): Promise<SharedClient> {
       } catch (err) {
         log.error(`Clan #${c.clanId}: digest catch-up failed: ${String(err)}`);
       }
+      // Announcements that came while the gateway was down.
+      await postClanAnnouncements(c.clanId);
     }
   });
 
@@ -252,6 +262,9 @@ async function startBotForClan(clan: Clan, gameDayRolloverUtcHour: number): Prom
     commandsEnabled: clan.discordCommandsEnabled,
     digestEnabled: clan.discordDailyDigestEnabled,
     weeklyDigestEnabled: clan.discordWeeklyDigestEnabled,
+    announcementsEnabled: clan.discordAnnouncementsEnabled,
+    announcementsChannelId: clan.discordAnnouncementsChannelId.trim(),
+    announcementsSince: clan.discordAnnouncementsSince,
     digestShareUserIds: parseDigestRecipients(clan.discordDailyDigestShareUserId),
     digestUtcHour: gameDayRolloverUtcHour,
     digestTimer: null,
@@ -279,6 +292,7 @@ async function startBotForClan(clan: Clan, gameDayRolloverUtcHour: number): Prom
     } catch (err) {
       log.error(`Clan #${clan.id}: digest catch-up failed: ${String(err)}`);
     }
+    await postClanAnnouncements(clan.id);
   }
 
   scheduleNextDigest(clan.id);
@@ -396,6 +410,9 @@ export async function reloadClanBot(clanId: number, gameDayRolloverUtcHour: numb
     existing.commandsEnabled = clan.discordCommandsEnabled;
     existing.digestEnabled = clan.discordDailyDigestEnabled;
     existing.weeklyDigestEnabled = clan.discordWeeklyDigestEnabled;
+    existing.announcementsEnabled = clan.discordAnnouncementsEnabled;
+    existing.announcementsChannelId = clan.discordAnnouncementsChannelId.trim();
+    existing.announcementsSince = clan.discordAnnouncementsSince;
     existing.digestShareUserIds = parseDigestRecipients(clan.discordDailyDigestShareUserId);
     existing.digestUtcHour = gameDayRolloverUtcHour;
 
@@ -411,6 +428,8 @@ export async function reloadClanBot(clanId: number, gameDayRolloverUtcHour: numb
     }
     scheduleNextDigest(clanId);
     log.info(`Clan #${clanId}: Discord settings applied in place (token unchanged, no reconnect)`);
+    // A fixed channel or permission: what waited goes out now.
+    await postClanAnnouncements(clanId);
     return;
   }
 
@@ -449,6 +468,76 @@ export async function postScanReport(clanId: number, result: ScanResult): Promis
     }
   } catch (err) {
     log.error(`Clan #${clanId}: failed to post scan report: ${String(err)}`);
+  }
+}
+
+/** Where a clan's announcements go: their own channel, else the clan's. */
+function announcementsChannelOf(ctx: ClanCtx): string {
+  return ctx.announcementsChannelId || ctx.channelId;
+}
+
+/** A channel the bot can post in, or an error saying why not. */
+async function fetchPostableChannel(shared: SharedClient, channelId: string) {
+  const channel = await shared.client.channels.fetch(channelId);
+  if (!channel || !channel.isSendable()) {
+    throw new Error(`Channel ${channelId} not found or not a text channel — check it and that the bot has access.`);
+  }
+  return channel;
+}
+
+/**
+ * Post the clan's new in-game announcements to Discord (announcement-
+ * posts.ts) when the clan has the switch on and the bot is connected. Called
+ * by the between-scans chat poll after each journal read, and when the bot
+ * connects or its settings are saved. Never throws.
+ */
+export async function postClanAnnouncements(clanId: number): Promise<void> {
+  const ctx = clans.get(clanId);
+  if (!ctx || !ctx.announcementsEnabled || ctx.announcementsSince === null) return;
+  const channelId = announcementsChannelOf(ctx);
+  if (!channelId) return;
+  const shared = clients.get(ctx.token);
+  if (!shared || !shared.ready) return;
+  await repostAnnouncements(clanId, ctx.announcementsSince, {
+    send: async (a) => {
+      const channel = await fetchPostableChannel(shared, channelId);
+      await channel.send({ embeds: [announcementEmbed(a, ctx.clanName)], allowedMentions: { parse: [] } });
+    },
+  });
+}
+
+/**
+ * Post the clan's newest announcement as a test, to the channel announcements
+ * go to — from the saved settings. Marks nothing: the real post still follows
+ * the switch.
+ */
+export async function sendClanAnnouncementTest(clanId: number): Promise<{ ok: boolean; error?: string; message?: string }> {
+  const ctx = clans.get(clanId);
+  if (!ctx) {
+    return { ok: false, error: 'Discord bot is not running for this clan. Enable it and save first.' };
+  }
+  const channelId = announcementsChannelOf(ctx);
+  if (!channelId) {
+    return { ok: false, error: 'No channel configured for announcements. Pick one and save first.' };
+  }
+  const shared = clients.get(ctx.token);
+  if (!shared || !shared.ready) {
+    return { ok: false, error: 'Discord client is not connected yet. Try again in a few seconds.' };
+  }
+  const latest = listAnnouncements(clanId, 1)[0];
+  if (!latest) {
+    return { ok: false, error: 'No announcement has been read from the game for this clan yet.' };
+  }
+  try {
+    const channel = await fetchPostableChannel(shared, channelId);
+    await channel.send({
+      embeds: [announcementEmbed({ atMs: Date.parse(latest.at), author: latest.author, text: latest.text }, ctx.clanName, { test: true })],
+      allowedMentions: { parse: [] },
+    });
+    const where = 'name' in channel && channel.name ? `#${channel.name}` : `channel ${channelId}`;
+    return { ok: true, message: `Posted the latest announcement (${latest.at.slice(0, 10)}) to ${where}.` };
+  } catch (err) {
+    return { ok: false, error: shortenError(err) };
   }
 }
 

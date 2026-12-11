@@ -39,6 +39,8 @@ exports.startClanBot = startClanBot;
 exports.reloadClanBot = reloadClanBot;
 exports.stopAllBots = stopAllBots;
 exports.postScanReport = postScanReport;
+exports.postClanAnnouncements = postClanAnnouncements;
+exports.sendClanAnnouncementTest = sendClanAnnouncementTest;
 exports.sendClanDigestDmTest = sendClanDigestDmTest;
 exports.isClanBotConnected = isClanBotConnected;
 exports.postReauthRequiredNotice = postReauthRequiredNotice;
@@ -49,6 +51,8 @@ const discord_js_1 = require("discord.js");
 const commands_js_1 = require("./commands.js");
 const embeds_js_1 = require("./embeds.js");
 const digest_recipients_js_1 = require("./digest-recipients.js");
+const announcement_posts_js_1 = require("./announcement-posts.js");
+const clan_announcement_repo_js_1 = require("../data/repositories/clan-announcement-repo.js");
 const chestRepo = __importStar(require("../data/repositories/chest-repo.js"));
 const sessionRepo = __importStar(require("../data/repositories/session-repo.js"));
 const clan_repo_js_1 = require("../data/repositories/clan-repo.js");
@@ -102,6 +106,8 @@ async function ensureClient(token) {
             catch (err) {
                 log.error(`Clan #${c.clanId}: digest catch-up failed: ${String(err)}`);
             }
+            // Announcements that came while the gateway was down.
+            await postClanAnnouncements(c.clanId);
         }
     });
     client.on('interactionCreate', async (interaction) => {
@@ -219,6 +225,9 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
         commandsEnabled: clan.discordCommandsEnabled,
         digestEnabled: clan.discordDailyDigestEnabled,
         weeklyDigestEnabled: clan.discordWeeklyDigestEnabled,
+        announcementsEnabled: clan.discordAnnouncementsEnabled,
+        announcementsChannelId: clan.discordAnnouncementsChannelId.trim(),
+        announcementsSince: clan.discordAnnouncementsSince,
         digestShareUserIds: (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId),
         digestUtcHour: gameDayRolloverUtcHour,
         digestTimer: null,
@@ -246,6 +255,7 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
         catch (err) {
             log.error(`Clan #${clan.id}: digest catch-up failed: ${String(err)}`);
         }
+        await postClanAnnouncements(clan.id);
     }
     scheduleNextDigest(clan.id);
 }
@@ -359,6 +369,9 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         existing.commandsEnabled = clan.discordCommandsEnabled;
         existing.digestEnabled = clan.discordDailyDigestEnabled;
         existing.weeklyDigestEnabled = clan.discordWeeklyDigestEnabled;
+        existing.announcementsEnabled = clan.discordAnnouncementsEnabled;
+        existing.announcementsChannelId = clan.discordAnnouncementsChannelId.trim();
+        existing.announcementsSince = clan.discordAnnouncementsSince;
         existing.digestShareUserIds = (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId);
         existing.digestUtcHour = gameDayRolloverUtcHour;
         // Commands may have been toggled or the guild changed; the digest
@@ -374,6 +387,8 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         }
         scheduleNextDigest(clanId);
         log.info(`Clan #${clanId}: Discord settings applied in place (token unchanged, no reconnect)`);
+        // A fixed channel or permission: what waited goes out now.
+        await postClanAnnouncements(clanId);
         return;
     }
     // New clan, or the token changed → full restart with a fresh login.
@@ -412,6 +427,76 @@ async function postScanReport(clanId, result) {
     }
     catch (err) {
         log.error(`Clan #${clanId}: failed to post scan report: ${String(err)}`);
+    }
+}
+/** Where a clan's announcements go: their own channel, else the clan's. */
+function announcementsChannelOf(ctx) {
+    return ctx.announcementsChannelId || ctx.channelId;
+}
+/** A channel the bot can post in, or an error saying why not. */
+async function fetchPostableChannel(shared, channelId) {
+    const channel = await shared.client.channels.fetch(channelId);
+    if (!channel || !channel.isSendable()) {
+        throw new Error(`Channel ${channelId} not found or not a text channel — check it and that the bot has access.`);
+    }
+    return channel;
+}
+/**
+ * Post the clan's new in-game announcements to Discord (announcement-
+ * posts.ts) when the clan has the switch on and the bot is connected. Called
+ * by the between-scans chat poll after each journal read, and when the bot
+ * connects or its settings are saved. Never throws.
+ */
+async function postClanAnnouncements(clanId) {
+    const ctx = clans.get(clanId);
+    if (!ctx || !ctx.announcementsEnabled || ctx.announcementsSince === null)
+        return;
+    const channelId = announcementsChannelOf(ctx);
+    if (!channelId)
+        return;
+    const shared = clients.get(ctx.token);
+    if (!shared || !shared.ready)
+        return;
+    await (0, announcement_posts_js_1.repostAnnouncements)(clanId, ctx.announcementsSince, {
+        send: async (a) => {
+            const channel = await fetchPostableChannel(shared, channelId);
+            await channel.send({ embeds: [(0, announcement_posts_js_1.announcementEmbed)(a, ctx.clanName)], allowedMentions: { parse: [] } });
+        },
+    });
+}
+/**
+ * Post the clan's newest announcement as a test, to the channel announcements
+ * go to — from the saved settings. Marks nothing: the real post still follows
+ * the switch.
+ */
+async function sendClanAnnouncementTest(clanId) {
+    const ctx = clans.get(clanId);
+    if (!ctx) {
+        return { ok: false, error: 'Discord bot is not running for this clan. Enable it and save first.' };
+    }
+    const channelId = announcementsChannelOf(ctx);
+    if (!channelId) {
+        return { ok: false, error: 'No channel configured for announcements. Pick one and save first.' };
+    }
+    const shared = clients.get(ctx.token);
+    if (!shared || !shared.ready) {
+        return { ok: false, error: 'Discord client is not connected yet. Try again in a few seconds.' };
+    }
+    const latest = (0, clan_announcement_repo_js_1.listAnnouncements)(clanId, 1)[0];
+    if (!latest) {
+        return { ok: false, error: 'No announcement has been read from the game for this clan yet.' };
+    }
+    try {
+        const channel = await fetchPostableChannel(shared, channelId);
+        await channel.send({
+            embeds: [(0, announcement_posts_js_1.announcementEmbed)({ atMs: Date.parse(latest.at), author: latest.author, text: latest.text }, ctx.clanName, { test: true })],
+            allowedMentions: { parse: [] },
+        });
+        const where = 'name' in channel && channel.name ? `#${channel.name}` : `channel ${channelId}`;
+        return { ok: true, message: `Posted the latest announcement (${latest.at.slice(0, 10)}) to ${where}.` };
+    }
+    catch (err) {
+        return { ok: false, error: shortenError(err) };
     }
 }
 /**

@@ -3253,6 +3253,35 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    // Clan announcements re-posted to Discord (Dec 11 2026,
+    // discord/announcement-posts.ts; docs/battle-reports.md → Re-posted to
+    // Discord). Per clan, opt-in:
+    //   clans.discord_announcements_enabled     the switch
+    //   clans.discord_announcements_channel_id  '' = the clan's Discord channel
+    //   clans.discord_announcements_since       unix s the switch last went on:
+    //                                           only announcements made since
+    //                                           then are posted
+    //   clans.last_announcement_post_at/_error  the last attempt, for the card
+    // and per announcement, its post: when it went out (NULL = not yet), the
+    // tries and the last one's time (epoch ms) for the back-off.
+    // Guarded: runMigrations may replay this.
+    version: 154,
+    run: (database): void => {
+      const add = (table: string, column: string, ddl: string): void => {
+        const cols = database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (!cols.some((c) => c.name === column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+      };
+      add('clans', 'discord_announcements_enabled', 'INTEGER NOT NULL DEFAULT 0');
+      add('clans', 'discord_announcements_channel_id', "TEXT NOT NULL DEFAULT ''");
+      add('clans', 'discord_announcements_since', 'INTEGER');
+      add('clans', 'last_announcement_post_at', "TEXT NOT NULL DEFAULT ''");
+      add('clans', 'last_announcement_post_error', "TEXT NOT NULL DEFAULT ''");
+      add('clan_announcements', 'discord_posted_at', 'TEXT');
+      add('clan_announcements', 'discord_attempts', 'INTEGER NOT NULL DEFAULT 0');
+      add('clan_announcements', 'discord_tried_at', 'INTEGER');
+    },
+  },
 ];
 
 /**

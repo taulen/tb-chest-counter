@@ -69,6 +69,65 @@ export function getAnnouncementText(clanId: number, entryId: string): string | n
   return r?.text ?? null;
 }
 
+// ── Re-posted to Discord (v154, discord/announcement-posts.ts) ─────────────
+
+export interface AnnouncementToRepost {
+  entryId: string;
+  /** When it was announced (epoch ms). */
+  atMs: number;
+  /** Its author's name ('' when the clan doesn't know them). */
+  author: string;
+  text: string;
+  /** Failed posts so far, and when the last one was tried (epoch ms). */
+  attempts: number;
+  triedAt: number | null;
+}
+
+/**
+ * The clan's announcements made since `sinceS` (unix s) that are not on
+ * Discord yet and have failed fewer than `maxAttempts` times, oldest first.
+ */
+export function listAnnouncementsToRepost(clanId: number, sinceS: number, maxAttempts: number, limit: number): AnnouncementToRepost[] {
+  const rows = getDb().prepare(
+    `SELECT entry_id, announced_at, author_player_id, text, discord_attempts, discord_tried_at FROM clan_announcements
+     WHERE clan_id = ? AND announced_at >= ? AND discord_posted_at IS NULL AND discord_attempts < ?
+     ORDER BY announced_at, entry_id LIMIT ?`,
+  ).all(clanId, sinceS, maxAttempts, limit) as Array<{
+    entry_id: string; announced_at: number; author_player_id: number | null; text: string; discord_attempts: number; discord_tried_at: number | null;
+  }>;
+  const names = gamePlayerNames(clanId, [...new Set(rows.map((r) => r.author_player_id).filter((p): p is number => p !== null))]);
+  return rows.filter((r) => r.text.trim()).map((r) => ({
+    entryId: r.entry_id,
+    atMs: r.announced_at * 1000,
+    author: r.author_player_id !== null ? names.get(r.author_player_id)?.name ?? '' : '',
+    text: r.text,
+    attempts: r.discord_attempts,
+    triedAt: r.discord_tried_at,
+  }));
+}
+
+/** Discord took it: never posted again. */
+export function markAnnouncementPosted(clanId: number, entryId: string, nowIso: string): void {
+  getDb().prepare('UPDATE clan_announcements SET discord_posted_at = ? WHERE clan_id = ? AND entry_id = ?').run(nowIso, clanId, entryId);
+}
+
+/** One more failed post; returns the failures so far. */
+export function markAnnouncementPostFailed(clanId: number, entryId: string, nowMs: number): number {
+  const r = getDb().prepare(
+    `UPDATE clan_announcements SET discord_attempts = discord_attempts + 1, discord_tried_at = ?
+     WHERE clan_id = ? AND entry_id = ? RETURNING discord_attempts`,
+  ).get(nowMs, clanId, entryId) as { discord_attempts: number } | undefined;
+  return r?.discord_attempts ?? 0;
+}
+
+/** Start the tries over for every announcement not on Discord yet (the settings were saved). Returns how many. */
+export function retryAnnouncementPosts(clanId: number): number {
+  return getDb().prepare(
+    `UPDATE clan_announcements SET discord_attempts = 0, discord_tried_at = NULL
+     WHERE clan_id = ? AND discord_posted_at IS NULL AND discord_attempts > 0`,
+  ).run(clanId).changes;
+}
+
 // ── How far the scanner account's journal was read ─────────────────────────
 
 /**

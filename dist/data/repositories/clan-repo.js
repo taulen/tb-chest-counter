@@ -26,6 +26,7 @@ exports.clanCalendarRealm = clanCalendarRealm;
 exports.getClanAncientDefaults = getClanAncientDefaults;
 exports.setClanAncientDefaults = setClanAncientDefaults;
 exports.setClanDiscordSettings = setClanDiscordSettings;
+exports.setClanAnnouncementPostStatus = setClanAnnouncementPostStatus;
 exports.setClanLastDigestStatus = setClanLastDigestStatus;
 exports.setClanLastWeeklyDigestStatus = setClanLastWeeklyDigestStatus;
 exports.markClanNeedsReauth = markClanNeedsReauth;
@@ -95,6 +96,11 @@ function rowToClan(row) {
         discordDailyDigestShareUserId: row.discord_daily_digest_share_user_id || '',
         discordCommandsEnabled: !!row.discord_commands_enabled,
         discordWeeklyDigestEnabled: !!row.discord_weekly_digest_enabled,
+        discordAnnouncementsEnabled: !!row.discord_announcements_enabled,
+        discordAnnouncementsChannelId: row.discord_announcements_channel_id || '',
+        discordAnnouncementsSince: row.discord_announcements_since ?? null,
+        lastAnnouncementPostAt: row.last_announcement_post_at || '',
+        lastAnnouncementPostError: row.last_announcement_post_error || '',
         ctShareCode: row.ct_share_code || '',
         ctPollIntervalHours: row.ct_poll_interval_hours ?? null,
         ctBackfillWeeks: row.ct_backfill_weeks ?? null,
@@ -325,10 +331,21 @@ function getClanAncientDefaults(id) {
 function setClanAncientDefaults(id, value) {
     (0, database_js_1.getDb)().prepare('UPDATE clans SET ancient_planner_defaults = ? WHERE id = ?').run(JSON.stringify(value), id);
 }
-function setClanDiscordSettings(id, s) {
+/**
+ * Save the clan's Discord settings. When announcement re-posting goes on —
+ * the switch itself, or Discord as a whole with the switch already on — its
+ * start moves to `nowMs`: announcements made before it are never posted, so
+ * switching on doesn't flood the channel with the clan's history.
+ */
+function setClanDiscordSettings(id, s, nowMs = Date.now()) {
     const db = (0, database_js_1.getDb)();
+    const announcing = s.enabled && s.announcementsEnabled ? 1 : 0;
+    // SET expressions read the row as it was, so the CASE sees the old switches.
     db.prepare(`
     UPDATE clans SET
+      discord_announcements_since = CASE
+        WHEN ? = 1 AND (discord_enabled = 0 OR discord_announcements_enabled = 0 OR discord_announcements_since IS NULL) THEN ?
+        ELSE discord_announcements_since END,
       discord_enabled = ?,
       discord_token = ?,
       discord_channel_id = ?,
@@ -338,9 +355,16 @@ function setClanDiscordSettings(id, s) {
       discord_daily_digest_enabled = ?,
       discord_daily_digest_share_user_id = ?,
       discord_commands_enabled = ?,
-      discord_weekly_digest_enabled = ?
+      discord_weekly_digest_enabled = ?,
+      discord_announcements_enabled = ?,
+      discord_announcements_channel_id = ?
     WHERE id = ?
-  `).run(s.enabled ? 1 : 0, s.token, s.channelId, s.guildId, s.scanReportsEnabled ? 1 : 0, s.onlyNewChests ? 1 : 0, s.dailyDigestEnabled ? 1 : 0, s.dailyDigestShareUserId, s.commandsEnabled ? 1 : 0, s.weeklyDigestEnabled ? 1 : 0, id);
+  `).run(announcing, Math.floor(nowMs / 1000), s.enabled ? 1 : 0, s.token, s.channelId, s.guildId, s.scanReportsEnabled ? 1 : 0, s.onlyNewChests ? 1 : 0, s.dailyDigestEnabled ? 1 : 0, s.dailyDigestShareUserId, s.commandsEnabled ? 1 : 0, s.weeklyDigestEnabled ? 1 : 0, s.announcementsEnabled ? 1 : 0, s.announcementsChannelId, id);
+}
+/** The last announcement re-post attempt, for the clan card: error '' = it went out. */
+function setClanAnnouncementPostStatus(id, status) {
+    (0, database_js_1.getDb)().prepare('UPDATE clans SET last_announcement_post_at = ?, last_announcement_post_error = ? WHERE id = ?')
+        .run(status.at, status.error, id);
 }
 /**
  * Persist the outcome of a scheduled daily-digest run. Called once
