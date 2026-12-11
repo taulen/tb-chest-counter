@@ -22,9 +22,9 @@ const UNITS = new Map([
   [36, { name: 'Vulture VII', strength: 1700, health: 5100 }],
   [51, { name: 'Citadel Walls', strength: 10000, health: 30000 }],
   [87, { name: 'Siege ballistae VII', strength: 8500, health: 51000 }],
-  [191, { name: 'Fire Phoenix I', strength: 660000, health: 1980000 }],
-  [206, { name: 'Corax I', strength: 61200, health: 183600 }],
-  [214, { name: 'Royal Lion I', strength: 61200, health: 183600 }],
+  [191, { name: 'Fire Phoenix VIII', strength: 660000, health: 1980000 }],
+  [206, { name: 'Corax VIII', strength: 61200, health: 183600 }],
+  [214, { name: 'Royal Lion VIII', strength: 61200, health: 183600 }],
   [6032, { name: 'Centaur', strength: 2600, health: 7800 }],
   [6033, { name: 'Bear', strength: 22000, health: 66000 }],
   [6034, { name: 'Ent', strength: 73000, health: 219000 }],
@@ -293,7 +293,7 @@ describe('card bonuses from a report', () => {
   });
 
   it('matches a unit to the calculator’s troop by game name and base stats', () => {
-    expect(troopForUnit({ name: 'Corax I', strength: 61200, health: 183600 })?.id).toBe('corax-1');
+    expect(troopForUnit({ name: 'Corax VIII', strength: 61200, health: 183600 })?.id).toBe('corax-1');
     expect(troopForUnit({ name: 'Battle griffin VII', strength: 34000, health: 102000 })?.id).toBe('griffin-7');
     expect(troopForUnit({ name: 'Mechanical Griffin', strength: 70000, health: 210000 })).toBeNull();
   });

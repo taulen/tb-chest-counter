@@ -36,7 +36,7 @@ describe('game01master in its own role order', () => {
     });
     const both = simulateBoth({ citadelId: 'elven-30', army: BY_LINE.map((x, i) => ({ ...x, count: res.counts[i] })) });
     const lost = (f: { army: Array<{ troopId: string; lost: number }> }) => f.army.filter((s) => s.lost).map((s) => `${troopById(s.troopId)!.name} ${s.lost}`).join(', ');
-    expect(lost(both.you)).toBe('Corax I 66');
-    expect(lost(both.citadel)).toBe('Corax I 141');
+    expect(lost(both.you)).toBe('Corax VIII 66');
+    expect(lost(both.citadel)).toBe('Corax VIII 141');
   }, 30000);
 });

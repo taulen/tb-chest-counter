@@ -1,19 +1,29 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.secondTreeTier = secondTreeTier;
 exports.unlockIndex = unlockIndex;
 exports.troopTiers = troopTiers;
-/** Tree ids per family: [tree whose numerals ARE the tier, tree whose numerals are tier − 7]. */
+/** Tree ids per family: [the "I" tree (tiers 1–7), the "II" tree (tiers 8+)]. */
 const FAMILY_TREES = {
-    guardsmen: { base: [1], plus7: [23] },
-    specialists: { base: [2], plus7: [24] },
-    engineers: { base: [8], plus7: [25] },
-    monsters: { base: [15], plus7: [26] },
-    crypts: { base: [5], plus7: [] },
+    guardsmen: { base: [1], second: [23] },
+    specialists: { base: [2], second: [24] },
+    engineers: { base: [8], second: [25] },
+    monsters: { base: [15], second: [26] },
+    crypts: { base: [5], second: [] },
 };
+/** The II trees' unlocks start at this tier. */
+const SECOND_TREE_FIRST_TIER = 8;
 const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
 function numeral(name) {
     const m = /\s([IVX]+)$/.exec(name.trim());
     return m ? ROMAN[m[1]] ?? null : null;
+}
+/**
+ * The tier a II-tree unlock's numeral stands for: the tier itself since the
+ * Dec 10 2026 patch (Smiter VIII = 8), counted from I before it (Smiter I = 8).
+ */
+function secondTreeTier(n) {
+    return n < SECOND_TREE_FIRST_TIER ? n + SECOND_TREE_FIRST_TIER - 1 : n;
 }
 /** techId → tier it unlocks, per family (built once per trees version). */
 function unlockIndex(trees) {
@@ -21,8 +31,8 @@ function unlockIndex(trees) {
     for (const [family, ids] of Object.entries(FAMILY_TREES)) {
         const map = new Map();
         for (const tree of trees.trees) {
-            const offset = ids.base.includes(tree.id) ? 0 : ids.plus7.includes(tree.id) ? 7 : null;
-            if (offset === null)
+            const second = ids.second.includes(tree.id);
+            if (!second && !ids.base.includes(tree.id))
                 continue;
             for (const node of tree.nodes) {
                 if (node.maxLevel !== 1)
@@ -31,7 +41,7 @@ function unlockIndex(trees) {
                     continue;
                 const n = numeral(node.name);
                 if (n !== null)
-                    map.set(node.techId, n + offset);
+                    map.set(node.techId, second ? secondTreeTier(n) : n);
             }
         }
         out[family] = map;

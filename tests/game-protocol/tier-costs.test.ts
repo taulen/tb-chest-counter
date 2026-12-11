@@ -50,6 +50,16 @@ describe('tierCosts', () => {
     expect(guards.steps.map((s) => s.label)).toEqual(['G1', 'G2', 'G8']);
   });
 
+  it('reads the II tree the same under the Dec 10 2026 names (Smiter VIII), never as G15', () => {
+    const labels = (eight: string, nine: string) => tierCosts(
+      { ...trees, trees: [trees.trees[0], { ...trees.trees[1], nodes: [node(2005, eight, 1, 0), node(2006, nine, 1, 1)] }] },
+      { ...levels, techs: { ...levels.techs, 2006: [lv(1, 1, [[2005, 1]])] } },
+    )[0].steps.map((s) => s.label);
+    expect(labels('Smiter VIII', 'Smiter IX')).toEqual(['G1', 'G2', 'G8', 'G9']);
+    // The names before that patch, still in older cached trees.
+    expect(labels('Smiter I', 'Smiter II')).toEqual(['G1', 'G2', 'G8', 'G9']);
+  });
+
   it('a step is everything the next tier needs beyond the one before, level by level, in tree order', () => {
     expect(step('G1').items.map((i) => [i.techId, i.from, i.to])).toEqual([[1197, 0, 1], [1198, 0, 1]]);
     // G2 needs carrying capacity too: Riders II asks for it.

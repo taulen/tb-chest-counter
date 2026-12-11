@@ -32,8 +32,8 @@ const TREES: TechTrees = {
   trees: [
     // Guardsmen I: Archers I … VII are tiers 1–7.
     tree(1, 'Guardsmen I', [1, 2, 3, 4, 5, 6, 7].map((t) => node(guardsTech(t), `Archers ${ROMAN[t]}`))),
-    // Guardsmen II: numerals restart, + 7.
-    tree(23, 'Guardsmen II', [node(guardsTech(8), 'Smiter I'), node(guardsTech(9), 'Smiter II')]),
+    // Guardsmen II: tiers 8 and 9, named with the tier since the Dec 10 2026 patch.
+    tree(23, 'Guardsmen II', [node(guardsTech(8), 'Smiter VIII'), node(guardsTech(9), 'Smiter IX')]),
   ],
 };
 

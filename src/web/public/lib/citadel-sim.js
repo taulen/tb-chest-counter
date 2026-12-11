@@ -110,8 +110,9 @@ export function marchList(rows) {
  * The level that unlocks each troop: [kind, tier], kind g/s/m/e (Guardsmen,
  * Specialists, Monsters, Engineers — the levels players quote as "8/8/8/7"),
  * from each troop's `tier` (the wiki's tier I-IX). The roman numeral in a name
- * is the tier up to VII; the renamed tiers start again at I = 8 (Punisher I,
- * Corax II = 9…). Mercenaries aren't unlocked by level and are always offered.
+ * is the tier (Punisher VIII, Corax IX; until the Dec 10 2026 patch the game
+ * counted tiers 8 and 9 from I again). Mercenaries aren't unlocked by level and
+ * are always offered.
  */
 const LEVEL_KIND = { guardsmen: 'g', specialists: 's', monsters: 'm', siege: 'e' };
 export const TROOP_TIERS = Object.fromEntries(

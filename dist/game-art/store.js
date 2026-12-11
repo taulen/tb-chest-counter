@@ -72,12 +72,14 @@ const warner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ no
  * profile header; 12: every tree's picture (T1 branches), every sprite name
  * names.json carries (`named`) and every UI icon in the catalogue (`icons`,
  * ~2,600 small images) — extract before a page needs it — Nov 2026; 13: what a
- * patch added to the catalogue (`patch`), for Tools → What's new). Bump this with
+ * patch added to the catalogue (`patch`), for Tools → What's new; 14: the
+ * troop list's tier 8/9 names follow the Dec 10 2026 patch — Corax VIII, not
+ * Corax I — so their icons match again). Bump this with
  * every change to the selection or mappings: an index built with an older one
  * is re-extracted on the next run — reusing every image it already has, so only
  * the new bundles download — instead of waiting for a game patch.
  */
-exports.ART_SELECTION_VERSION = 13;
+exports.ART_SELECTION_VERSION = 14;
 exports.VERSION_RE = /^[0-9a-f]{32}$/;
 exports.FILE_RE = /^[a-z0-9_-]{1,128}\.png$/;
 function gameArtDir() {
