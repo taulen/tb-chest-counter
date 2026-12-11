@@ -1,0 +1,232 @@
+/**
+ * A restart scans every clan once, soon (Dec 11 2026): a deploy used to wait
+ * out each clan's own interval, leaving the between-scans work that needs a
+ * kept game session idle meanwhile. The guard that makes it safe: never sooner
+ * than 10 min after the clan's last scan ATTEMPT, stamped before the login —
+ * so a crash loop signs in no more often than the fastest schedule.
+ *
+ * Each "restart" is a new ScanLoop on the same database: the in-memory state
+ * is gone, only what the DB holds survives — as in a real crash. The clock is
+ * faked (Date only); the per-clan scan is a fake the test releases by hand.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDb } from '../../src/data/database.js';
+import { clearClanNeedsReauth, markClanNeedsReauth } from '../../src/data/repositories/clan-repo.js';
+import { getLastScanAttemptAtByClan, recordScanAttempt } from '../../src/data/repositories/session-repo.js';
+import { setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
+import { ScanLoop } from '../../src/scheduler/loop.js';
+import { RESTART_SCAN_DELAY_MS } from '../../src/scheduler/scan-due.js';
+import type { ScanResult } from '../../src/scheduler/scan-result.js';
+import { makeTestDb } from '../helpers/test-db.js';
+
+let cleanup: () => void;
+const loops: ScanLoop[] = [];
+const T0 = Date.parse('2026-12-11T12:00:00.000Z');
+const MIN = 60_000;
+const OK: ScanResult = { success: true, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [] };
+const tick = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+beforeEach(() => {
+  ({ cleanup } = makeTestDb());
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T0);
+});
+afterEach(() => {
+  for (const l of loops.splice(0)) l.stop();
+  vi.useRealTimers();
+  cleanup();
+});
+
+/** Active clans, each with its own interval in minutes, on separate accounts. */
+function clans(spec: Record<number, number>): void {
+  const db = getDb();
+  db.prepare('UPDATE clans SET is_active = 0').run();
+  for (const [id, minutes] of Object.entries(spec)) {
+    db.prepare(`INSERT OR REPLACE INTO clans (id, name, slug, game_url, scan_interval_minutes, is_active, created_at)
+      VALUES (?, ?, ?, 'https://totalbattle.com', ?, 1, ?)`)
+      .run(Number(id), `Clan ${id}`, `clan-${id}`, minutes, new Date().toISOString());
+    setClanScanAccount(Number(id), `tb:${id}`, null, 'scan');
+  }
+}
+
+/** A scan the game took: a completed scan_sessions row (written after the login worked). */
+function completedScan(clanId: number, startedAt: number, seconds = 10): void {
+  getDb().prepare(`INSERT INTO scan_sessions (clan_id, started_at, completed_at, status, trigger_source)
+    VALUES (?, ?, ?, 'completed', 'scheduled')`)
+    .run(clanId, new Date(startedAt).toISOString(), new Date(startedAt + seconds * 1000).toISOString());
+}
+
+type LoopInternals = {
+  running: boolean;
+  nextScanAt: number | null;
+  seedSchedule: (now: number) => void;
+  armNext: () => void;
+  runCycle: (trigger?: string, scope?: 'due' | 'all') => Promise<void>;
+};
+
+/**
+ * The process starting: start()'s schedule, without the pollers it also
+ * starts. Scans wait until the test opens them; `crash` leaves them hanging.
+ */
+function boot() {
+  const started: number[] = [];
+  const stampsAtStart: Array<number | undefined> = [];
+  const gates = new Map<number, () => void>();
+  const l = new ScanLoop({ scanIntervalMs: 90 * MIN, gameDayRolloverUtcHour: 17 } as never, undefined, {
+    hasLogin: () => true,
+    parallel: () => true,
+    scanClan: (clanId) => {
+      started.push(clanId);
+      // What the DB holds the moment the scan would sign in.
+      stampsAtStart.push(getLastScanAttemptAtByClan().get(clanId));
+      return new Promise<ScanResult>((resolve) => gates.set(clanId, () => resolve(OK)));
+    },
+  });
+  loops.push(l);
+  const s = l as unknown as LoopInternals;
+  s.running = true;
+  s.seedSchedule.call(l, Date.now());
+  s.nextScanAt = Date.now();
+  s.armNext.call(l);
+  const open = async (clanId: number) => { gates.get(clanId)!(); gates.delete(clanId); await tick(); };
+  /** The timer firing now (the test moves the clock there first). */
+  const fire = async (): Promise<{ done: Promise<void> }> => { const done = s.runCycle.call(l, 'scheduled'); await tick(); return { done }; };
+  return { l, started, stampsAtStart, open, fire };
+}
+
+const at = (ms: number) => vi.setSystemTime(ms);
+const secFromT0 = (ms: number | null) => (ms === null ? null : (ms - T0) / 1000);
+
+describe('the scan after a restart', () => {
+  it('scans every clan 90 s after the restart, however recent its last completed scan', async () => {
+    clans({ 2: 60, 5: 60 });
+    completedScan(2, T0 - 15 * MIN); // its interval had 45 min to go
+    completedScan(5, T0 - 3 * 60 * MIN); // overdue
+    const { l, started, open, fire } = boot();
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(90);
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(90);
+    expect(secFromT0(l.getNextScanAt())).toBe(90);
+    expect(l.getDeployState().busy).toBe(false);
+
+    at(T0 + RESTART_SCAN_DELAY_MS);
+    const { done: cycle } = await fire();
+    expect(started.sort()).toEqual([2, 5]);
+    await open(2);
+    await open(5);
+    await cycle;
+    // Then each on its own interval, from the restart scan.
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(90 + 60 * 60);
+  });
+
+  it('stamps the attempt before the scan signs in', async () => {
+    clans({ 2: 60 });
+    const { started, stampsAtStart, fire } = boot();
+    at(T0 + RESTART_SCAN_DELAY_MS);
+    void fire();
+    await tick();
+    expect(started).toEqual([2]);
+    expect(stampsAtStart).toEqual([T0 + RESTART_SCAN_DELAY_MS]);
+  });
+
+  it('holds a clan whose last attempt was under 10 min ago until 10 min after it', () => {
+    clans({ 2: 60, 5: 60 });
+    recordScanAttempt(5, new Date(T0 - 3 * MIN)); // crashed mid-login: no scan_sessions row
+    completedScan(2, T0 - 2 * MIN); // a session row alone counts too (rows from before v155)
+    const { l } = boot();
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(7 * 60);
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(8 * 60);
+    expect(secFromT0(l.getNextScanAt())).toBe(7 * 60);
+  });
+
+  it('a crash loop signs in to the game at most once per clan every 10 min', async () => {
+    clans({ 2: 60 });
+    const logins: number[] = [];
+    // Every scan crashes the process mid-scan; the process restarts at once,
+    // every two minutes, for half an hour.
+    let restartAt = T0;
+    for (let i = 0; i < 15; i++, restartAt += 2 * MIN) {
+      at(restartAt);
+      const { l, started, fire } = boot();
+      const due = l.getNextScanAt()!;
+      if (due <= restartAt + 2 * MIN) {
+        at(due);
+        void fire(); // the scan starts … and the process dies with it
+        await tick();
+        if (started.length) logins.push(Date.now());
+      }
+      l.stop();
+    }
+    // At 1.5 min, then 10 min after each one — never closer.
+    expect(logins.map(secFromT0)).toEqual([90, 690, 1290]);
+    for (let i = 1; i < logins.length; i++) expect(logins[i] - logins[i - 1]).toBeGreaterThanOrEqual(10 * MIN);
+  });
+
+  it('a build that crashes within 90 s of starting never signs in', () => {
+    clans({ 2: 60 });
+    for (let i = 0; i < 20; i++) {
+      at(T0 + i * MIN); // restarted every minute, dead before the timer
+      const { l } = boot();
+      expect(l.getNextScanAt()! - Date.now()).toBe(RESTART_SCAN_DELAY_MS);
+      l.stop();
+    }
+    expect(getLastScanAttemptAtByClan().get(2)).toBeUndefined();
+  });
+
+  it("a chat reply's scan before the restart scan stands in for it", async () => {
+    clans({ 2: 60 });
+    const { l, started, open, fire } = boot();
+    at(T0 + 30_000);
+    l.scanForChatReply(2); // a command waited, and no game session is kept yet
+    await tick();
+    expect(started).toEqual([2]);
+    await open(2);
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(30 + 60 * 60);
+
+    at(T0 + RESTART_SCAN_DELAY_MS);
+    await (await fire()).done;
+    expect(started).toEqual([2]); // not signed in a second time
+  });
+
+  it('a clan that needs re-authentication keeps its schedule and is not scanned', async () => {
+    clans({ 2: 60, 5: 60 });
+    completedScan(5, T0 - 30 * MIN);
+    markClanNeedsReauth(5);
+    const { l, started, open, fire } = boot();
+    expect(l.getNextScanAtForClan(5)).toBeNull();
+
+    at(T0 + RESTART_SCAN_DELAY_MS);
+    const { done: cycle } = await fire();
+    expect(started).toEqual([2]);
+    await open(2);
+    await cycle;
+
+    clearClanNeedsReauth(5);
+    l.scheduleChanged();
+    // Back in the rotation on its old schedule: 60 min after its last scan.
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(30 * 60 + 10);
+  });
+
+  it('with every clan logged out, nothing is scheduled', () => {
+    clans({ 2: 60 });
+    markClanNeedsReauth(2);
+    const { l } = boot();
+    expect(l.getNextScanAt()).toBeNull();
+    expect(l.getDeployState()).toEqual({ busy: false, nextScanAt: null });
+  });
+});
+
+describe('getLastScanAttemptAtByClan', () => {
+  it('is the later of the stamped attempt and the newest session start, imports left out', () => {
+    clans({ 2: 60, 5: 60, 6: 60 });
+    recordScanAttempt(2, new Date(T0 - 5 * MIN));
+    completedScan(2, T0 - 50 * MIN);
+    recordScanAttempt(5, new Date(T0 - 50 * MIN));
+    completedScan(5, T0 - 5 * MIN);
+    getDb().prepare(`INSERT INTO scan_sessions (clan_id, started_at, completed_at, status, trigger_source)
+      VALUES (6, ?, ?, 'completed', 'import')`).run(new Date(T0).toISOString(), new Date(T0).toISOString());
+    const m = getLastScanAttemptAtByClan();
+    expect(m.get(2)).toBe(T0 - 5 * MIN);
+    expect(m.get(5)).toBe(T0 - 5 * MIN);
+    expect(m.has(6)).toBe(false);
+  });
+});

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { clanIntervalMs, dueAt, dueClanIds, joinEarlyMs, soonestDue } from '../../src/scheduler/scan-due.js';
+import {
+  RESTART_SCAN_DELAY_MS, RESTART_SCAN_MIN_GAP_MS, clanIntervalMs, dueAt, dueClanIds, joinEarlyMs, restartScanAt, soonestDue,
+} from '../../src/scheduler/scan-due.js';
+import { MIN_CLAN_SCAN_INTERVAL_MINUTES } from '../../src/data/repositories/clan-repo.js';
 
 const NOW = Date.parse('2026-11-21T12:00:00.000Z');
 const MIN = 60_000;
@@ -37,5 +40,20 @@ describe('scan-due', () => {
 
   it('has no soonest scan without clans', () => {
     expect(soonestDue([], NOW)).toBeNull();
+  });
+
+  describe('restartScanAt', () => {
+    it('scans a minute and a half after the restart', () => {
+      expect(RESTART_SCAN_DELAY_MS).toBe(90_000);
+      expect(restartScanAt(null, NOW)).toBe(NOW + RESTART_SCAN_DELAY_MS);
+      expect(restartScanAt(NOW - 60 * MIN, NOW)).toBe(NOW + RESTART_SCAN_DELAY_MS);
+    });
+
+    it('never sooner than the 10-minute floor after the last attempt, whatever came of it', () => {
+      expect(RESTART_SCAN_MIN_GAP_MS).toBe(MIN_CLAN_SCAN_INTERVAL_MINUTES * MIN);
+      expect(restartScanAt(NOW - 3 * MIN, NOW)).toBe(NOW + 7 * MIN);
+      expect(restartScanAt(NOW - 9 * MIN, NOW)).toBe(NOW + RESTART_SCAN_DELAY_MS); // the delay is longer
+      expect(restartScanAt(NOW, NOW)).toBe(NOW + 10 * MIN); // crashed the moment it signed in
+    });
   });
 });

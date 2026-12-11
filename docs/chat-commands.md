@@ -139,7 +139,10 @@ needs it — message 414). The chat session (reading) survives a restart
 waiting command asks the scan loop for a scan of that clan, exactly like a
 code request (`maybeScanForChatReplies` → `scanForChatReply`: the clan's turn
 on its lane, at most once per clan every 10 minutes, only while no session is
-kept). The scan answers it and keeps a session for the next ones. Until Nov 20
+kept). The scan answers it and keeps a session for the next ones. Since Dec 11
+2026 a restart also scans every clan 90 s in (loop.ts `seedSchedule`; never
+within 10 min of the clan's last scan attempt), so that gap is short — and a
+reply's scan that comes first stands in for the restart's. Until Nov 20
 2026 commands didn't do this, and the first `help` after a deploy sat at
 "Waiting to send" until CWB's scheduled scan.
 

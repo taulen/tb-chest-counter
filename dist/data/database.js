@@ -3258,6 +3258,22 @@ const MIGRATIONS = [
             add('clan_announcements', 'discord_tried_at', 'INTEGER');
         },
     },
+    {
+        // A restart scans every clan once, soon (scheduler/loop.ts seedSchedule,
+        // Dec 11 2026) — but never sooner than 10 min after the clan's last scan
+        // ATTEMPT, so a crash loop can't sign in to the game on every restart.
+        // scan_sessions can't tell: its row is written only after the login
+        // worked, and a crash or a failed login leaves none. ISO, set as each
+        // scan starts, before it signs in.
+        // Guarded: runMigrations may replay this.
+        version: 155,
+        run: (database) => {
+            const cols = database.prepare('PRAGMA table_info(clans)').all();
+            if (!cols.some((c) => c.name === 'last_scan_attempt_at')) {
+                database.exec('ALTER TABLE clans ADD COLUMN last_scan_attempt_at TEXT');
+            }
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

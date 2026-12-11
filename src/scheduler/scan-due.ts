@@ -9,8 +9,11 @@
  *
  * A clan's last scan is when the cycle that scanned it ENDED (so clans on the
  * same interval that scan together stay in step), or when its manual scan
- * finished. A clan with no scan on record is due now.
+ * finished. A clan with no scan on record is due now. After a restart every
+ * clan scans once, soon (restartScanAt).
  */
+import { MIN_CLAN_SCAN_INTERVAL_MINUTES } from '../data/repositories/clan-repo.js';
+
 export interface ClanDue {
   id: number;
   intervalMs: number;
@@ -39,6 +42,28 @@ export function joinEarlyMs(intervalMs: number): number {
 /** The clans a scheduled cycle starting now scans, in the order given. */
 export function dueClanIds(clans: readonly ClanDue[], now: number): number[] {
   return clans.filter((c) => dueAt(c, now) <= now + joinEarlyMs(c.intervalMs)).map((c) => c.id);
+}
+
+/**
+ * How long after a restart its scan of every clan starts (loop.ts
+ * seedSchedule): after the startup login check (60 s) has had its say on
+ * logged-out clans, and long enough that a build crashing in its first
+ * minute and a half never reaches the game at all.
+ */
+export const RESTART_SCAN_DELAY_MS = 90_000;
+
+/**
+ * A restart scan never starts sooner than this after the clan's last scan
+ * attempt — whatever its outcome, a crash mid-login included — so a crash or
+ * deploy loop signs in no more often than the fastest schedule a clan may
+ * have (the 10-minute floor).
+ */
+export const RESTART_SCAN_MIN_GAP_MS = MIN_CLAN_SCAN_INTERVAL_MINUTES * 60_000;
+
+/** When a clan's scan after a restart at `now` is due, from its last scan attempt (null = none). */
+export function restartScanAt(lastAttemptAt: number | null, now: number): number {
+  const earliest = now + RESTART_SCAN_DELAY_MS;
+  return lastAttemptAt === null ? earliest : Math.max(earliest, lastAttemptAt + RESTART_SCAN_MIN_GAP_MS);
 }
 
 /** When the next scheduled cycle should start; null when there are no clans. */

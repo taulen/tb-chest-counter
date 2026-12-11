@@ -7,6 +7,8 @@ exports.updateSession = updateSession;
 exports.getRecentSessions = getRecentSessions;
 exports.getLastCompletedSession = getLastCompletedSession;
 exports.getLastCompletedAtByClan = getLastCompletedAtByClan;
+exports.recordScanAttempt = recordScanAttempt;
+exports.getLastScanAttemptAtByClan = getLastScanAttemptAtByClan;
 exports.getFirstCompletedAtOrAfter = getFirstCompletedAtOrAfter;
 exports.getSessionById = getSessionById;
 exports.getSessionClanId = getSessionClanId;
@@ -186,6 +188,34 @@ function getLastCompletedAtByClan() {
         const ms = Date.parse(r.completed_at);
         if (Number.isFinite(ms))
             out.set(r.clan_id, ms);
+    }
+    return out;
+}
+/**
+ * A clan's scan is starting: stamped before it signs in to the game (v155
+ * clans.last_scan_attempt_at). Its scan_sessions row only comes once the login
+ * worked, so without this a scan that crashed the process or failed to sign
+ * in would leave no trace — and the restart scan (loop.ts seedSchedule)
+ * could sign in again on every restart of a crash loop.
+ */
+function recordScanAttempt(clanId, at = new Date()) {
+    (0, database_js_1.getDb)().prepare('UPDATE clans SET last_scan_attempt_at = ? WHERE id = ?').run(at.toISOString(), clanId);
+}
+/**
+ * Every clan's latest scan attempt (epoch ms): the later of its last stamped
+ * attempt and its newest scan_sessions start (rows from before v155, imports
+ * excluded). Clans with neither are absent.
+ */
+function getLastScanAttemptAtByClan() {
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT c.id AS clan_id, c.last_scan_attempt_at AS attempt,
+            (SELECT MAX(s.started_at) FROM scan_sessions s
+              WHERE s.clan_id = c.id AND s.trigger_source <> 'import') AS started
+     FROM clans c`).all();
+    const out = new Map();
+    for (const r of rows) {
+        const times = [r.attempt, r.started].map((v) => (v ? Date.parse(v) : NaN)).filter(Number.isFinite);
+        if (times.length)
+            out.set(r.clan_id, Math.max(...times));
     }
     return out;
 }

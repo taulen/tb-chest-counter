@@ -16,7 +16,7 @@ import {
 import type { ScanResult } from './scan-result.js';
 import { resolveClanScanSchedule, type ClanScanSchedule } from './clan-scan-schedule.js';
 import { EXCLUSIVE, LaneQueue, laneKeyFor, planLanes, scanParallelEnabled } from './scan-lanes.js';
-import { clanIntervalMs, dueAt, dueClanIds, soonestDue, type ClanDue } from './scan-due.js';
+import { RESTART_SCAN_DELAY_MS, clanIntervalMs, dueAt, dueClanIds, restartScanAt, soonestDue, type ClanDue } from './scan-due.js';
 export type { ScanResult } from './scan-result.js';
 
 const log = childLogger('scanner');
@@ -94,6 +94,12 @@ export class ScanLoop {
    * of its manual scan. Seeded from the DB on start(). Drives scan-due.ts.
    */
   private lastScanAt = new Map<number, number>();
+  /**
+   * Clans whose scan after the restart has not run yet (seedSchedule). Any
+   * scan of the clan counts — a chat reply's included — so it never signs in
+   * twice in a row for it.
+   */
+  private restartScanPending = new Set<number>();
   /**
    * Safety timer armed whenever the loop is paused. A pause is only ever
    * meant to be temporary (the login bridge pauses us while it's open),
@@ -237,21 +243,54 @@ export class ScanLoop {
       log.warn({ noAlert: true }, `Tech trees not available yet: ${String(err)}`);
     });
 
-    // Each clan's last completed scan anchors its schedule, so a redeploy
-    // waits out every clan's own interval instead of scanning at once; a clan
-    // whose interval has run out (or that never completed a scan) is due now.
-    for (const [clanId, at] of sessionRepo.getLastCompletedAtByClan()) {
-      if (at <= Date.now()) this.lastScanAt.set(clanId, at);
-    }
     const now = Date.now();
-    const soonest = soonestDue(this.schedule(), now) ?? now;
-    if (soonest > now) {
-      log.info(`No clan is due yet - first scan in ${Math.round((soonest - now) / 60_000)} min`);
-      this.scheduleNextCycle(soonest - now);
-      return;
+    this.seedSchedule(now);
+    this.nextScanAt = now; // so armNext's disarm says it when no clan can scan
+    this.armNext();
+  }
+
+  /**
+   * The schedule a start begins with. Each clan's last completed scan anchors
+   * it — what a clan out of the rotation (logged out) comes back to — and then
+   * every clan in the rotation scans once, soon (user, Dec 11 2026).
+   *
+   * Until then a restart waited out each clan's own interval — a rule
+   * from the browser/OCR era, when a scan took minutes. The game session a
+   * scan keeps for between-scans work (Rise of the Ancients reads, welcome
+   * messages, chat replies) lives in memory, so a deploy left those idle and
+   * the clan's data frozen until its next scheduled scan, up to an interval.
+   *
+   * Due RESTART_SCAN_DELAY_MS after the start, but never sooner than
+   * RESTART_SCAN_MIN_GAP_MS after the clan's last scan attempt (v155 stamps it
+   * before the login, so a crash mid-login counts): a crash or deploy loop
+   * signs in no more often than a clan on the 10-minute floor. A clan flagged
+   * "Needs re-authentication" is out of the rotation and keeps its schedule.
+   */
+  private seedSchedule(now: number): void {
+    for (const [clanId, at] of sessionRepo.getLastCompletedAtByClan()) {
+      if (at <= now) this.lastScanAt.set(clanId, at);
     }
-    this.nextScanAt = now;
-    await this.runCycle();
+    const attempts = sessionRepo.getLastScanAttemptAtByClan();
+    const soon: string[] = [];
+    const held: string[] = [];
+    for (const c of this.schedule()) {
+      const last = attempts.get(c.id) ?? null;
+      const at = restartScanAt(last, now);
+      // As if its last scan were one interval before: due exactly then (scan-due.ts dueAt).
+      this.lastScanAt.set(c.id, at - c.intervalMs);
+      this.restartScanPending.add(c.id);
+      if (at > now + RESTART_SCAN_DELAY_MS && last !== null) {
+        held.push(`#${c.id} in ${Math.ceil((at - now) / 60_000)} min (its last scan attempt was ${Math.round((now - last) / 60_000)} min ago)`);
+      } else {
+        soon.push(`#${c.id}`);
+      }
+    }
+    if (soon.length || held.length) {
+      log.info(`Scanning every clan after the restart: ${[
+        soon.length ? `${soon.join(', ')} in ${RESTART_SCAN_DELAY_MS / 1000} s` : '',
+        ...held,
+      ].filter(Boolean).join('; ')}`);
+    }
   }
 
   stop(): void {
@@ -815,7 +854,10 @@ export class ScanLoop {
     // most are transient, and the state machine still counts them. Clans a
     // pause skipped stay due, for resume().
     const end = Date.now();
-    for (const id of cycle.attempted) this.lastScanAt.set(id, end);
+    for (const id of cycle.attempted) {
+      this.lastScanAt.set(id, end);
+      this.restartScanPending.delete(id); // skipped for having no login: nothing to wait for
+    }
     if (this.cycle === cycle) this.cycle = null;
     if (this.running) {
       const errorCount = this.stateMachine.getErrorCount();
@@ -864,12 +906,22 @@ export class ScanLoop {
     this.runs.set(clanId, run);
     this.lastClanId = clanId;
     try {
+      // Before the login, so even a crash mid-login holds back the next
+      // restart's scan of this clan (seedSchedule).
+      try {
+        sessionRepo.recordScanAttempt(clanId, new Date(run.startedAt));
+      } catch (err) {
+        log.warn({ noAlert: true }, `Clan #${clanId}: could not stamp the scan attempt (the scan goes on): ${String(err)}`);
+      }
       if (this.hooks.scanClan) {
         return await this.hooks.scanClan(clanId, triggerSource, (m) => { run.progressMessage = m; });
       }
       return await this.runProtocolClanScan(run, triggerSource);
     } finally {
       this.runs.delete(clanId);
+      // Any scan stands in for the restart's (a chat reply's too): the clan's
+      // schedule runs from here, and it isn't signed in again for it.
+      if (this.restartScanPending.delete(clanId)) this.lastScanAt.set(clanId, Date.now());
     }
   }
 
