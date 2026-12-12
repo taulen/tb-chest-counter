@@ -21,13 +21,71 @@ const TABLE_BODY_MAX = 1700;
  */
 const NAME_COLUMN_WIDTH = 16;
 
+/** Combining marks, format characters (ZWJ, variation selectors' kin) and controls take no cell. */
+const ZERO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\p{Cc}]$/u;
+/** Emoji drawn as pictures (🥇, 🔥…) take two cells, like the medal ranks. */
+const EMOJI_WIDE = /^\p{Emoji_Presentation}$/u;
+
+/**
+ * East Asian Wide / Fullwidth code points: Hangul, CJK, kana, and the
+ * fullwidth Latin forms players use for stylised names ("ＣＲＹＳＴＡＬ 亗",
+ * Dec 2026 — counted one cell each, it pushed its row 7 columns right).
+ */
+function isWideCodePoint(cp: number): boolean {
+  return cp >= 0x1100 && (
+    cp <= 0x115f
+    || cp === 0x2329 || cp === 0x232a
+    || (cp >= 0x2e80 && cp <= 0x3247 && cp !== 0x303f)
+    || (cp >= 0x3250 && cp <= 0x4dbf)
+    || (cp >= 0x4e00 && cp <= 0xa4c6)
+    || (cp >= 0xa960 && cp <= 0xa97c)
+    || (cp >= 0xac00 && cp <= 0xd7a3)
+    || (cp >= 0xf900 && cp <= 0xfaff)
+    || (cp >= 0xfe10 && cp <= 0xfe19)
+    || (cp >= 0xfe30 && cp <= 0xfe6b)
+    || (cp >= 0xff01 && cp <= 0xff60)
+    || (cp >= 0xffe0 && cp <= 0xffe6)
+    || (cp >= 0x1b000 && cp <= 0x1b001)
+    || (cp >= 0x1f200 && cp <= 0x1f251)
+    || (cp >= 0x20000 && cp <= 0x3fffd)
+  );
+}
+
+function charCells(ch: string): number {
+  if (ZERO_CELL.test(ch)) return 0;
+  if (isWideCodePoint(ch.codePointAt(0)!) || EMOJI_WIDE.test(ch)) return 2;
+  return 1;
+}
+
+/**
+ * Monospace cells a string takes in a Discord code block. The table pads by
+ * this, never by `.length` — a wide character is one UTF-16 unit but two
+ * cells, an emoji two units, a combining accent one unit and no cell.
+ */
+export function displayWidth(s: string): number {
+  let cells = 0;
+  for (const ch of s) cells += charCells(ch);
+  return cells;
+}
+
 function padEnd(s: string, width: number): string {
-  const truncated = s.length > width ? s.slice(0, width - 1) + '…' : s;
-  return truncated + ' '.repeat(Math.max(0, width - truncated.length));
+  let out = s;
+  if (displayWidth(s) > width) {
+    out = '';
+    let used = 0;
+    for (const ch of s) {
+      const cells = charCells(ch);
+      if (used + cells > width - 1) break;
+      out += ch;
+      used += cells;
+    }
+    out = out.trimEnd() + '…';
+  }
+  return out + ' '.repeat(Math.max(0, width - displayWidth(out)));
 }
 
 function padStart(s: string, width: number): string {
-  return ' '.repeat(Math.max(0, width - s.length)) + s;
+  return ' '.repeat(Math.max(0, width - displayWidth(s))) + s;
 }
 
 /**
