@@ -25,7 +25,10 @@
  */
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
+import { childLogger } from '../utils/logger.js';
 import { SENDBIRD_APP_ID, type ChatChannel } from './chat.js';
+
+const log = childLogger('chat-send');
 
 /** Group-chat kinds a digest may go to: the clan's own named chats. */
 export const POSTABLE_TYPES = ['publicGroup', 'privateGroup'] as const;
@@ -87,7 +90,12 @@ export function assertPostableText(text: string): void {
 
 export type SendOutcome =
   | { status: 'sent'; messageId: number }
-  | { status: 'refused'; error: string; detail?: string }
+  /**
+   * `dropped`: the service never said no — the connection fell before the
+   * MESG went out, on the reconnect too (sendOverSocket). Nothing was sent;
+   * a later try may well go through.
+   */
+  | { status: 'refused'; error: string; detail?: string; dropped?: boolean }
   | { status: 'unknown'; error: string };
 
 /**
@@ -289,13 +297,17 @@ export const LINGER_MIN_MS = 5_000;
 export const LINGER_MAX_MS = 14_000;
 
 /**
- * The chat socket, as chat.ts's chatLogin opens it, kept open for one `MESG`:
- * LOGI → (typingPauseMs) → MESG{…req_id} → the echoed MESG (its msg_id) or
- * EROR → the outcome at once, the socket closed after a linger.
+ * After a connection fell before the MESG went out, the wait before the one
+ * reconnect — a client's reconnect, not a hammering loop.
  */
-export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }) => {
+export const RECONNECT_MIN_MS = 1_500;
+export const RECONNECT_MAX_MS = 4_000;
+
+const between = (min: number, max: number): number => min + Math.round(Math.random() * (max - min));
+
+/** The chat socket for one account, as chat.ts's chatLogin opens it. */
+function openChatSocket(userId: string, token: string): WebSocket {
   const appId = SENDBIRD_APP_ID;
-  const lower = appId.toLowerCase();
   const params = new URLSearchParams({
     p: 'Unity', user_id: userId, pv: 'Unity', sv: SDK_VERSION, ai: appId, av: '', o: 'WebGLPlayer',
     include_extra_data: 'premium_feature_list,file_upload_size_limit,application_attributes,emoji_hash',
@@ -305,14 +317,56 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
     'Request-Sent-Timestamp': String(Date.now()),
   });
   const protocol = new URLSearchParams({ x: JSON.stringify({ token }).replace(':"', ': "') }).toString().slice(2);
+  return new WebSocket(`wss://ws-${appId.toLowerCase()}.sendbird.com/?${params}`, [protocol], { origin: 'https://totalbattle.com' });
+}
+
+/** What a socket sender is built from; every part has the real default (tests swap them). */
+export interface SocketSenderParts {
+  connect?: (userId: string, token: string) => WebSocket;
+  /** The typing pause before the MESG (default typingPauseMs). */
+  pauseMs?: (text: string) => number;
+  /** The wait before the one reconnect (default RECONNECT_MIN_MS–RECONNECT_MAX_MS). */
+  reconnectDelayMs?: () => number;
+  /** How long the socket stays open after the echo (default LINGER_MIN_MS–LINGER_MAX_MS). */
+  lingerMs?: () => number;
+}
+
+type Attempt = { outcome: SendOutcome; dropped: boolean };
+
+/**
+ * One connection, kept open for one `MESG`: LOGI → (typing pause) →
+ * MESG{…req_id} → the echoed MESG (its msg_id) or EROR → the outcome at once,
+ * the socket closed after a linger. `dropped`: the connection fell (closed or
+ * errored) before the MESG went out, the service never having said no.
+ */
+function sendOnce(
+  { userId, token, channelUrl, text }: Parameters<SocketSender>[0],
+  parts: Required<SocketSenderParts>,
+): Promise<Attempt> {
   const reqId = randomUUID().toUpperCase();
-  const pauseMs = typingPauseMs(text);
-  return new Promise<SendOutcome>((resolve) => {
+  const pauseMs = parts.pauseMs(text);
+  const startedAt = Date.now();
+  return new Promise<Attempt>((resolve) => {
     let sent = false;
     let settled = false;
     let typing: NodeJS.Timeout | null = null;
-    const ws = new WebSocket(`wss://ws-${lower}.sendbird.com/?${params}`, [protocol], { origin: 'https://totalbattle.com' });
-    const finish = (outcome: SendOutcome) => {
+    let openedAt: number | null = null;
+    let loginAt: number | null = null;
+    // The kinds of frame that came (LOGI, MESG ×3 …) — never their text: the
+    // socket also carries the account's other chats live.
+    const frames = new Map<string, number>();
+    const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+    // Where the connection was when it ended — what tells a drop's cause apart.
+    const where = (): string => {
+      const now = Date.now();
+      const at = loginAt !== null ? `${secs(now - loginAt)} after the login`
+        : openedAt !== null ? `no login answer, ${secs(now - openedAt)} after connecting`
+          : `not connected, ${secs(now - startedAt)} in`;
+      const seen = [...frames].map(([k, n]) => (n > 1 ? `${k}×${n}` : k)).join(' ');
+      return `${at}; ${seen ? `frames ${seen}` : 'no frames'}`;
+    };
+    const ws = parts.connect(userId, token);
+    const finish = (outcome: SendOutcome, dropped = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -320,18 +374,23 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
       ws.removeAllListeners();
       ws.on('error', () => {});
       // Sent: stay connected a little while, as a client does; anything else closes now.
-      const linger = outcome.status === 'sent' ? LINGER_MIN_MS + Math.round(Math.random() * (LINGER_MAX_MS - LINGER_MIN_MS)) : 0;
+      const linger = outcome.status === 'sent' ? parts.lingerMs() : 0;
       if (linger) setTimeout(() => ws.close(), linger).unref();
       else ws.close();
-      resolve(outcome);
+      resolve({ outcome, dropped });
     };
-    // Before the MESG went out nothing was posted (refused); after, silence
-    // means it may have been (unknown — never resend).
-    const fail = (error: string) => finish(sent ? { status: 'unknown', error } : { status: 'refused', error });
-    const timer = setTimeout(() => fail('chat socket timed out'), TIMEOUT_MS + pauseMs);
+    // Before the MESG went out nothing was posted (refused — a drop, when the
+    // connection fell); after, silence means it may have been (unknown — never resend).
+    const fell = (error: string) => finish(sent ? { status: 'unknown', error } : { status: 'refused', error }, !sent);
+    const timer = setTimeout(
+      () => finish(sent ? { status: 'unknown', error: 'chat socket timed out' } : { status: 'refused', error: `chat socket timed out (${where()})` }),
+      TIMEOUT_MS + pauseMs,
+    );
     const sendMesg = () => {
       typing = null;
       if (settled) return;
+      // Closing already (its close event not out yet): ws would write nothing — a drop, not an unknown.
+      if (ws.readyState !== WebSocket.OPEN) return fell(`chat socket closing before the message (${where()})`);
       const mesg = {
         channel_url: channelUrl, message: text, data: '', custom_type: 'user', mention_type: 'users',
         mentioned_user_ids: [], req_id: reqId, request_id: reqId,
@@ -348,13 +407,17 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
         finish({ status: 'refused', error: `chat socket send: ${(err as Error).message}` });
       }
     };
+    ws.on('open', () => { openedAt = Date.now(); });
     ws.on('message', (raw) => {
       const frame = raw.toString();
       const cmd = frame.slice(0, 4);
+      const kind = /^[A-Z]{4}$/.test(cmd) ? cmd : 'other';
+      frames.set(kind, (frames.get(kind) ?? 0) + 1);
       let body: Record<string, unknown> = {};
       try { body = JSON.parse(frame.slice(4)) as Record<string, unknown>; } catch { /* not JSON */ }
       if (cmd === 'LOGI') {
         if (!body.key) return finish({ status: 'refused', error: `chat login refused: ${String(body.message ?? 'no session key')}` });
+        loginAt ??= Date.now();
         // Written, not pasted: the message goes after a person's typing time.
         if (!sent && !typing) typing = setTimeout(sendMesg, pauseMs);
         return;
@@ -370,8 +433,50 @@ export const sendOverSocket: SocketSender = ({ userId, token, channelUrl, text }
         return finish(Number.isFinite(id) && id > 0 ? { status: 'sent', messageId: id } : { status: 'unknown', error: 'echo without a message id' });
       }
     });
-    ws.on('error', (err) => fail(`chat socket: ${err.message}`));
-    ws.on('close', () => fail('chat socket closed'));
+    ws.on('error', (err) => fell(`chat socket: ${err.message} (${where()})`));
+    ws.on('close', (code, reason) => {
+      const why = reason.toString().replace(/\s+/g, ' ').trim().slice(0, 120);
+      fell(`chat socket closed (code ${code}${why ? ` "${why}"` : ''}; ${where()})`);
+    });
     ws.on('unexpected-response', (_req, res) => finish({ status: 'refused', error: `chat socket refused: HTTP ${res.statusCode}` }));
   });
-};
+}
+
+/**
+ * The chat transport: one connection for one `MESG` (sendOnce). When that
+ * connection falls before the MESG went out — nothing was sent, the service
+ * never said no — it reconnects ONCE, after a client-like wait, and sends
+ * again (a fresh request id, a fresh typing pause). A MESG that went out is
+ * never sent again, and a refusal (EROR, a refused login, an HTTP answer)
+ * is never retried here. Before Dec 12 2026 a drop was final: about one
+ * level-up post in fourteen failed "chat socket closed", 3.3 s in, lit
+ * System's Needs attention, and its level-ups waited for the next scan.
+ */
+export function createSocketSender(given: SocketSenderParts = {}): SocketSender {
+  const parts: Required<SocketSenderParts> = {
+    connect: given.connect ?? openChatSocket,
+    pauseMs: given.pauseMs ?? ((text) => typingPauseMs(text)),
+    reconnectDelayMs: given.reconnectDelayMs ?? (() => between(RECONNECT_MIN_MS, RECONNECT_MAX_MS)),
+    lingerMs: given.lingerMs ?? (() => between(LINGER_MIN_MS, LINGER_MAX_MS)),
+  };
+  return async (args) => {
+    const first = await sendOnce(args, parts);
+    if (!first.dropped || first.outcome.status !== 'refused') return first.outcome;
+    const dropError = first.outcome.error;
+    await new Promise((r) => setTimeout(r, parts.reconnectDelayMs()));
+    const second = await sendOnce(args, parts);
+    if (second.outcome.status === 'sent') {
+      log.info(`${dropError} — reconnected and sent (message ${second.outcome.messageId})`);
+      return second.outcome;
+    }
+    if (second.outcome.status === 'unknown') return { ...second.outcome, error: `${second.outcome.error} (on a reconnect after: ${dropError})` };
+    return {
+      ...second.outcome,
+      error: second.dropped ? `${second.outcome.error}, and before that ${dropError}` : `${second.outcome.error} (on a reconnect after: ${dropError})`,
+      ...(second.dropped ? { dropped: true } : {}),
+    };
+  };
+}
+
+/** The real chat socket (every send: digest, level-ups, invite codes, command replies, welcomes). */
+export const sendOverSocket: SocketSender = createSocketSender();

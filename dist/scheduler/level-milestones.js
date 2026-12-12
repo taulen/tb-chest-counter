@@ -273,8 +273,20 @@ async function runInner(clanId, opts) {
         return `level-ups in chat: posted ${ids.length} to "${target.name}"`;
     }
     if (outcome.status === 'refused') {
-        (0, level_milestone_repo_js_1.finishMilestonePost)(reserved.id, { status: 'failed', error: outcome.error });
-        warnOncePerDay(clanId, now, `not posted: ${outcome.error}`);
+        const givenUp = (0, level_milestone_repo_js_1.finishMilestonePost)(reserved.id, { status: 'failed', error: outcome.error });
+        if (givenUp) {
+            // Their last try: these are lost — always worth a look.
+            warnOncePerDay(clanId, now, `${givenUp} level-up${givenUp === 1 ? '' : 's'} given up after ${level_milestone_repo_js_1.MAX_MILESTONE_ATTEMPTS} tries: ${outcome.error}`);
+        }
+        else if (outcome.dropped) {
+            // The connection fell twice before the message went out (the transport
+            // already reconnected once): nothing was sent and the next scan tries
+            // again — a record, not a call to action (Dec 12 2026).
+            log.warn({ noAlert: true }, `Clan #${clanId} level-ups in chat: not posted this time, the next scan tries again: ${outcome.error}`);
+        }
+        else {
+            warnOncePerDay(clanId, now, `not posted: ${outcome.error}`);
+        }
         return `level-ups in chat refused: ${outcome.error}`;
     }
     (0, level_milestone_repo_js_1.finishMilestonePost)(reserved.id, { status: 'unknown', error: outcome.error });

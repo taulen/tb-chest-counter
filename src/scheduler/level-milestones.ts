@@ -20,7 +20,9 @@
  *   - only level-ups seen after the switch went on, and none older than
  *     MAX_AGE_MS: a long outage drops them rather than congratulating late;
  *   - a message is reserved before sending; a send with no answer is never
- *     resent, a verified failure is retried once;
+ *     resent, a verified failure is retried once (a connection that fell
+ *     before the message went out is reconnected on the spot by the transport
+ *     — and if it falls again, that is a log record, not an alert);
  *   - only the picked named group chat (assertPostableChannel), never while
  *     the game has the account muted, nothing while CHAT_SEND_DISABLED is set.
  */
@@ -39,6 +41,7 @@ import { getMemberTiers } from '../data/member-tiers.js';
 import { getPostableChannels, type DigestLanguage } from '../data/repositories/chat-digest-repo.js';
 import { chatPausedUntil } from '../data/repositories/chat-send-state-repo.js';
 import {
+  MAX_MILESTONE_ATTEMPTS,
   expireMilestones,
   finishMilestonePost,
   getLevelMilestoneSettings,
@@ -346,8 +349,18 @@ async function runInner(clanId: number, opts: LevelMilestoneRunOptions): Promise
     return `level-ups in chat: posted ${ids.length} to "${target.name}"`;
   }
   if (outcome.status === 'refused') {
-    finishMilestonePost(reserved.id, { status: 'failed', error: outcome.error });
-    warnOncePerDay(clanId, now, `not posted: ${outcome.error}`);
+    const givenUp = finishMilestonePost(reserved.id, { status: 'failed', error: outcome.error });
+    if (givenUp) {
+      // Their last try: these are lost — always worth a look.
+      warnOncePerDay(clanId, now, `${givenUp} level-up${givenUp === 1 ? '' : 's'} given up after ${MAX_MILESTONE_ATTEMPTS} tries: ${outcome.error}`);
+    } else if (outcome.dropped) {
+      // The connection fell twice before the message went out (the transport
+      // already reconnected once): nothing was sent and the next scan tries
+      // again — a record, not a call to action (Dec 12 2026).
+      log.warn({ noAlert: true }, `Clan #${clanId} level-ups in chat: not posted this time, the next scan tries again: ${outcome.error}`);
+    } else {
+      warnOncePerDay(clanId, now, `not posted: ${outcome.error}`);
+    }
     return `level-ups in chat refused: ${outcome.error}`;
   }
   finishMilestonePost(reserved.id, { status: 'unknown', error: outcome.error });

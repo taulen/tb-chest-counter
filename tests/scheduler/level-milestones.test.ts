@@ -7,8 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const logs = vi.hoisted(() => ({ warn: [] as unknown[][] }));
 vi.mock('../../src/utils/logger.js', () => {
-  const l = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {}, child: () => l };
+  const l = { info: () => {}, warn: (...a: unknown[]) => { logs.warn.push(a); }, debug: () => {}, error: () => {}, child: () => l };
   return { childLogger: () => l, getLogger: () => l, createLogger: () => l };
 });
 // The tiers come from research + the game's trees (not in a test DB): served here.
@@ -197,6 +198,35 @@ describe('level-ups — posting', () => {
     await run(T0 + 30 * MIN);
     await run(T0 + 3 * 3_600_000);
     expect(sent).toHaveLength(3);
+  });
+
+  it('a connection that fell before the message went out is a record, not an alert — the next scan sends it', async () => {
+    const taulen = addMember(10, 'taulen');
+    setTier(taulen, 'guardsmen', 5, 6, T0 - 5 * MIN);
+    answer = { status: 'refused', error: 'chat socket closed (code 1006; 2.1 s after the login; frames LOGI)', dropped: true };
+    logs.warn = [];
+    await run(T0);
+    expect(logs.warn).toHaveLength(1);
+    expect(logs.warn[0][0]).toEqual({ noAlert: true });
+    expect(String(logs.warn[0][1])).toMatch(/the next scan tries again/);
+
+    answer = { status: 'sent', messageId: 778 };
+    await run(T0 + 10 * MIN);
+    expect(sent.map((s) => s.text)).toEqual(['Congratulations on new levels!\ntaulen: G5 → G6', 'Congratulations on new levels!\ntaulen: G5 → G6']);
+    expect((getDb().prepare('SELECT status FROM level_milestones WHERE player_id = 10').get() as { status: string }).status).toBe('posted');
+  });
+
+  it('level-ups given up after their last try always alert, a dropped connection too', async () => {
+    const taulen = addMember(10, 'taulen');
+    setTier(taulen, 'guardsmen', 5, 6, T0 - 5 * MIN);
+    answer = { status: 'refused', error: 'chat socket closed (code 1006; no login answer, 3.0 s after connecting; no frames)', dropped: true };
+    logs.warn = [];
+    await run(T0);
+    await run(T0 + 10 * MIN);
+    expect(logs.warn).toHaveLength(2);
+    expect(logs.warn[1][0]).toEqual({ resolveKey: 'level-milestones:clan:1' });
+    expect(String(logs.warn[1][1])).toMatch(/1 level-up given up after 2 tries: chat socket closed/);
+    expect((getDb().prepare('SELECT status FROM level_milestones WHERE player_id = 10').get() as { status: string }).status).toBe('expired');
   });
 
   it('posts nothing while switched off, while sending is disabled, or into a chat the account is not in', async () => {

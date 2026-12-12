@@ -114,6 +114,20 @@ req_id}`; the server echoes the message with its `msg_id` (sent) or answers
 `MESG` goes after a typing pause for the text's length (`typingPauseMs`,
 2–12 s) instead of milliseconds after the login, and the socket stays open
 5–14 s after the echo — every send (digest, level-ups, replies, welcomes).
+
+**A connection that falls before the `MESG` went out is reconnected once**
+(Dec 12 2026, `createSocketSender`): nothing was sent and the service never
+said no, so after a 1.5–4 s wait a new connection sends it (fresh request id,
+fresh typing pause). A `MESG` that went out is never sent again (`unknown`),
+and a refusal — `EROR`, a refused login, an HTTP answer — is never retried
+there. A drop on the reconnect too comes back `refused` with `dropped: true`.
+Every drop says where the connection was: `chat socket closed (code 1001
+"going away"; 2.1 s after the login; frames LOGI)` — the close code and
+reason, whether the login answered and how long before, and the kinds of
+frame that came (never their text: the socket carries the account's other
+chats live). A drop the reconnect fixed is logged at info. Until then a drop
+was final: about one level-up post in fourteen failed "chat socket closed",
+3.3 s in, with no code to say why.
 The account that posts is the clan's scanner account (CWB:
 D4DDYLiZ); it must be a member of the chosen chat — when it isn't, the
 settings say so and nothing is sent.

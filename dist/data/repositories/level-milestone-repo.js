@@ -130,15 +130,18 @@ function reserveMilestonePost(p, nowMs = Date.now()) {
  * Record how the send went. `sent` and `unknown` keep the milestones posted
  * (an unknown one may have gone out, so it is never resent); a VERIFIED
  * failure puts them back to waiting — or gives them up after their last try.
+ * Returns how many were given up (0 unless a failure was their last try).
  */
 function finishMilestonePost(id, outcome, now = new Date().toISOString()) {
     const db = (0, database_js_1.getDb)();
-    db.transaction(() => {
+    return db.transaction(() => {
         db.prepare('UPDATE level_milestone_posts SET status = ?, message_id = ?, error = ?, updated_at = ? WHERE id = ?').run(outcome.status, outcome.status === 'sent' ? outcome.messageId : null, outcome.status === 'sent' ? null : outcome.error, now, id);
-        if (outcome.status === 'failed') {
-            db.prepare(`UPDATE level_milestones SET status = CASE WHEN attempts >= ? THEN 'expired' ELSE 'pending' END, post_id = NULL
-          WHERE post_id = ?`).run(exports.MAX_MILESTONE_ATTEMPTS, id);
-        }
+        if (outcome.status !== 'failed')
+            return 0;
+        const givenUp = db.prepare("SELECT COUNT(*) AS n FROM level_milestones WHERE post_id = ? AND attempts >= ?").get(id, exports.MAX_MILESTONE_ATTEMPTS).n;
+        db.prepare(`UPDATE level_milestones SET status = CASE WHEN attempts >= ? THEN 'expired' ELSE 'pending' END, post_id = NULL
+        WHERE post_id = ?`).run(exports.MAX_MILESTONE_ATTEMPTS, id);
+        return givenUp;
     })();
 }
 function recentMilestonePosts(clanId, limit = 10) {

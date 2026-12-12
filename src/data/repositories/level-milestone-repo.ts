@@ -203,14 +203,15 @@ export function reserveMilestonePost(
  * Record how the send went. `sent` and `unknown` keep the milestones posted
  * (an unknown one may have gone out, so it is never resent); a VERIFIED
  * failure puts them back to waiting — or gives them up after their last try.
+ * Returns how many were given up (0 unless a failure was their last try).
  */
 export function finishMilestonePost(
   id: number,
   outcome: { status: 'sent'; messageId: number } | { status: 'failed' | 'unknown'; error: string },
   now = new Date().toISOString(),
-): void {
+): number {
   const db = getDb();
-  db.transaction(() => {
+  return db.transaction((): number => {
     db.prepare('UPDATE level_milestone_posts SET status = ?, message_id = ?, error = ?, updated_at = ? WHERE id = ?').run(
       outcome.status,
       outcome.status === 'sent' ? outcome.messageId : null,
@@ -218,12 +219,15 @@ export function finishMilestonePost(
       now,
       id,
     );
-    if (outcome.status === 'failed') {
-      db.prepare(
-        `UPDATE level_milestones SET status = CASE WHEN attempts >= ? THEN 'expired' ELSE 'pending' END, post_id = NULL
-          WHERE post_id = ?`,
-      ).run(MAX_MILESTONE_ATTEMPTS, id);
-    }
+    if (outcome.status !== 'failed') return 0;
+    const givenUp = (db.prepare(
+      "SELECT COUNT(*) AS n FROM level_milestones WHERE post_id = ? AND attempts >= ?",
+    ).get(id, MAX_MILESTONE_ATTEMPTS) as { n: number }).n;
+    db.prepare(
+      `UPDATE level_milestones SET status = CASE WHEN attempts >= ? THEN 'expired' ELSE 'pending' END, post_id = NULL
+        WHERE post_id = ?`,
+    ).run(MAX_MILESTONE_ATTEMPTS, id);
+    return givenUp;
   })();
 }
 

@@ -64,7 +64,12 @@ after it; a Dragon evolution may only show at the next daily read.
 - **Reserved before sending**: the message row is written as `sending` with
   its milestones attached in one transaction. A send with no answer
   (`unknown`) is never resent. A verified refusal puts its milestones back to
-  waiting for one more try, then gives them up.
+  waiting for one more try, then gives them up. A connection that falls
+  before the message went out is reconnected once on the spot
+  ([chat-digest.md](chat-digest.md#how-it-is-sent)); one that falls on the
+  reconnect too is an informational log line (the next scan tries again), not
+  Needs attention. A refusal from the chat, and level-ups given up after
+  their last try, alert (resolved by the next message that goes out).
 - **Only the picked named group chat**, through `assertPostableChannel`, as the
   digest: never the clan chat, the kingdom chat or a private chat. Saving never
   posts. Nothing while the game has the account muted, nothing at all with
