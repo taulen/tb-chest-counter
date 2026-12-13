@@ -15,7 +15,7 @@ import { api, apiPut } from '../lib/api.js';
 import { esc, notify } from '../lib/ui.js';
 import { subTabsHtml } from '../lib/ui-kit.js';
 import { getCurrentUser } from '../lib/state.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import {
   TIERS,
   ARTIFACT_LEVEL_COSTS,
@@ -288,7 +288,7 @@ function rosterListHtml() {
   const items = sorted.map((m) => {
     const lvl = m.guardsLevel ? `G${m.guardsLevel}` : '?';
     const stale = m.guardsStale ? ` <span class="tool-muted" title="${t('Their research has not been read for a while — the level may have risen')}">${t('(old)')}</span>` : '';
-    return `<li><span class="tool-roster-level">${lvl}</span> ${esc(m.name)}${stale}</li>`;
+    return `<li><span class="tool-roster-level">${lvl}</span> ${esc(playerName(m.name))}${stale}</li>`;
   }).join('');
   return `
     <details class="ui-fold is-inset tool-roster-list" data-section-key="tools-ancient-roster">

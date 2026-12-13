@@ -8,7 +8,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatGameDayShort, memberLink } from '../lib/ui.js';
-import { t, tn } from '../lib/i18n.js';
+import { t, tn, playerName } from '../lib/i18n.js';
 import { heroAvatarHtml } from '../lib/game-facts.js';
 import { gameDayKeyFor } from '../lib/period.js';
 import { emptyHtml, errorStateHtml, refusalText, wireRetry } from '../lib/ui-kit.js';
@@ -40,7 +40,7 @@ const glyph = (g, cls) => `<span class="tl-glyph ${cls}" aria-hidden="true">${g}
 
 function entryHtml(e) {
   const who = `<strong>${memberLink(e.memberId, e.name)}</strong>`
-    + (e.asName ? ` <span class="rc-as">${esc(t('as {name}', { name: e.asName }))}</span>` : '');
+    + (e.asName ? ` <span class="rc-as">${esc(t('as {name}', { name: playerName(e.asName) }))}</span>` : '');
   let icon;
   let text;
   let note = '';

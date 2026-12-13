@@ -19,7 +19,7 @@ import {
   reloadLoginSession,
   pasteIntoLoginSession,
 } from '../lib/login-bridge.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { attachChatDigest, chatDigestSectionHtml } from './clan-chat-digest.js';
 import { attachAccountInvites, accountInvitesSectionHtml } from './clan-account-invites.js';
 import { attachChatCommands, chatCommandsSectionHtml } from './clan-chat-commands.js';
@@ -1102,7 +1102,7 @@ function renderRecipientPicker(clanId, dir, manual) {
   }
   if (!dir.members || !dir.members.length) return '';
   const options = dir.members
-    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}${m.username && m.username !== m.name ? ` (@${escapeHtml(m.username)})` : ''}</option>`)
+    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(playerName(m.name))}${m.username && m.username !== m.name ? ` (@${escapeHtml(m.username)})` : ''}</option>`)
     .join('');
   return `<select class="input mt-4" data-action="clan-discord-add-recipient" data-clan-id="${clanId}">`
     + `<option value="">${t('+ Add a recipient from {server}…', { server: escapeHtml(dir.guildName || t('the server')) })}</option>${options}</select>`;

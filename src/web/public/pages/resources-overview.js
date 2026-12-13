@@ -29,7 +29,7 @@ import {
   formatResourceAmount, resourceIconOnly, resourceTabsHtml, resourceCardAmountHtml,
   resourceSparklineSvg,
 } from '../lib/resource-format.js';
-import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
+import { t, tn, tGame, getLanguage, playerName } from '../lib/i18n.js';
 
 const DONORS_PAGE_SIZE = 25;
 /** The period scrubber's buttons (the same game-day windows as the Leaderboard). */
@@ -382,7 +382,7 @@ function controlsHtml(members) {
   const memberOpts = members
     .slice()
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-    .map((m) => `<option value="${m.id}" ${String(m.id) === String(view.memberId) ? 'selected' : ''}>${esc(m.name)}</option>`)
+    .map((m) => `<option value="${m.id}" ${String(m.id) === String(view.memberId) ? 'selected' : ''}>${esc(playerName(m.name))}</option>`)
     .join('');
   const rolloverHr = getGameDayRolloverUtcHour();
   const weekStart = getWeekStart();
@@ -461,7 +461,7 @@ function resourceGridHtml(cardTypes) {
           <span>${t('Net {amount}', { amount: esc(formatResourceAmount(type.slug, tot.net)) })}</span>
         </div>
         ${spark}
-        <div class="resource-card-donor">${donor ? t('Top: {name}', { name: esc(donor.memberName) }) : (view.memberId ? ' ' : t('No donors'))}</div>
+        <div class="resource-card-donor">${donor ? t('Top: {name}', { name: esc(playerName(donor.memberName)) }) : (view.memberId ? ' ' : t('No donors'))}</div>
       </button>`;
   }).join('');
   const body = `<p class="ui-sub">${t('Each in its own unit · click to chart')}</p>

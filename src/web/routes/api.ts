@@ -58,6 +58,7 @@ import { getEntries as getLogEntries, latestEntryAt as latestLogEntryAt } from '
 import { PATCH_READERS, readPatchStatus } from '../../game-patch/status.js';
 import { checkGamePatch, gamePatchCheckRunning } from '../../game-patch/watch.js';
 import { clientVersionInfo } from '../../game-patch/client-version.js';
+import { currentNameSpelling } from '../../game-protocol/static-data.js';
 import {
   parseLeaderboardQuery,
   queryLeaderboard,
@@ -523,7 +524,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
     const param = String(req.params.idOrName);
     const member = /^\d+$/.test(param)
       ? memberRepo.getMemberById(parseInt(param), clanId)
-      : memberRepo.findMemberByName(decodeURIComponent(param), clanId);
+      : memberRepo.findMemberByName(decodeURIComponent(param), clanId, currentNameSpelling());
     if (!member) return res.status(404).json({ error: 'Member not found' });
     // Cross-clan access guard: if the member resolved by id belongs to a
     // different clan than the caller, refuse. Superadmins viewing clan X

@@ -10,6 +10,7 @@
 //   t('Deleted {name}', { name: esc(name) })      → interpolation
 //   tn(count, '{n} chest', '{n} chests')          → plural (Russian has 3 forms)
 //   tGame('Wooden Chest')                         → the game's OFFICIAL name
+//   playerName('Фолладор')                        → 'Follador' (as the game spells it outside Russian)
 //
 // t() never escapes: it returns the translation of a string the caller would
 // otherwise have written inline, and placeholder values are inserted as given
@@ -23,6 +24,8 @@
 //
 // tests/config/i18n-dictionaries.test.ts keeps every dictionary in step with
 // the t()/tn() calls in the source.
+
+import { gameSpelling, readsNamesAsTyped } from './name-spelling.js';
 
 export const LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -96,6 +99,39 @@ async function loadOfficialNames(lang) {
 // Asked for at once, in parallel with the dictionary; awaited at the end of
 // this module, after the shell is translated and shown.
 const officialNames = current !== DEFAULT_LANGUAGE ? loadOfficialNames(current) : null;
+
+/** How the game re-spells players' names for this viewer (GET /api/name-spelling); null = names as typed. */
+let nameSpelling = null;
+
+/**
+ * The game's name-spelling table (src/game-protocol/name-spelling.ts). Every
+ * language asks: whether this viewer reads names as typed is the table's own
+ * `locales`. Same rules as the game's names: an /api URL revalidated by its
+ * ETag, null on any failure (names then show as typed), never waits past the
+ * timeout.
+ */
+async function loadNameSpelling() {
+  if (typeof fetch !== 'function') return null;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), GAME_TEXTS_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch('/api/name-spelling', {
+      credentials: 'same-origin',
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body && body.table && typeof body.table === 'object' && Array.isArray(body.locales)
+      ? { locales: body.locales, table: body.table }
+      : null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+const nameSpellingLoad = loadNameSpelling();
 
 if (current !== DEFAULT_LANGUAGE) {
   try {
@@ -252,6 +288,32 @@ export function tGame(name) {
 }
 
 /**
+ * A player's name as the game shows it to this viewer (lib/name-spelling.js):
+ * outside the game's Cyrillic locales (Russian), an all-Cyrillic name in the
+ * game's Latin — "Фолладор" → "Follador", "ШЕРХАН" → "ShERKhAN" — and every
+ * other name as typed. Like tGame, at display points only: anything sent back
+ * to the server (a rename, a lookup, a data attribute) keeps the stored name.
+ */
+export function playerName(name) {
+  if (!nameSpelling || name == null || name === '' || readsNamesAsTyped(nameSpelling, current)) return name;
+  return gameSpelling(String(name), nameSpelling);
+}
+
+/**
+ * Does a search box's lower-cased `needle` find this player? Either spelling
+ * counts — the stored name and the game's Latin for it — so "follador" finds
+ * "Фолладор" whichever language the viewer reads.
+ */
+export function playerNameIncludes(name, needle) {
+  if (!needle) return true;
+  if (name == null || name === '') return false;
+  const s = String(name);
+  if (s.toLowerCase().includes(needle)) return true;
+  const latin = nameSpelling ? gameSpelling(s, nameSpelling) : s;
+  return latin !== s && latin.toLowerCase().includes(needle);
+}
+
+/**
  * Translate the static markup of a page shell. Marks:
  *   data-i18n                     → the element's text content
  *   data-i18n-attr="title aria-label placeholder"
@@ -366,5 +428,7 @@ if (typeof document !== 'undefined' && document.documentElement) {
 // The game's own names last: the shell above never waits for them, but every
 // importer of this module does (top-level await), so no page renders a name
 // before they are in — and tGame stays synchronous. loadOfficialNames never
-// rejects and gives up after GAME_TEXTS_TIMEOUT_MS.
+// rejects and gives up after GAME_TEXTS_TIMEOUT_MS. The name spelling too,
+// asked for at the same time, so playerName is synchronous as well.
 if (officialNames && current !== DEFAULT_LANGUAGE) official = await officialNames;
+nameSpelling = await nameSpellingLoad;

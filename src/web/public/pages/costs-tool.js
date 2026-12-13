@@ -27,7 +27,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
-import { t, tGame } from '../lib/i18n.js';
+import { t, tGame, playerName } from '../lib/i18n.js';
 import { asList, errorStateHtml, refusalText, segHtml, wireRetry } from '../lib/ui-kit.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 import { costHtml, currencyNoteHtml, formatSeconds, loadTreeStatus, notLiveNoteHtml, notLiveTagHtml } from '../lib/tech-levels.js';
@@ -329,8 +329,8 @@ function meRowHtml() {
   const who = cs.me || cs.unread;
   if (!who) return '';
   const name = cs.players.length > 1
-    ? `<select class="input ct-me-pick" data-ct="player" aria-label="${esc(t('Whose research'))}">${cs.players.map((p) => `<option value="${p.playerId}"${p.playerId === who.playerId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`
-    : `<strong class="ct-me-name">${esc(who.name)}</strong>`;
+    ? `<select class="input ct-me-pick" data-ct="player" aria-label="${esc(t('Whose research'))}">${cs.players.map((p) => `<option value="${p.playerId}"${p.playerId === who.playerId ? ' selected' : ''}>${esc(playerName(p.name))}</option>`).join('')}</select>`
+    : `<strong class="ct-me-name">${esc(playerName(who.name))}</strong>`;
   if (!cs.me) {
     return `<div class="ct-me"><span class="ct-me-label">${esc(t('Your research'))}</span>${name}<span class="ct-me-read">${esc(t("Not read from the game yet. It is read once a day."))}</span></div>`;
   }

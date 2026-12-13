@@ -24,7 +24,7 @@
 // Keep the imports to what the share page can load (no session, no router).
 
 import { esc, formatDate } from './ui.js';
-import { t, tn } from './i18n.js';
+import { t, tn, playerName, playerNameIncludes } from './i18n.js';
 import { computeGameWindow } from './period.js';
 import {
   scaleGoalForPeriod, formatMightCompact, goalStatusFor, pacePointsFor, paceFractionForWindow,
@@ -174,7 +174,7 @@ export function podiumHtml(board, look) {
           <span class="rank rank-${r.rank} lb-podium-rank">#${r.rank}</span>
           ${look.pic(r, 'lg')}
           <span class="lb-podium-who">
-            <span class="lb-podium-name">${esc(r.name)}</span>
+            <span class="lb-podium-name">${esc(playerName(r.name))}</span>
             <span class="lb-podium-sub">${esc(tn(r.chests, '{n} chest', '{n} chests', { n: r.chests.toLocaleString() }))}</span>
           </span>
           <span class="lb-podium-pts"><span class="lb-podium-n">${r.points.toLocaleString()}</span> <span class="lb-podium-unit">${esc(t('points'))}</span></span>
@@ -272,7 +272,7 @@ function sortRows(rows, sort, reverse = false) {
 export function listHtml(board, state, look, { pinned = [] } = {}) {
   if (!board.rows.length) return `<p class="ui-empty">${t('No members yet.')}</p>`;
   const q = state.query.trim().toLowerCase();
-  const shown = sortRows(board.rows.filter((r) => (state.band === 'all' || r.band === state.band) && (!q || r.name.toLowerCase().includes(q))), state.sort, state.reverse);
+  const shown = sortRows(board.rows.filter((r) => (state.band === 'all' || r.band === state.band) && playerNameIncludes(r.name, q)), state.sort, state.reverse);
   const row = (r) => rowHtml(r, board, look);
   const you = pinned.length ? `<div class="mboard-you"><h3 class="mboard-group">${t('You')}</h3><ol class="mboard-list">${pinned.map(row).join('')}</ol></div>` : '';
   if (!shown.length) return `${you}<p class="ui-empty">${t('Nobody matches this filter.')}</p>`;
@@ -319,7 +319,7 @@ function rowHtml(r, board, look) {
   return `<li class="mboard-item${r.isYou ? ' is-you' : ''}"><${look.tag} class="mboard-row" ${look.attrs(r)}>
       <span class="mboard-rank">#${r.rank}</span>
       ${look.pic(r, 'md')}
-      <span class="mboard-who"><span class="mboard-name-line"><span class="mboard-name">${esc(r.name)}</span>${marks}</span>${meta ? `<span class="mboard-meta">${meta}</span>` : ''}</span>
+      <span class="mboard-who"><span class="mboard-name-line"><span class="mboard-name">${esc(playerName(r.name))}</span>${marks}</span>${meta ? `<span class="mboard-meta">${meta}</span>` : ''}</span>
       <span class="ui-bar" aria-hidden="true">
         <span class="ui-bar-fill${r.band ? ` band-${r.band}` : ''}" style="--w:${pct(r.points)}"></span>
         ${r.pace !== null ? `<span class="ui-bar-tick is-pace" style="--x:${pct(r.pace)}"></span>` : ''}

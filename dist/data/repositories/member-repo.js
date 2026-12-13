@@ -16,6 +16,7 @@ exports.deleteMember = deleteMember;
 exports.getMemberCount = getMemberCount;
 const database_js_1 = require("../database.js");
 const ttl_cache_js_1 = require("../../utils/ttl-cache.js");
+const name_spelling_js_1 = require("../../game-protocol/name-spelling.js");
 function normalizeName(name) {
     return name.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -160,12 +161,26 @@ function markMembersSeen(clanId, memberIds, seenAtIso) {
  * A name someone typed (a Discord command, a member URL by name) → the member
  * it most likely means. Names aren't unique (two players can share one over
  * time), so the one in the clan now wins, then the one seen last.
+ *
+ * With the game's name `spelling` (name-spelling.ts), a name typed the way the
+ * game shows it outside Russian — "Follador" — also finds "Фолладор": what
+ * an English player sees in the game is what they type.
  */
-function findMemberByName(name, clanId) {
+function findMemberByName(name, clanId, spelling) {
     const db = (0, database_js_1.getDb)();
     const normalized = normalizeName(name);
     const row = db.prepare('SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? ORDER BY is_active DESC, last_seen DESC, id DESC LIMIT 1').get(clanId, normalized);
-    return row ? rowToMember(row) : null;
+    if (row)
+        return rowToMember(row);
+    if (!spelling)
+        return null;
+    // Only names the game re-spells (all Cyrillic) can match this way; same order as above.
+    const respelled = db.prepare('SELECT * FROM members WHERE clan_id = ? ORDER BY is_active DESC, last_seen DESC, id DESC').all(clanId).find((r) => {
+        const stored = String(r.name ?? '');
+        const latin = (0, name_spelling_js_1.gameSpelling)(stored, spelling);
+        return latin !== stored && normalizeName(latin) === normalized;
+    });
+    return respelled ? rowToMember(respelled) : null;
 }
 function getAllMembers(activeOnly, clanId) {
     const db = (0, database_js_1.getDb)();

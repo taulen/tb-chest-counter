@@ -14,7 +14,7 @@
  * html[data-nav] is 'rail' or 'full' and is the only thing the CSS keys the
  * rail on, so the first paint and every later change agree.
  */
-import { t } from './i18n.js';
+import { t, playerName } from './i18n.js';
 import { esc, formatRelativeTime, holdDialogFocus } from './ui.js';
 import { paintAvatar } from './avatar.js';
 
@@ -567,7 +567,7 @@ async function refreshPlayingAs(user) {
   const here = Array.isArray(data?.players) ? data.players.filter((p) => p.clanId === data.activeClanId) : [];
   box.hidden = here.length < 2;
   if (here.length < 2) return;
-  select.innerHTML = here.map((p) => `<option value="${p.playerId}"${p.isMain ? ' selected' : ''}>${esc(p.playerName)}</option>`).join('');
+  select.innerHTML = here.map((p) => `<option value="${p.playerId}"${p.isMain ? ' selected' : ''}>${esc(playerName(p.playerName))}</option>`).join('');
   select.onchange = async () => {
     try {
       const r = await fetch('/api/auth/main-player', {

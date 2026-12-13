@@ -5,7 +5,7 @@
 import { api, apiPost, apiPut, apiDelete, mustOk } from '../lib/api.js';
 import { $, esc, formatDate, formatDateShort, formatRelativeTime, notify, confirmDialog, selectDialog, contentModal, memberHash } from '../lib/ui.js';
 import { getCurrentUser } from '../lib/state.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { avatarHtml } from '../lib/avatar.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { setPageActions, asList, errorStateHtml, refusalText, wireRetry } from '../lib/ui-kit.js';
@@ -485,20 +485,20 @@ function formatAuditDetails(action, d, ctx) {
     case 'account.join.add-player':
     case 'account.join.link-player': {
       const rank = d.rank != null ? gameRankName(d.rank) : '';
-      const player = d.player ? `${esc(d.player)}${rank ? ` (${esc(rank)})` : ''}` : '';
+      const player = d.player ? `${esc(playerName(d.player))}${rank ? ` (${esc(rank)})` : ''}` : '';
       return [quoted(d.username), player, d.role ? esc(roleLabel(d.role)) : ''].filter(Boolean).join(' · ') + clanSuffix(d.clanId);
     }
     case 'account.role_from_game':
     case 'account.clan_access_from_game': {
       const roles = d.from ? `${esc(roleLabel(d.from))} → ${esc(roleLabel(d.to))}` : esc(roleLabel(d.to));
       const ranks = d.toRank != null
-        ? `${d.player ? `${esc(d.player)} ` : ''}${d.fromRank != null ? `${esc(gameRankName(d.fromRank))} → ` : ''}${esc(gameRankName(d.toRank))}`
+        ? `${d.player ? `${esc(playerName(d.player))} ` : ''}${d.fromRank != null ? `${esc(gameRankName(d.fromRank))} → ` : ''}${esc(gameRankName(d.toRank))}`
         : '';
       return [quoted(d.username), roles, ranks].filter(Boolean).join(' · ');
     }
     case 'account.left_in_game':
     case 'account.rejoined_in_game': {
-      return [quoted(d.username), d.player ? esc(d.player) : ''].filter(Boolean).join(' · ');
+      return [quoted(d.username), d.player ? esc(playerName(d.player)) : ''].filter(Boolean).join(' · ');
     }
     case 'account.home_moved': {
       return `${d.username ? `${quoted(d.username)} · ` : ''}${esc(clanLabel(d.from))} → ${esc(clanLabel(d.to))}`;
@@ -553,7 +553,7 @@ function formatAuditDetails(action, d, ctx) {
       return esc(t('Photo changed'));
     case 'clan.account_invites.manual_code':
     case 'clan.account_invites.manual_code_withdrawn':
-      return `${d.player ? esc(d.player) : '<span class="muted-copy">—</span>'}${clanSuffix(d.clanId)}`;
+      return `${d.player ? esc(playerName(d.player)) : '<span class="muted-copy">—</span>'}${clanSuffix(d.clanId)}`;
   }
 
   // Any other action: the keys that mean something to a person, readably.
@@ -746,8 +746,8 @@ export async function renderUsers(el) {
   const playerChip = (u, link, withClan = false) => {
     const rank = gameRankName(link.rank);
     const name = link.memberId && link.clanId === activeClanId
-      ? `<a class="member-link user-player-name" href="${memberHash(link.memberId)}">${esc(link.playerName)}</a>`
-      : `<span class="user-player-name">${esc(link.playerName)}</span>`;
+      ? `<a class="member-link user-player-name" href="${memberHash(link.memberId)}">${esc(playerName(link.playerName))}</a>`
+      : `<span class="user-player-name">${esc(playerName(link.playerName))}</span>`;
     const tags = [
       rank ? `<span class="user-player-tag${link.rank === 1 || link.rank === 2 ? ' is-admin-rank' : ''}">${esc(rank)}</span>` : '',
       withClan ? `<span class="user-player-tag">${esc(clanShort(link.clanId))}</span>` : '',
@@ -755,7 +755,7 @@ export async function renderUsers(el) {
     const gone = link.onRoster ? '' : `<span class="user-player-gone">⚠ ${t('left the clan in the game')}</span>`;
     // Superadmin: unlinking keeps the account and its access; the role stops following the game.
     const unlink = isSuperAdmin
-      ? `<button type="button" class="user-player-unlink" data-unlink-game data-user-id="${u.id}" data-clan-id="${link.clanId}" data-player-id="${esc(String(link.playerId ?? ''))}" data-username="${esc(u.username)}" data-player="${esc(link.playerName)}" title="${esc(t('Unlink from player'))}" aria-label="${esc(t('Unlink {player}', { player: link.playerName }))}">${UNLINK_ICON}</button>`
+      ? `<button type="button" class="user-player-unlink" data-unlink-game data-user-id="${u.id}" data-clan-id="${link.clanId}" data-player-id="${esc(String(link.playerId ?? ''))}" data-username="${esc(u.username)}" data-player="${esc(link.playerName)}" title="${esc(t('Unlink from player'))}" aria-label="${esc(t('Unlink {player}', { player: playerName(link.playerName) }))}">${UNLINK_ICON}</button>`
       : '';
     // Tags and the button wrap as one unit: never a lone icon on a line of its own.
     const meta = tags || unlink ? `<span class="user-player-meta">${tags}${unlink}</span>` : '';

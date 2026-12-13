@@ -22,7 +22,7 @@
 
 import { api, apiPost } from '../lib/api.js';
 import { esc, memberLink, localDateKey, copyTextToClipboard, prefersReducedMotion } from '../lib/ui.js';
-import { t, tn, tGame, getLanguage, languageName } from '../lib/i18n.js';
+import { t, tn, tGame, getLanguage, languageName, playerName } from '../lib/i18n.js';
 import { gameRankName, heroAvatarHtml } from '../lib/game-facts.js';
 import { emptyHtml, errorStateHtml, refusalText, wireRetry } from '../lib/ui-kit.js';
 
@@ -157,14 +157,14 @@ function subHtml(sub) {
       return locationChip(label, coordsOf(sub));
     }
     case 'raid':
-      return `<span class="chat-event">${t('{name} started a raid on {target}', { name: strong(name), target: strong(objectName(sub.targetStaticId) || t('a target')) })}</span>`;
+      return `<span class="chat-event">${t('{name} started a raid on {target}', { name: strong(playerName(name)), target: strong(objectName(sub.targetStaticId) || t('a target')) })}</span>`;
     case 'clan': {
-      const who = strong(name);
+      const who = strong(playerName(name));
       if (sub.entryType === 'join') return `<span class="chat-event">${t('{name} joined the clan', { name: who })}</span>`;
       if (sub.entryType === 'leave') return `<span class="chat-event">${t('{name} left the clan', { name: who })}</span>`;
       if (sub.entryType === 'kicked') {
         return `<span class="chat-event">${sub.kicker
-          ? t('{name} was removed from the clan by {kicker}', { name: who, kicker: strong(sub.kicker) })
+          ? t('{name} was removed from the clan by {kicker}', { name: who, kicker: strong(playerName(sub.kicker)) })
           : t('{name} was removed from the clan', { name: who })}</span>`;
       }
       return `<span class="chat-event">${t('{name} left the clan (account closed)', { name: who })}</span>`;
@@ -176,11 +176,11 @@ function subHtml(sub) {
     case 'spawn_sabotage_spawn_to_enemy': {
       const clan = [sub.targetClanInitials ? `[${sub.targetClanInitials}]` : '', sub.targetClanName ?? ''].filter(Boolean).join(' ');
       return `<span class="chat-event">${t('{name} sent {squad} to {clan}', {
-        name: strong(sub.spawnerName ?? ''), squad: strong(objectName(sub.staticAtomId) || t('a squad')), clan: strong(clan),
+        name: strong(playerName(sub.spawnerName ?? '')), squad: strong(objectName(sub.staticAtomId) || t('a squad')), clan: strong(clan),
       })}</span> ${locationChip('', coordsOf(sub))}`;
     }
     case 'clan_spawn':
-      return `<span class="chat-event">${t('{name} summoned {squad}', { name: strong(name), squad: strong(objectName(sub.staticId) || t('a squad')) })}</span> ${locationChip('', coordsOf(sub))}`;
+      return `<span class="chat-event">${t('{name} summoned {squad}', { name: strong(playerName(name)), squad: strong(objectName(sub.staticId) || t('a squad')) })}</span> ${locationChip('', coordsOf(sub))}`;
     default:
       return `<span class="chat-chip is-unknown">${esc(t('Game content'))}</span>`;
   }
@@ -219,7 +219,7 @@ function messageHtml(m, { hit = false } = {}) {
   const avatar = who?.avatarUrl
     ? `<span class="chat-avatar">${heroAvatarHtml(who, 30)}</span>`
     : '<span class="chat-avatar is-empty" aria-hidden="true"></span>';
-  const nameHtml = who?.memberId ? memberLink(who.memberId, m.sender.name) : esc(m.sender.name || t('Unknown player'));
+  const nameHtml = who?.memberId ? memberLink(who.memberId, m.sender.name) : esc(playerName(m.sender.name) || t('Unknown player'));
   const nameMarked = terms().length && !who?.memberId ? marked(m.sender.name || '') : nameHtml;
   const edited = m.edited
     ? ` <span class="chat-edited" title="${esc(t('Earlier text: {text}', { text: m.previousText ?? '' }))}">${esc(t('(edited)'))}</span>` : '';
@@ -737,7 +737,7 @@ async function loadSenders(root) {
   }
   const sel = root.querySelector('#chatSender');
   if (!sel) return;
-  sel.innerHTML = `<option value="">${esc(t('Everyone'))}</option>${state.senders.map((s) => `<option value="${esc(String(s.playerId))}">${esc(s.name)} (${Number(s.messages).toLocaleString()})</option>`).join('')}`;
+  sel.innerHTML = `<option value="">${esc(t('Everyone'))}</option>${state.senders.map((s) => `<option value="${esc(String(s.playerId))}">${esc(playerName(s.name))} (${Number(s.messages).toLocaleString()})</option>`).join('')}`;
   sel.value = state.sender;
 }
 

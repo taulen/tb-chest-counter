@@ -83,6 +83,7 @@ const log_buffer_js_1 = require("../../utils/log-buffer.js");
 const status_js_1 = require("../../game-patch/status.js");
 const watch_js_1 = require("../../game-patch/watch.js");
 const client_version_js_1 = require("../../game-patch/client-version.js");
+const static_data_js_1 = require("../../game-protocol/static-data.js");
 const leaderboard_handler_js_1 = require("./leaderboard-handler.js");
 function createPreImportBackup() {
     const dbPath = path_1.default.resolve(process.env.DB_PATH || './data/tb-chests.db');
@@ -503,7 +504,7 @@ function createApiRouter(scanLoop) {
         const param = String(req.params.idOrName);
         const member = /^\d+$/.test(param)
             ? memberRepo.getMemberById(parseInt(param), clanId)
-            : memberRepo.findMemberByName(decodeURIComponent(param), clanId);
+            : memberRepo.findMemberByName(decodeURIComponent(param), clanId, (0, static_data_js_1.currentNameSpelling)());
         if (!member)
             return res.status(404).json({ error: 'Member not found' });
         // Cross-clan access guard: if the member resolved by id belongs to a

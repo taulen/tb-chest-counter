@@ -103,6 +103,19 @@ describe('member-repo: multi-clan scoping', () => {
       restoreMember(departed.id, clanA);
       expect(findMemberByName('GamzeD', clanA)?.id).toBe(departed.id);
     });
+
+    it('findMemberByName finds an all-Cyrillic member by the Latin the game shows, given the spelling', () => {
+      const spelling = { locales: ['ru_RU'], table: { ф: 'f', о: 'o', л: 'l', а: 'a', д: 'd', р: 'r', м: 'm', и: 'i', к: 'k' } };
+      const follador = createMemberForPlayer('Фолладор', clanA, 20, { active: true });
+      createMemberForPlayer('Микам from Chaos', clanA, 21, { active: true });
+      expect(findMemberByName('follador', clanA, spelling)?.id).toBe(follador.id);
+      expect(findMemberByName('Фолладор', clanA, spelling)?.id).toBe(follador.id);
+      // Without the game's table there is nothing to spell with.
+      expect(findMemberByName('Follador', clanA)).toBeNull();
+      // A mixed name is shown as typed by the game, so only the typed name finds it.
+      expect(findMemberByName('Mikam from Chaos', clanA, spelling)).toBeNull();
+      expect(findMemberByName('Follador', clanB, spelling)).toBeNull();
+    });
   });
 
   describe('reads scope to the requesting clan', () => {

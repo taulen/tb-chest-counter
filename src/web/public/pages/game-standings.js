@@ -10,7 +10,7 @@ import { api } from '../lib/api.js';
 import {
   esc, memberLink, formatDate, formatDateShort, formatRelativeTime, buildHash, parseHashRoute, localDateKey,
 } from '../lib/ui.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import {
   tileHtml, tileLinkHtml, foldHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, asList,
   periodScrubberHtml, wirePeriodScrubber, compactRange,
@@ -44,7 +44,7 @@ function changeCell(row) {
 
 function whoCell(row) {
   if (row.memberId) return memberLink(row.memberId, row.name);
-  return esc(row.name || t('Unknown player'));
+  return esc(playerName(row.name) || t('Unknown player'));
 }
 
 function liveBadgeHtml() {
@@ -196,7 +196,7 @@ function whenText(r) {
 /** The figure on a row's right: the clan's #1 in the run, their points over their name. */
 function leaderHtml(leader) {
   if (!leader) return '';
-  return `<span class="ui-row-n">${Number(leader.points).toLocaleString()}<span class="ui-row-sub gr-leader">#1 ${esc(leader.name || t('Unknown player'))}</span></span>`;
+  return `<span class="ui-row-n">${Number(leader.points).toLocaleString()}<span class="ui-row-sub gr-leader">#1 ${esc(playerName(leader.name) || t('Unknown player'))}</span></span>`;
 }
 
 /** A row that opens `href`: the whole row is the link (its name's ::after covers it). */

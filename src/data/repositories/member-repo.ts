@@ -1,6 +1,7 @@
 import { getDb } from '../database.js';
 import { invalidate } from '../../utils/ttl-cache.js';
 import type { ClanMember } from '../../models/types.js';
+import { gameSpelling, type NameSpelling } from '../../game-protocol/name-spelling.js';
 
 function normalizeName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -180,16 +181,30 @@ export function markMembersSeen(
  * A name someone typed (a Discord command, a member URL by name) → the member
  * it most likely means. Names aren't unique (two players can share one over
  * time), so the one in the clan now wins, then the one seen last.
+ *
+ * With the game's name `spelling` (name-spelling.ts), a name typed the way the
+ * game shows it outside Russian — "Follador" — also finds "Фолладор": what
+ * an English player sees in the game is what they type.
  */
-export function findMemberByName(name: string, clanId: number): ClanMember | null {
+export function findMemberByName(name: string, clanId: number, spelling?: NameSpelling | null): ClanMember | null {
   const db = getDb();
   const normalized = normalizeName(name);
 
   const row = db.prepare(
     'SELECT * FROM members WHERE clan_id = ? AND normalized_name = ? ORDER BY is_active DESC, last_seen DESC, id DESC LIMIT 1',
   ).get(clanId, normalized) as Record<string, unknown> | undefined;
+  if (row) return rowToMember(row);
+  if (!spelling) return null;
 
-  return row ? rowToMember(row) : null;
+  // Only names the game re-spells (all Cyrillic) can match this way; same order as above.
+  const respelled = (db.prepare(
+    'SELECT * FROM members WHERE clan_id = ? ORDER BY is_active DESC, last_seen DESC, id DESC',
+  ).all(clanId) as Array<Record<string, unknown>>).find((r) => {
+    const stored = String(r.name ?? '');
+    const latin = gameSpelling(stored, spelling);
+    return latin !== stored && normalizeName(latin) === normalized;
+  });
+  return respelled ? rowToMember(respelled) : null;
 }
 
 export function getAllMembers(activeOnly: boolean, clanId: number): ClanMember[] {

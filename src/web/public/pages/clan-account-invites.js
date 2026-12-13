@@ -7,7 +7,7 @@
 // sentence with an Edit link, and the fine print folded into "How it works".
 
 import { escapeHtml, notify, formatDate, confirmDialog, memberLink, copyTextToClipboard, reapplyDetailsState } from '../lib/ui.js';
-import { t, tn } from '../lib/i18n.js';
+import { t, tn, playerName } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { getCurrentUser, youRowAttr } from '../lib/state.js';
 
@@ -312,15 +312,15 @@ function madeCodeHtml(made) {
   if (!made) return '';
   const until = formatDate(made.expiresAt).slice(0, 16);
   return `<div class="invite-made" role="status">
-      <div class="invite-made-head">${t('Code for {player}', { player: `<strong>${escapeHtml(made.player || '')}</strong>` })}</div>
+      <div class="invite-made-head">${t('Code for {player}', { player: `<strong>${escapeHtml(playerName(made.player || ''))}</strong>` })}</div>
       <div class="invite-made-code" translate="no">${escapeHtml(made.code)}</div>
       <div class="invite-made-meta">${escapeHtml(t('Works once, until {date}. Copy it now: it is not shown again once you leave this page.', { date: until }))}</div>
-      ${made.account ? `<div class="invite-setting-note">⚠ ${escapeHtml(t('{player} already has an account ({account}): this code sets a new password for it.', { player: made.player || '', account: made.account }))}</div>` : ''}
+      ${made.account ? `<div class="invite-setting-note">⚠ ${escapeHtml(t('{player} already has an account ({account}): this code sets a new password for it.', { player: playerName(made.player || ''), account: made.account }))}</div>` : ''}
       <div class="invite-made-actions">
         <button type="button" class="btn btn-primary btn-sm" data-copy="code">${t('Copy code')}</button>
         <button type="button" class="btn btn-sm" data-copy="message">${t('Copy message')}</button>
       </div>
-      <p class="invite-made-note">${escapeHtml(t('Give it only to {player}: whoever uses it becomes this player on the site. The message is in English and has no link, so it can go in the game chat too.', { player: made.player || '' }))}</p>
+      <p class="invite-made-note">${escapeHtml(t('Give it only to {player}: whoever uses it becomes this player on the site. The message is in English and has no link, so it can go in the game chat too.', { player: playerName(made.player || '') }))}</p>
     </div>`;
 }
 

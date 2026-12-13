@@ -5,7 +5,7 @@
 // NodeList for missing selectors; callers should null-check or use
 // optional chaining.
 
-import { t, tn, tGame, englishOf } from './i18n.js';
+import { t, tn, tGame, englishOf, playerName } from './i18n.js';
 
 export const $ =(sel) => document.querySelector(sel);
 export const $$ = (sel) => document.querySelectorAll(sel);
@@ -113,10 +113,11 @@ export function memberHash(memberId, period, anchor) {
 /**
  * Render a player name as a link to their detail page. If the row's
  * member id is null (OCR couldn't match a known member), the name
- * comes back as plain text — there's nothing to link to.
+ * comes back as plain text — there's nothing to link to. The name shows as
+ * the game spells it for this viewer (playerName).
  */
 export function memberLink(memberId, memberName) {
-  const safeName = esc(memberName);
+  const safeName = esc(playerName(memberName));
   if (!memberId) return safeName;
   return `<a class="member-link" href="${memberHash(memberId)}">${safeName}</a>`;
 }

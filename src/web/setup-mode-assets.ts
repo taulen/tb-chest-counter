@@ -45,6 +45,8 @@ export const SETUP_MODE_ASSETS = [
   'lib/i18n/fr.js',
   'lib/i18n/ru.js',
   'lib/i18n/de.js',
+  // i18n.js imports it for playerName() (how the game spells players' names).
+  'lib/name-spelling.js',
   // The tab icon setup.html links, like every other shell.
   'favicon.svg',
 ] as const;

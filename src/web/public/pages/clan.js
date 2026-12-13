@@ -33,7 +33,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatDateShort, formatGameDayShort, memberLink } from '../lib/ui.js';
-import { t, tn, tGame, languageName } from '../lib/i18n.js';
+import { t, tn, tGame, languageName, playerName } from '../lib/i18n.js';
 import { loadGameArt, resourceIconUrl } from '../lib/game-art.js';
 import {
   subTabsHtml, tileHtml, statTileHtml, statTilesHtml, tableCardHtml, emptyHtml,
@@ -296,7 +296,7 @@ function headerHtml(data) {
     pills.push(`<span class="game-fact-pill" title="${esc(formatDate(i.foundedAt))}">${t('Founded {date}', { date: formatDateShort(i.foundedAt) })}</span>`);
   }
   if (i.leader?.name) {
-    const who = i.leader.memberId ? memberLink(i.leader.memberId, i.leader.name) : esc(i.leader.name);
+    const who = i.leader.memberId ? memberLink(i.leader.memberId, i.leader.name) : esc(playerName(i.leader.name));
     pills.push(`<span class="game-fact-pill">${t('Leader: {name}', { name: who })}</span>`);
   }
   if (i.language) pills.push(`<span class="game-fact-pill">${esc(languageName(i.language))}</span>`);

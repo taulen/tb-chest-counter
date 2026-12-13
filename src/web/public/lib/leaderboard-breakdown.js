@@ -25,7 +25,7 @@
 // more. Keep the imports to what that page can load (no session, no router).
 
 import { esc, escapeHtml, contentModal } from './ui.js';
-import { t, tn, tGame } from './i18n.js';
+import { t, tn, tGame, playerName } from './i18n.js';
 import { pointsSectionTitle } from './leaderboard-faq.js';
 import { gameFactsHtml, heroAvatarHtml } from './game-facts.js';
 
@@ -141,7 +141,7 @@ function cardHtml(ctx, { data = null, state = 'ready', twoColumns = false } = {}
   // The portrait and the game's facts arrive with the data; the name and rank
   // are known before it, so the card opens at once and fills in.
   const head = `<div class="lbb-head">
-      <div class="lbb-who">${heroAvatarHtml(data?.game, 48)}${rankHtml(ctx.rank)}<span class="lbb-name">${escapeHtml(ctx.memberName || '')}</span></div>
+      <div class="lbb-who">${heroAvatarHtml(data?.game, 48)}${rankHtml(ctx.rank)}<span class="lbb-name">${escapeHtml(playerName(ctx.memberName || ''))}</span></div>
       ${ctx.windowLabel ? `<div class="lbb-when">${escapeHtml(ctx.windowLabel)}</div>` : ''}
     </div>`;
   if (state === 'loading') return `${head}<p class="lbb-empty">${t('Loading…')}</p>`;

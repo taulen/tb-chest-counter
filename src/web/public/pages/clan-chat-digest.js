@@ -5,7 +5,7 @@
 // the lateness limit, and uses the day's one message.
 
 import { escapeHtml, notify, confirmDialog, formatDate, reapplyDetailsState } from '../lib/ui.js';
-import { t, LANGUAGES } from '../lib/i18n.js';
+import { t, LANGUAGES, playerName } from '../lib/i18n.js';
 
 /** The section on the clan card's In-game tab. */
 export function chatDigestSectionHtml(clanId) {
@@ -78,7 +78,7 @@ function renderChatDigest(root, box, clanId, data) {
     <p class="muted-copy mb-8">${t("Posts the daily digest into one of the clan's in-game group chats, as the clan's scanner account: the same “Daily Digest — Our top 20 crypters” message the leaders post by hand. <strong>At most one message a day</strong>, never split, never into the clan chat, the kingdom chat or a private chat.")}</p>
     ${data.sendingDisabled ? `<p class="warning-text mb-8">⚠ ${t('Chat sending is switched off on this server (CHAT_SEND_DISABLED): nothing is posted.')}</p>` : ''}
     <p class="muted-copy mb-8">${s.posterName
-      ? t('Posts as <strong>{name}</strong>, the account that scans this clan.', { name: escapeHtml(s.posterName) })
+      ? t('Posts as <strong>{name}</strong>, the account that scans this clan.', { name: escapeHtml(playerName(s.posterName)) })
       : t("The scanner account and its group chats are read at the clan's next scan.")}</p>
     ${chosenName && !data.targetFound && s.channelsCheckedAt ? `<p class="warning-text mb-8">⚠ ${t('{account} is not a member of “{chat}”. Add the account to that chat in the game, or pick another.', { account: escapeHtml(s.posterName || t('The scanner account')), chat: escapeHtml(chosenName) })}</p>` : ''}
     <div class="inline-form-row">

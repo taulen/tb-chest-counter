@@ -14,7 +14,7 @@
  * The server checks the upload again (avatar-repo.validateAvatarUpload) and
  * decides what the account shows; this only sends the picture.
  */
-import { t } from './i18n.js';
+import { t, playerName } from './i18n.js';
 import { api } from './api.js';
 import { confirmDialog, esc, holdDialogFocus, notify } from './ui.js';
 import { avatarHtml } from './avatar.js';
@@ -105,7 +105,7 @@ async function exportSquare(photo, frame) {
 /** What the account (or one of its players, v130) shows now, in words. */
 function currentLine(avatar, player) {
   if (player) {
-    const name = esc(player.playerName);
+    const name = esc(playerName(player.playerName));
     if (avatar?.kind === 'photo') return t('{name} shows this photo.', { name });
     if (avatar?.kind === 'hero') return t('{name} shows its hero portrait from the game.', { name });
     return t('{name} shows its initial.', { name });
@@ -227,7 +227,7 @@ export function openAvatarEditor(user, onChange) {
           + players.map((p) => `<label class="avatar-player">
               <input type="radio" name="avatarPlayer" value="${p.playerId}"${p.playerId === target ? ' checked' : ''}>
               ${avatarHtml({ avatar: p.avatar, username: p.playerName }, { size: 'sm' })}
-              <span class="avatar-player-text"><span class="avatar-player-name">${esc(p.playerName)}</span><span class="avatar-player-clan">${esc(p.clanName)}</span></span>
+              <span class="avatar-player-text"><span class="avatar-player-name">${esc(playerName(p.playerName))}</span><span class="avatar-player-clan">${esc(p.clanName)}</span></span>
             </label>`).join('');
         box.addEventListener('change', (e) => {
           const v = Number(e.target?.value);

@@ -7,7 +7,7 @@
 
 import { api, apiPut } from './api.js';
 import { esc, notify, formatRelativeTime } from './ui.js';
-import { t, tn } from './i18n.js';
+import { t, tn, playerName } from './i18n.js';
 import { troopTier, DEFAULT_LEVEL_SPAN, ALL_LEVELS_SPAN } from './citadel-sim.js';
 
 export const LEVEL_KINDS = [
@@ -86,8 +86,8 @@ function gameRowHtml(levels, game) {
   const p = game?.player;
   if (!players.length || !p) return '';
   const who = players.length > 1
-    ? `<select class="input citadel-level-select citadel-level-player" data-level-player aria-label="${esc(t('Whose levels'))}">${players.map((x) => `<option value="${x.playerId}"${x.playerId === p.playerId ? ' selected' : ''}>${esc(x.name || t('Unknown player'))}</option>`).join('')}</select>`
-    : `<strong class="citadel-level-who">${esc(p.name || t('Unknown player'))}</strong>`;
+    ? `<select class="input citadel-level-select citadel-level-player" data-level-player aria-label="${esc(t('Whose levels'))}">${players.map((x) => `<option value="${x.playerId}"${x.playerId === p.playerId ? ' selected' : ''}>${esc(playerName(x.name) || t('Unknown player'))}</option>`).join('')}</select>`
+    : `<strong class="citadel-level-who">${esc(playerName(p.name) || t('Unknown player'))}</strong>`;
   let state;
   if (!p.levels) state = `<span class="muted-copy">${esc(t('Not read from the game yet. It is read once a day.'))}</span>`;
   else if (fromGame(levels, game)) state = `<span class="citadel-level-from" title="${esc(p.readAt ?? '')}">✓ ${esc(t('From their research, read {when}', { when: formatRelativeTime(p.readAt) }))}</span>`;

@@ -27,7 +27,7 @@
 import { api } from '../lib/api.js';
 import { esc, memberLink, copyTextToClipboard, formatDate } from '../lib/ui.js';
 import { getCurrentUser, youRowClass } from '../lib/state.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerNameIncludes, playerName } from '../lib/i18n.js';
 import { loadGameArt } from '../lib/game-art.js';
 import { resourceIconOnly } from '../lib/resource-format.js';
 import { formatCompact } from '../lib/ancient-planner.js';
@@ -566,7 +566,7 @@ function paintResults(root) {
 
 function matchesQuery(p) {
   const q = rs.query.trim().toLowerCase();
-  return !q || p.name.toLowerCase().includes(q);
+  return !q || playerNameIncludes(p.name, q);
 }
 
 function resultsShellHtml() {
@@ -647,7 +647,7 @@ function tableHtml(rows) {
   const coinsLabel = esc(tGame('Dragon Coins'));
   const fragLabel = t('Clan fragments');
   const body = rows.map((p) => {
-    const nameHtml = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(p.name)}</span>`;
+    const nameHtml = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(playerName(p.name))}</span>`;
     const tag = p.left
       ? ` <span class="tinman-tag" title="${t('No longer on the clan roster — a reward can\'t reach them. Tick to include anyway.')}">${t('left the clan')}</span>`
       : p.unmatched
@@ -657,7 +657,7 @@ function tableHtml(rows) {
     const share = p.included ? fmtShare(p.share) : '—';
     const sub = [`#${p.rank}`, p.included && rs.fragments > 0 ? tn(p.fragments, '{n} fragment', '{n} fragments') : '', share]
       .filter(Boolean).join(' · ');
-    const label = p.included ? t('Leave out {name}', { name: esc(p.name) }) : t('Include {name}', { name: esc(p.name) });
+    const label = p.included ? t('Leave out {name}', { name: esc(playerName(p.name)) }) : t('Include {name}', { name: esc(playerName(p.name)) });
     return `
       <tr class="${p.included ? '' : 'is-excluded'}${youRowClass({ memberId: p.memberId })}">
         <td data-role="lead" class="rewards-take"><input type="checkbox" class="rewards-check" data-rw-take="${esc(p.key)}" ${p.included ? 'checked' : ''} aria-label="${label}" title="${label}"></td>

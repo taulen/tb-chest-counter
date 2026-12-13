@@ -49,7 +49,7 @@ import {
   notesHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, asList, centreCurrentSubTab,
 } from '../lib/ui-kit.js';
 import { getGameDayRolloverUtcHour, getWeekStart, youRowClass } from '../lib/state.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { loadGameArt, chestIconUrl, chestLabelHtml } from '../lib/game-art.js';
 
 const PAGE_SIZE = 25;
@@ -727,12 +727,12 @@ function paint() {
       cardTitle = t('Not awarded in this timeframe');
     } else if (recips.length === 1) {
       value = chestsLabel;
-      sub = esc(recips[0].name);
-      cardTitle = `${recips[0].name} — ${chestsLabel}`;
+      sub = esc(playerName(recips[0].name));
+      cardTitle = `${playerName(recips[0].name)} — ${chestsLabel}`;
     } else {
       value = chestsLabel;
-      sub = `${esc(recips[0].name)} +${recips.length - 1}`;
-      cardTitle = recips.map((r) => `${r.name}: ${r.count}`).join(' · ');
+      sub = `${esc(playerName(recips[0].name))} +${recips.length - 1}`;
+      cardTitle = recips.map((r) => `${playerName(r.name)}: ${r.count}`).join(' · ');
     }
     // The chest's own picture where the art has it; the trophy otherwise.
     const cardLabel = ic.chestName && chestIconUrl(ic.chestName)
@@ -1190,7 +1190,7 @@ async function toggleParticipantRow(row) {
     </tr>`)
     .join('');
   inner.innerHTML = `
-    <div class="chest-history-header">${t('What {name} collected', { name: esc(memberName) })}</div>
+    <div class="chest-history-header">${t('What {name} collected', { name: esc(playerName(memberName)) })}</div>
     <table class="chest-history-table">
       <thead><tr><th>${t('Chest')}</th><th>${t('Source')}</th><th class="num">${t('Count')}</th><th class="num">${t('Points')}</th><th>${t('Last received')}</th></tr></thead>
       <tbody>${bodyHtml}</tbody>

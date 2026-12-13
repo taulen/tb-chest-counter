@@ -48,6 +48,8 @@ const discord_link_repo_js_1 = require("../data/repositories/discord-link-repo.j
 const leaderboard_handler_js_1 = require("../web/routes/leaderboard-handler.js");
 const weekly_goal_js_1 = require("../utils/weekly-goal.js");
 const goal_away_js_1 = require("../data/goal-away.js");
+const static_data_js_1 = require("../game-protocol/static-data.js");
+const name_spelling_js_1 = require("../game-protocol/name-spelling.js");
 exports.commands = [
     new discord_js_1.SlashCommandBuilder()
         .setName('leaderboard')
@@ -99,7 +101,7 @@ async function handleCommand(interaction, allowedChannelId, clanId) {
             const period = interaction.options.getString('period') || 'weekly';
             const named = interaction.options.getString('player');
             let memberId = named
-                ? memberRepo.findMemberByName(named, clanId)?.id ?? null
+                ? memberRepo.findMemberByName(named, clanId, (0, static_data_js_1.currentNameSpelling)())?.id ?? null
                 : (0, discord_link_repo_js_1.getLinkedMemberId)(clanId, interaction.user.id);
             if (named && memberId === null) {
                 await interaction.reply({
@@ -175,21 +177,26 @@ function goalDaysForPeriod(period, weekStart) {
  * Off the active roster, prefix-then-substring matched, and hard-capped at 25 —
  * Discord rejects the whole response above that, so a clan with a long roster
  * would get an autocomplete that silently does nothing rather than a short list.
+ *
+ * A name the game re-spells outside Russian (name-spelling.ts) matches either
+ * way and is offered as both — "Фолладор (Follador)" — since a Discord reader
+ * may know them by either; the value stays the stored name.
  */
 function autocompleteMembers(clanId, typed) {
     const needle = typed.trim().toLowerCase();
-    const roster = memberRepo.getAllMembers(true, clanId);
+    const spelling = (0, static_data_js_1.currentNameSpelling)();
+    const roster = memberRepo.getAllMembers(true, clanId).map((m) => {
+        const latin = (0, name_spelling_js_1.gameSpelling)(m.name, spelling);
+        return { m, latin: latin !== m.name ? latin : null };
+    });
+    const starts = (x) => x.m.name.toLowerCase().startsWith(needle) || !!x.latin?.toLowerCase().startsWith(needle);
     const matches = needle
-        ? roster.filter((m) => m.name.toLowerCase().includes(needle))
+        ? roster.filter((x) => x.m.name.toLowerCase().includes(needle) || !!x.latin?.toLowerCase().includes(needle))
             // Names that START with what was typed are what the user meant; the rest
             // are a fallback for someone searching a fragment.
-            .sort((a, b) => {
-            const aStarts = a.name.toLowerCase().startsWith(needle) ? 0 : 1;
-            const bStarts = b.name.toLowerCase().startsWith(needle) ? 0 : 1;
-            return aStarts - bStarts || a.name.localeCompare(b.name);
-        })
-        : [...roster].sort((a, b) => a.name.localeCompare(b.name));
-    return matches.slice(0, 25).map((m) => ({ name: m.name, value: m.name }));
+            .sort((a, b) => (starts(a) ? 0 : 1) - (starts(b) ? 0 : 1) || a.m.name.localeCompare(b.m.name))
+        : [...roster].sort((a, b) => a.m.name.localeCompare(b.m.name));
+    return matches.slice(0, 25).map(({ m, latin }) => ({ name: (latin ? `${m.name} (${latin})` : m.name).slice(0, 100), value: m.name }));
 }
 /**
  * The /me reply. A plain code block, not an embed: embeds render at roughly a

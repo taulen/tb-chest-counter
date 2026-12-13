@@ -49,7 +49,7 @@ import {
 } from '../lib/leaderboard-render.js';
 import { weeklyGoalForWindow, memberGoalForWindow } from '../lib/weekly-goal.js';
 import { readToken } from '../lib/theme.js';
-import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
+import { t, tn, tGame, getLanguage, playerName } from '../lib/i18n.js';
 import { loadGameArt, chestIconHtml, chestLabelHtml, hasChestArt } from '../lib/game-art.js';
 
 const PERIODS = ['daily', 'weekly', 'monthly', 'yearly', 'all'];
@@ -1820,7 +1820,7 @@ export async function toggleChestCollectorRow(row) {
   </tr>`).join('');
 
   inner.innerHTML = `
-    <div class="chest-history-header">${tn(records.length, '{n} record for {name}', '{n} records for {name}', { n: records.length, name: esc(memberName) })}</div>
+    <div class="chest-history-header">${tn(records.length, '{n} record for {name}', '{n} records for {name}', { n: records.length, name: esc(playerName(memberName)) })}</div>
     <table class="chest-history-table">
       <thead><tr><th>${t('Received')}</th><th>${t('Level')}</th><th>${isSource ? t('Chest') : t('Source')}</th><th class="num">${t('Qty')}</th><th class="num">${t('Points')}</th></tr></thead>
       <tbody>${rowsHtml}</tbody>

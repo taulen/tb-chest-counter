@@ -14,7 +14,7 @@ import { loadGameArt, unitIconHtml } from '../lib/game-art.js';
 import { api, apiPut, apiDelete } from '../lib/api.js';
 import { esc, notify, confirmDialog, promptDialog, choiceDialog, contentModal, copyTextToClipboard, formatRelativeTime } from '../lib/ui.js';
 import { errorStateHtml, wireRetry } from '../lib/ui-kit.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { simulateBothArmies, EXPLORE_WORK } from '../lib/battle-sim.js';
 
 /** Monsters' search work: 4× the explore search's default (docs/monster-simulator.md, "Learned starts"). */
@@ -628,7 +628,7 @@ const EPIC_CLASS = 5;
 /** Which of the viewer's linked players Suggest reads (only when there is more than one). */
 function playerSelectHtml() {
   if ((ms?.ownPlayers?.length ?? 0) < 2) return '';
-  const opts = ms.ownPlayers.map((p) => `<option value="${p.playerId}" ${p.playerId === ms.suggestPlayer ? 'selected' : ''}>${esc(p.name || t('Unknown player'))} · ${esc(tn(p.battles, '{n} battle', '{n} battles'))}</option>`).join('');
+  const opts = ms.ownPlayers.map((p) => `<option value="${p.playerId}" ${p.playerId === ms.suggestPlayer ? 'selected' : ''}>${esc(playerName(p.name) || t('Unknown player'))} · ${esc(tn(p.battles, '{n} battle', '{n} battles'))}</option>`).join('');
   return `<label class="monster-player-field"><span class="visually-hidden">${esc(t('Player'))}</span>
     <select class="input" data-mon="player">${opts}</select></label>`;
 }

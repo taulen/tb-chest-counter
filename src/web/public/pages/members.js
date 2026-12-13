@@ -29,7 +29,7 @@ import {
   formatResourceAmount, resourceIconOnly, resourceIconHtml, resourceSparklineSvg, resourceCardAmountHtml,
   directionPillHtml,
 } from '../lib/resource-format.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerNameIncludes, playerName } from '../lib/i18n.js';
 import { memberTechPanelHtml, mountMemberTechs } from './member-techs.js';
 import { memberCaptainsPanelHtml, mountMemberCaptains } from './member-captains.js';
 import { memberSpeedsPanelHtml, mountMemberSpeeds } from './member-speeds.js';
@@ -209,7 +209,7 @@ export function renderMembersTable(el) {
   const showGuards = [...cachedGuardsByMember.values()].some((g) => g.guards);
   const filterText = membersFilter.trim().toLowerCase();
   const filteredMembers = filterText
-    ? cachedMembers.filter((m) => (m.name || '').toLowerCase().includes(filterText))
+    ? cachedMembers.filter((m) => playerNameIncludes(m.name, filterText))
     : cachedMembers;
   const sortedMembers = sortMembers(filteredMembers, membersSort.key, membersSort.dir);
   const th = (key, labelHtml, className = '', title = '') =>
@@ -986,13 +986,13 @@ function memberRankGapHtml(neighbours) {
   }
   if (neighbours.above) {
     parts.push(tn(neighbours.above.gap, '{n} points behind #{rank} {name}', '{n} points behind #{rank} {name}', {
-      rank: neighbours.above.rank, name: esc(neighbours.above.name),
+      rank: neighbours.above.rank, name: esc(playerName(neighbours.above.name)),
     }));
   }
   // Only worth saying when there is daylight; "0 ahead" is a tie, already said.
   if (neighbours.below && neighbours.below.gap > 0) {
     parts.push(t('{gap} ahead of #{rank} {name}', {
-      gap: neighbours.below.gap.toLocaleString(), rank: neighbours.below.rank, name: esc(neighbours.below.name),
+      gap: neighbours.below.gap.toLocaleString(), rank: neighbours.below.rank, name: esc(playerName(neighbours.below.name)),
     }));
   }
   if (parts.length === 0) return '';
@@ -1534,7 +1534,7 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
   const weekGoal = memberGoalForWindow(weeklyGoalForWindow(memberGoalInfo, 'weekly', 0), computeGameWindow('weekly', 0), currentMemberAway);
   content.innerHTML = profile.profilePageHtml({
     backHtml: `<button class="btn btn-sm" data-action="member-back">${t('← Back')}</button>`,
-    identity: profile.identityHtml({ name: data.name, game, titlesHtml: memberTitlesHtml(game?.titles) }),
+    identity: profile.identityHtml({ name: playerName(data.name), game, titlesHtml: memberTitlesHtml(game?.titles) }),
     pins: profile.pinsHtml({
       progress: week?.neighbours
         ? { ...progress, thisWeek: { ...progress.thisWeek, points: week.neighbours.points } }
@@ -1564,7 +1564,7 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
   };
   profile.mountProfile(page, {
     memberId: data.id,
-    name: data.name,
+    name: playerName(data.name),
     dailySeries: data.dailySeries,
     reopen: sheets.some((s) => s.key === currentMemberView) ? currentMemberView : null,
     onSheet: (key) => {

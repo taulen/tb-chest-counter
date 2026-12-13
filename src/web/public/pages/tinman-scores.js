@@ -19,7 +19,7 @@ import { esc, memberLink, notify, confirmDialog, formatDate, formatRelativeTime 
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { getCurrentUser, youRowClass } from '../lib/state.js';
 import { formatCompact } from '../lib/ancient-planner.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { goalStatusClassFor, goalRowClassFor, goalCellContentHtml, goalCellTitle } from '../lib/leaderboard-render.js';
 import { segHtml } from '../lib/ui-kit.js';
 
@@ -419,7 +419,7 @@ function paintBelow() {
     .sort((a, b) => a.pct - b.pct || a.p.name.localeCompare(b.p.name));
   const rows = below.map(({ p, expected, pct }) => {
     const tier = tierOf(p);
-    const name = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(p.rawName)}</span>`;
+    const name = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(playerName(p.rawName))}</span>`;
     return `<tr class="${goalRowClassFor(p.total, expected)}${youRowClass({ memberId: p.memberId })}">
       <td data-role="primary"><span class="mrow-name">${name}</span><span class="mrow-sub">${tierLabel(tier)} · ${t('{pct}% of target', { pct: Math.round(pct * 100) })}</span></td>
       <td data-label="${t('Tier')}" data-role="hidden">${tierBadgeHtml(tier)}</td>
@@ -649,7 +649,7 @@ function tableHtml(cols) {
     // A game player with no member yet is still a real player, not an unread paste.
     const nameHtml = p.memberId
       ? memberLink(p.memberId, p.name)
-      : data.game ? esc(p.name) : `<span class="tinman-raw">${esc(p.rawName)}</span>`;
+      : data.game ? esc(playerName(p.name)) : `<span class="tinman-raw">${esc(playerName(p.rawName))}</span>`;
     // Game rows are the game's own players: nothing to match.
     const tag = data.game ? ''
       : !p.memberId

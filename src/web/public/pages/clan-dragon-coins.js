@@ -7,7 +7,7 @@
 // into "How it works", then recent sends.
 
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { loadGameArt } from '../lib/game-art.js';
 import { resourceIconOnly } from '../lib/resource-format.js';
@@ -95,9 +95,9 @@ function renderDragonCoins(root, box, clanId, data) {
   } else if (!data.rankOk) {
     notices.push(data.scanner.rank
       ? t('The scanner account, {name}, is {rank} in the clan. Only a {leader} or {superior} can send from the treasury, so nothing is sent.', {
-        name: data.scanner.name || '—', rank: gameRankName(data.scanner.rank), leader, superior,
+        name: playerName(data.scanner.name) || '—', rank: gameRankName(data.scanner.rank), leader, superior,
       })
-      : t('The scanner account, {name}, is not on the clan’s roster, so nothing is sent.', { name: data.scanner.name || '—' }));
+      : t('The scanner account, {name}, is not on the clan’s roster, so nothing is sent.', { name: playerName(data.scanner.name) || '—' }));
   }
 
   const week = data.sentLastWeek || { sends: 0, coins: 0 };

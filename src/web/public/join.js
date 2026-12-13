@@ -7,7 +7,7 @@
 //   add-clan   → add the code's clan to the signed-in account
 // and explains the cases where it can't be used.
 
-import { t, bindLanguageSwitcher } from './lib/i18n.js';
+import { t, bindLanguageSwitcher, playerName } from './lib/i18n.js';
 import { esc } from './lib/ui.js';
 import { wireCodeInput } from './lib/code-input.js';
 import { gameRankName } from './lib/game-facts.js';
@@ -119,7 +119,7 @@ function passwordFields() {
 /** Step 2: what this code does for this visitor. */
 function renderAction(info) {
   const rank = gameRankName(info.player.rank);
-  const who = `<p class="join-player"><span class="join-player-name">${esc(info.player.name)}</span>${rank ? ` <span class="join-player-rank">${esc(rank)}</span>` : ''}</p>
+  const who = `<p class="join-player"><span class="join-player-name">${esc(playerName(info.player.name))}</span>${rank ? ` <span class="join-player-rank">${esc(rank)}</span>` : ''}</p>
     <p class="join-clan">${esc(info.clan.name)}</p>`;
   const signedIn = info.viewer
     ? `<p class="join-signed-in">${t('Signed in as <strong>{name}</strong>.', { name: esc(info.viewer.username) })}

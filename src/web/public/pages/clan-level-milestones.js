@@ -9,7 +9,7 @@
 // into "How it works".
 
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
-import { t, tn, tGame, LANGUAGES } from '../lib/i18n.js';
+import { t, tn, tGame, LANGUAGES, playerName } from '../lib/i18n.js';
 import { youRowAttr } from '../lib/state.js';
 
 /** The section on the clan card's In-game tab. */
@@ -136,7 +136,7 @@ function renderLevelMilestones(root, box, clanId, data) {
         <tbody>
           ${p.items.map((i) => `<tr${youRowAttr({ memberId: i.memberId })}>
             <td data-label="${escapeHtml(t('Seen'))}">${when(i.at)}</td>
-            <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${i.player ? (i.memberId ? memberLink(i.memberId, i.player) : escapeHtml(i.player)) : `<span class="muted-copy">${t('Unknown')}</span>`}</span><span class="mrow-sub">${statusText(i.status)}</span></td>
+            <td data-label="${escapeHtml(t('Player'))}" data-role="primary"><span class="mrow-name">${i.player ? (i.memberId ? memberLink(i.memberId, i.player) : escapeHtml(playerName(i.player))) : `<span class="muted-copy">${t('Unknown')}</span>`}</span><span class="mrow-sub">${statusText(i.status)}</span></td>
             <td data-label="${escapeHtml(t('Level-up'))}" data-role="metric" translate="no">${escapeHtml(i.step)}</td>
             <td data-label="${escapeHtml(t('Status'))}" data-role="hidden">${statusText(i.status)}</td>
           </tr>`).join('')}
@@ -178,7 +178,7 @@ function renderLevelMilestones(root, box, clanId, data) {
   box.innerHTML = `
     <div class="invite-panel">
       <p class="invite-lede">${data.scannerPlayer
-        ? t('When a member reaches a new level, {name} congratulates them in a group chat — every new level-up in one message.', { name: `<strong>${escapeHtml(data.scannerPlayer)}</strong>` })
+        ? t('When a member reaches a new level, {name} congratulates them in a group chat — every new level-up in one message.', { name: `<strong>${escapeHtml(playerName(data.scannerPlayer))}</strong>` })
         : t('When a member reaches a new level, the scanner account congratulates them in a group chat — every new level-up in one message.')}</p>
       ${notices.map((n) => `<p class="invite-notice">⚠ ${escapeHtml(n)}</p>`).join('')}
       <div class="invite-settings">${switchRow}</div>

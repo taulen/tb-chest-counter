@@ -13,7 +13,7 @@ import {
   formatResourceAmount, resourceIconHtml, directionPillHtml, resourceCropHoverHtml,
   resourceTabsHtml,
 } from '../lib/resource-format.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { asList, emptyHtml, errorStateHtml, refusalText, wireRetry, setPageActions } from '../lib/ui-kit.js';
 
 const PAGE_SIZE = 25;
@@ -237,7 +237,7 @@ export async function renderResourcesAdmin(el) {
   });
 
   const memberOptions = allMembers.map((m) =>
-    `<option value="${m.id}" ${String(m.id) === filters.memberId ? 'selected' : ''}>${esc(m.name)}</option>`
+    `<option value="${m.id}" ${String(m.id) === filters.memberId ? 'selected' : ''}>${esc(playerName(m.name))}</option>`
   ).join('');
 
   const typeOptions = allTypes.map((type) =>
@@ -253,7 +253,7 @@ export async function renderResourcesAdmin(el) {
             data-tx-direction="${tx.direction}"
             data-tx-amount="${tx.amount}"
             data-tx-date="${esc(tx.transactionDate)}">
-          <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${esc(tx.memberName ?? tx.rawPlayerName ?? '—')}</span></td>
+          <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${esc(playerName(tx.memberName ?? tx.rawPlayerName ?? '—'))}</span></td>
           <td data-label="${t('Resource')}">${resourceIconHtml(tx.resourceTypeSlug, tx.resourceTypeName)}${tx.hasCrop ? ` ${resourceCropHoverHtml(tx)}` : ''}</td>
           <td data-label="${t('Direction')}">${directionPillHtml(tx.direction)}</td>
           <td data-label="${t('Amount')}" class="col-num" data-role="metric">${formatTxAmount(tx)}</td>

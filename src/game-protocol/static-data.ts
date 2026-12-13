@@ -43,6 +43,8 @@ import { buildCrypts, TABLE_CRYPTS, TABLE_INSERT_EFFECTS, type GameCrypts } from
 import { TROOP_EFFECTS_FILE, buildTroopEffects } from './troop-effects.js';
 import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, type BattleData } from './battle-data.js';
 import { TABLE_CLAN_ALTARS, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_MINES, buildClanBuildings, type GameClanBuildings } from './clan-buildings.js';
+import { readNameSpelling, type NameSpelling } from './name-spelling.js';
+import { resolveEntries } from '../utils/log-buffer.js';
 import {
   GAME_TEXT_LANGUAGES,
   GAME_TEXT_LANGUAGE_CODES,
@@ -60,6 +62,9 @@ import { reportReaderFailed, reportReaderOk } from '../game-patch/status.js';
 export type { TextLookup };
 
 const log = childLogger('game-static');
+
+/** The System warning a name-spelling config this site doesn't cover raises; a clean patch resolves it. */
+const NAME_SPELLING_WARNING_KEY = 'game-patch:name-spelling';
 
 const VERSIONS_URL = 'https://versions.totalbattle.com/config/?branch=current&simple=true';
 const STATIC_BASE = 'https://assets-client-static.totalbattle.dev/';
@@ -261,6 +266,12 @@ export interface GameNames {
   clanBuildings?: GameClanBuildings;
   /** Crypts: each kind's health, steps and Tar per level, and every Crypt efficiency and cost line (crypts.ts). Format 24+. */
   crypts?: GameCrypts;
+  /**
+   * How the game's client re-spells a player's name for the viewer (T1
+   * `transliteration`: an all-Cyrillic name in Latin outside ru_RU) —
+   * name-spelling.ts. Format 26+.
+   */
+  nameSpelling?: NameSpelling;
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
   format?: number;
   /**
@@ -524,9 +535,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * production modes and the Clan Altar, for My Clan → Buildings; 24: crypts —
  * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
  * for Tools → Crypts; 25: their pictures — each kind's Crypt, its Tar, the
- * Olympian Sigil); a cached file with an older format is rebuilt.
+ * Olympian Sigil; 26: nameSpelling — the client's Cyrillic → Latin table for
+ * players' names, name-spelling.ts); a cached file with an older format is
+ * rebuilt.
  */
-export const NAMES_FORMAT = 25;
+export const NAMES_FORMAT = 26;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -819,6 +832,7 @@ export function buildNames(
     const v = typeof vref === 'number' ? vectors[vref] : undefined;
     return Array.isArray(v) ? v : undefined;
   };
+  const nameSpelling = readNameSpelling(tables.get(TABLE_CLIENT_CONFIG), (ref) => (ref === undefined ? undefined : str(ref))).spelling;
   // Localised text is a vector [templateRef, placeholderRef, valueRef, ...]: a
   // plain name is a one-element vector, a templated one ("Level %value% Crypt",
   // "Sacred Potion production %level%") substitutes each placeholder with its
@@ -969,6 +983,7 @@ export function buildNames(
     cityStats: buildCityStats(tables, str, vec, en),
     clanBuildings: buildClanBuildings(tables, str, vecText, (vref) => str(vec(vref)?.[0] ?? null)),
     crypts: buildCrypts(tables, str, vec),
+    ...(nameSpelling ? { nameSpelling } : {}),
   };
 }
 
@@ -1040,7 +1055,7 @@ export function nameTexts(
 
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t: ReturnType<typeof nameTexts>): unknown {
-  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, cityStats, clanBuildings, ...rest } = t.names;
+  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, cityStats, clanBuildings, ...rest } = t.names;
   // cityStats' tens of thousands of effects are numbers: only its labels are text.
   // The clan buildings' text is their names and the garrison units'; the rest is numbers.
   return {
@@ -1672,6 +1687,21 @@ async function buildAndCacheNames(version: StaticVersion, key: string, file: str
   if (drift.length) {
     log.warn({ noAlert: true }, `Game texts: ${drift.length} UI label key(s) changed in the game, their tGame labels may show English: ${drift.join('; ')}`);
   }
+  // The client re-spells players' names from T1 (name-spelling.ts): a config
+  // this mirror doesn't cover means the game now shows names we don't.
+  const spellingCheck = readNameSpelling(
+    tables.get(TABLE_CLIENT_CONFIG),
+    (ref) => (typeof ref === 'number' && typeof strings[ref] === 'string' ? (strings[ref] as string) : undefined),
+  );
+  if (spellingCheck.problems.length) {
+    log.warn(
+      { resolveKey: NAME_SPELLING_WARNING_KEY },
+      `Game patch ${key} changed how the game spells players' names (client config "transliteration"): ${spellingCheck.problems.join('; ')}. ` +
+        'The site keeps the Cyrillic rule it knows — see src/game-protocol/name-spelling.ts.',
+    );
+  } else {
+    resolveEntries(NAME_SPELLING_WARNING_KEY);
+  }
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
   for (const [lang, dict] of texts) writeGameTexts(dir, lang, key, dict);
@@ -1709,6 +1739,11 @@ async function buildAndCacheNames(version: StaticVersion, key: string, file: str
  */
 export function cachedGameNames(): GameNames | null {
   return memo ?? newestCachedNames();
+}
+
+/** How the game re-spells players' names for the viewer (name-spelling.ts), from the names in hand; null before any build. */
+export function currentNameSpelling(): NameSpelling | null {
+  return cachedGameNames()?.nameSpelling ?? null;
 }
 
 function newestCachedNames(): GameNames | null {

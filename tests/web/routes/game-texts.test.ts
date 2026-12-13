@@ -9,6 +9,7 @@ import express from 'express';
 import request from 'supertest';
 import { createGameTextsRouter } from '../../../src/web/routes/game-texts.js';
 import { resetGameTexts, useGameTextsDir, writeGameTexts } from '../../../src/game-protocol/game-texts.js';
+import { resetGameNamesMemo } from '../../../src/game-protocol/static-data.js';
 
 let dir: string;
 const savedEnv = process.env.GAME_STATIC_DIR;
@@ -97,5 +98,34 @@ describe('GET /api/game-texts/:lang', () => {
     await request(a).get('/api/game-texts/fr');
     await request(a).get('/api/game-texts/de');
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /api/name-spelling', () => {
+  const writeNames = (version: string, extra: Record<string, unknown>): void => {
+    fs.mkdirSync(path.join(dir, version), { recursive: true });
+    fs.writeFileSync(path.join(dir, version, 'names.json'), JSON.stringify({ version, builtAt: '', gifts: {}, techs: {}, objects: {}, heroes: {}, captains: {}, ...extra }));
+  };
+
+  beforeEach(() => resetGameNamesMemo());
+
+  it("serves the game's table from the names on disk, private max-age + ETag, 304 when unchanged", async () => {
+    writeNames('v1', { nameSpelling: { locales: ['ru_RU'], table: { 'ф': 'f' } } });
+    const { a } = app();
+    const res = await request(a).get('/api/name-spelling');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, max-age=600');
+    expect(res.body).toEqual({ version: 'v1', locales: ['ru_RU'], table: { 'ф': 'f' } });
+    const again = await request(a).get('/api/name-spelling').set('If-None-Match', res.headers.etag);
+    expect(again.status).toBe(304);
+  });
+
+  it('is a 404, never cached, before names with a table exist', async () => {
+    const { a } = app();
+    expect((await request(a).get('/api/name-spelling')).status).toBe(404);
+    writeNames('v1', {});
+    const res = await request(a).get('/api/name-spelling');
+    expect(res.status).toBe(404);
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 });

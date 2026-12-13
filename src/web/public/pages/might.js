@@ -27,7 +27,7 @@ import { $, esc, formatDate, formatDateShort, formatGameDayShort, memberLink } f
 import { readToken } from '../lib/theme.js';
 import { describeChart, clearChartTable } from '../lib/chart-a11y.js';
 import { guardsCellHtml, nameWithGoldPassHtml } from '../lib/guards-format.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName, playerNameIncludes } from '../lib/i18n.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import {
   mightWindowButtonsHtml, mightDeltaTitle, getMightWindow, setMightWindow, mightWindowParams, mightDeltaQuery,
@@ -404,7 +404,7 @@ function pickRowHtml(r, rank) {
   return `<li><label class="might-pick-row${on ? ' is-on' : ''}"${style}>
     <input type="checkbox" data-might-toggle="${r.memberId}"${on ? ' checked' : ''}>
     <span class="might-pick-rank">${rank}</span>
-    <span class="might-pick-name">${esc(r.name)}</span>
+    <span class="might-pick-name">${esc(playerName(r.name))}</span>
     <span class="might-pick-value">${formatMightShort(r.might)}</span>
   </label></li>`;
 }
@@ -413,7 +413,7 @@ function pickListHtml() {
   const filter = memberFilter.trim().toLowerCase();
   const rows = rankedRows()
     .map((r, i) => ({ r, rank: i + 1 }))
-    .filter(({ r }) => !filter || (r.name || '').toLowerCase().includes(filter));
+    .filter(({ r }) => !filter || playerNameIncludes(r.name, filter));
   return rows.length === 0
     ? `<li class="might-pick-empty muted-copy">${t('No members match.')}</li>`
     : rows.map(({ r, rank }) => pickRowHtml(r, rank)).join('');

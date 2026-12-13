@@ -14,7 +14,7 @@
 //    a getLatestPollAt() probe), so the caller wires them in.
 
 import { esc, formatDate } from './ui.js';
-import { t, tn, tGame } from './i18n.js';
+import { t, tn, tGame, playerName } from './i18n.js';
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
@@ -280,7 +280,7 @@ export function renderSnapshotDetailCardHtml({
     // is hidden on phones, which used to drop that status entirely.
     const chestsStatus = (v) => (targets ? statusCellHtml(v, targets.chests, String(v)) : String(v));
     const cells = [
-      `<td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${esc(p.playerName)}</span><span class="mrow-sub">${tn(chests, '{n} chest', '{n} chests', { n: chestsStatus(chests) })} · ${tn(ancients, '{n} ancient', '{n} ancients', { n: ancients })}</span></td>`,
+      `<td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${esc(playerName(p.playerName))}</span><span class="mrow-sub">${tn(chests, '{n} chest', '{n} chests', { n: chestsStatus(chests) })} · ${tn(ancients, '{n} ancient', '{n} ancients', { n: ancients })}</span></td>`,
       `<td data-label="${t('G')}" data-role="lead">${t('G{level}', { level: p.guardsLevel })}</td>`,
       `<td data-label="${t('Points')}" class="${pointsCls}" data-role="metric">${targets ? statusCellHtml(points, targets.points, points.toLocaleString()) : points.toLocaleString()}</td>`,
       `<td data-label="${t('Chests')}" class="${chestsCls}" data-role="hidden">${chestsStatus(chests)}</td>`,

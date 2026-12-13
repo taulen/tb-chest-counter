@@ -570,6 +570,37 @@ game day, the day's latest read; ~5 KB gzipped; kept 60 game days): captains
 sat in field 9 all along, and without the raw reply every city had to be read
 again to get them. Each part is isolated: one failing costs nothing else.
 
+### Players' names: one spelling, re-spelled by the viewer's client
+
+The game sends **one** name per player: 402 `UserShortInfo` f2 `Name` — f3,
+the unmapped string beside it, is `CountryCode` (field names read from the
+client's global-metadata.dat, Dec 13 2026) — and chat's `sender_name` is the
+same one. What an English player sees for "Фолладор" ("Follador") is made in
+their client, `Rk.Rubens.TransliterationExtention`, from static client config
+T1 `transliteration`: `{"cyrillic_locales": ["ru_RU"], "table": {"а": "a", …,
+"х": "kh", "щ": "sch", "ъ": "", "ё": "yo"}}`. A viewer outside those locales
+sees a name that matches the client's `CheckCyrillicRegexp`
+(`^[а-яА-ЯёЁ0-9\s]+$` — Cyrillic letters, digits and whitespace only) letter
+by letter through the table, an upper-case letter as its spelling capitalised
+("ШЕРХАН" → "ShERKhAN"); every other name as typed. The 2026 screenshot
+reader proves both halves: its aliases hold the exact Latin of every
+all-Cyrillic name (Nimduen, Kadal, Follador, Daigor, Rili, ShERKhAN), while
+"Микам from Chaos" came out as "Ma from Chaos" for weeks — its Cyrillic was on
+screen. No other script is re-spelled: for Arabic the client only fixes the
+right-to-left display (`TextExtension.IsArabic`/`FixRtl`), for Chinese, Korean
+and Japanese it does nothing (`PossibleLangEnum`/`TargetLangEnum` belong to
+the chat's message translation, not names).
+
+The site mirrors it ([name-spelling.ts](../src/game-protocol/name-spelling.ts),
+the browser's `playerName()` in lib/i18n.js — [i18n.md](i18n.md)): names.json
+`nameSpelling` carries the table (format 26), `GET /api/name-spelling` serves
+it, and a typed "Follador" finds "Фолладор" in Discord's `/me` and member URLs
+(`findMemberByName` with the spelling). A patch whose `transliteration` config
+gains a key or a non-Cyrillic letter alerts on System (`game-patch:name-spelling`,
+resolved by the next clean patch): the client would then spell more names than
+the site does. Stored names never change; in-game chat posts and Discord
+messages keep the name as typed (no viewer locale there).
+
 ### Captains (city field 9)
 
 Field 9 of every 601 city reply — **any player's**, not only the signed-in
@@ -1420,7 +1451,7 @@ form for each value — 181 captured requests re-encode byte-identical.
 | Type | Ask (body) | Reply |
 |---|---|---|
 | 15000 | `[[[[clanId], 2147483647]]]` | clan record: `[0]` clan id, `[1]` tag/name/description, `[2]` members `[[id], role, joinedAt]`, `[3]` ~860 `[[id], ts, 0]` (departures), `[13]` gifts `[giftId, [senderId], giftType, expiresAt, count, tab]` |
-| 402 | `[[[id], [id], …]]` | player records: `[1]` suid, `[2]` name, `[4]` hero avatar (T13), `[5]` city look and `[6]` portrait frame (T52 customizations; v114), `[7]` hero level, `[8]` city level, `[9]` VIP, `[10]` might, `[11]` clan id, `[13]` clan tag, `[15]` `[realm,x,y]`, `[16]` city id, `[17]` Gold Ingots (public in the game; v110 keeps the current value on `game_players.gold_ingots` and the game day's latest in `game_player_daily` — they tick up every few minutes, so they are not part of `game_player_history`'s change check), `[19]` titles held `[[titleId, assignedAt]]` and `[20]` how often each was received `[[titleId, count]]` (v125, see Titles), `[22]` `[1]` = Gold Pass |
+| 402 | `[[[id], [id], …]]` | player records (`UserShortInfo`): `[1]` suid, `[2]` name (the only one — see "Players' names"), `[3]` country code, `[4]` hero avatar (T13), `[5]` city look and `[6]` portrait frame (T52 customizations; v114), `[7]` hero level, `[8]` city level, `[9]` VIP, `[10]` might, `[11]` clan id, `[13]` clan tag, `[15]` `[realm,x,y]`, `[16]` city id, `[17]` Gold Ingots (public in the game; v110 keeps the current value on `game_players.gold_ingots` and the game day's latest in `game_player_daily` — they tick up every few minutes, so they are not part of `game_player_history`'s change check), `[19]` titles held `[[titleId, assignedAt]]` and `[20]` how often each was received `[[titleId, count]]` (v125, see Titles), `[22]` `[1]` = Gold Pass |
 | 15031 | `[[[clanId], 0]]` | ledger `[entryId, [playerId], kind, resource, ts, [{res: amount}]]`, ~14 days. The client asks `[[[clanId], sinceTs]]` after a treasury send and got only the new entry (Nov 26 2026) |
 | 15019 | `[[[[resourceId, amount]], [playerId]]]` | **sends from the clan treasury to one member** (Leader / Superior; one member per request — the game has no multi-send). Success is `[[]]`, and the next 15031 lists it as a kind-1 entry. Recorded Nov 26 2026 (31 Dragon Coins ×1). IRREVERSIBLE; only [dragon-coin-returns.md](dragon-coin-returns.md) sends it |
 | 601 | `[[[[[cityId], 0, 2147483647], [[cityId2], 0, 2147483647], …]]]` (one or many) | city details (all records in `body[0][0]`): `[1][0]` owner, `[9]` captains (see above), `[12]` buildings, `[17]` `{techId: [techId, level]}` research and hero talents, `[26]` the player's dragon (not the hero), `[30]` own army. `[5]` is the inventory `{itemId: [itemId, amount]}` (item 2 = Silver) — filled only in the signed-in account's own city; every other player's reply has it empty, so other players' resources are not readable |

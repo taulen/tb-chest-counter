@@ -10,6 +10,8 @@ import { getLinkedMemberId, linkDiscordUser } from '../data/repositories/discord
 import { resolveWeeklyGoalForWindow } from '../web/routes/leaderboard-handler.js';
 import { memberGoalFor, type AwaySpan } from '../utils/weekly-goal.js';
 import { getGoalAwaySpan } from '../data/goal-away.js';
+import { currentNameSpelling } from '../game-protocol/static-data.js';
+import { gameSpelling } from '../game-protocol/name-spelling.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -92,7 +94,7 @@ export async function handleCommand(
       const named = interaction.options.getString('player');
 
       let memberId = named
-        ? memberRepo.findMemberByName(named, clanId)?.id ?? null
+        ? memberRepo.findMemberByName(named, clanId, currentNameSpelling())?.id ?? null
         : getLinkedMemberId(clanId, interaction.user.id);
 
       if (named && memberId === null) {
@@ -172,21 +174,26 @@ function goalDaysForPeriod(period: string, weekStart: WeekStart): number {
  * Off the active roster, prefix-then-substring matched, and hard-capped at 25 —
  * Discord rejects the whole response above that, so a clan with a long roster
  * would get an autocomplete that silently does nothing rather than a short list.
+ *
+ * A name the game re-spells outside Russian (name-spelling.ts) matches either
+ * way and is offered as both — "Фолладор (Follador)" — since a Discord reader
+ * may know them by either; the value stays the stored name.
  */
 export function autocompleteMembers(clanId: number, typed: string): Array<{ name: string; value: string }> {
   const needle = typed.trim().toLowerCase();
-  const roster = memberRepo.getAllMembers(true, clanId);
+  const spelling = currentNameSpelling();
+  const roster = memberRepo.getAllMembers(true, clanId).map((m) => {
+    const latin = gameSpelling(m.name, spelling);
+    return { m, latin: latin !== m.name ? latin : null };
+  });
+  const starts = (x: (typeof roster)[number]): boolean => x.m.name.toLowerCase().startsWith(needle) || !!x.latin?.toLowerCase().startsWith(needle);
   const matches = needle
-    ? roster.filter((m) => m.name.toLowerCase().includes(needle))
+    ? roster.filter((x) => x.m.name.toLowerCase().includes(needle) || !!x.latin?.toLowerCase().includes(needle))
       // Names that START with what was typed are what the user meant; the rest
       // are a fallback for someone searching a fragment.
-      .sort((a, b) => {
-        const aStarts = a.name.toLowerCase().startsWith(needle) ? 0 : 1;
-        const bStarts = b.name.toLowerCase().startsWith(needle) ? 0 : 1;
-        return aStarts - bStarts || a.name.localeCompare(b.name);
-      })
-    : [...roster].sort((a, b) => a.name.localeCompare(b.name));
-  return matches.slice(0, 25).map((m) => ({ name: m.name, value: m.name }));
+      .sort((a, b) => (starts(a) ? 0 : 1) - (starts(b) ? 0 : 1) || a.m.name.localeCompare(b.m.name))
+    : [...roster].sort((a, b) => a.m.name.localeCompare(b.m.name));
+  return matches.slice(0, 25).map(({ m, latin }) => ({ name: (latin ? `${m.name} (${latin})` : m.name).slice(0, 100), value: m.name }));
 }
 
 /**

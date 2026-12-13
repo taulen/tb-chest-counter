@@ -19,7 +19,7 @@ import { api } from '../lib/api.js';
 import { esc, memberLink, formatDate, formatDateShort } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { emptyHtml, notesHtml, asList } from '../lib/ui-kit.js';
-import { t, tn } from '../lib/i18n.js';
+import { t, tn, playerName } from '../lib/i18n.js';
 import { youRowAttr } from '../lib/state.js';
 
 const PAGE_SIZE = 25;
@@ -316,7 +316,7 @@ function everyHitHtml(hits, rule) {
       <td data-label="${esc(t('Tin Man level'))}" class="col-num" data-role="metric">${h.level === null ? '—' : esc(h.level.toLocaleString())}</td>
       <td data-label="${esc(t('Units killed'))}" class="col-num">${esc(h.killed.toLocaleString())}</td>
       <td data-label="${esc(t('Fought'))}" class="col-date" title="${esc(formatDate(h.at))}">${esc(when(h.at))}</td>
-      <td data-label="${esc(t('Shared in'))}" class="col-shared" title="${esc(t('Shared by {name}', { name: h.sharedBy || '—' }))}">${esc(sharedInText(h))}</td>
+      <td data-label="${esc(t('Shared in'))}" class="col-shared" title="${esc(t('Shared by {name}', { name: playerName(h.sharedBy) || '—' }))}">${esc(sharedInText(h))}</td>
     </tr>`;
   }).join('');
   return `<details class="card card-collapsible" data-section-key="events-everyhit"${everyHitOpen ? ' open' : ''}>

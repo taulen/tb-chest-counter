@@ -13,7 +13,7 @@
 
 import { api } from './api.js';
 import { esc } from './ui.js';
-import { t, tGame } from './i18n.js';
+import { t, tGame, playerName } from './i18n.js';
 
 let economyLoading = null;
 
@@ -105,7 +105,7 @@ export function pricesNoteHtml(players, picked, { revived = false, select = true
   const p = (players ?? []).find((x) => x.playerId === picked) ?? null;
   let who = '';
   if (select && players?.length > 1) {
-    const opts = players.map((x) => `<option value="${x.playerId}" ${x.playerId === picked ? 'selected' : ''}>${esc(x.name || t('Unknown player'))}</option>`).join('');
+    const opts = players.map((x) => `<option value="${x.playerId}" ${x.playerId === picked ? 'selected' : ''}>${esc(playerName(x.name) || t('Unknown player'))}</option>`).join('');
     who = `<label class="loss-costs-player"><span class="visually-hidden">${esc(t('Prices for'))}</span><select class="input" data-price-player>${opts}</select></label>`;
   }
   let text;

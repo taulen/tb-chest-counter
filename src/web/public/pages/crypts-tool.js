@@ -15,7 +15,7 @@
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { asList, barHtml, errorStateHtml, foldHtml, notesHtml, refusalText, statTileHtml, statTilesHtml, wireRetry } from '../lib/ui-kit.js';
 import { gameArtUrl, loadGameArt } from '../lib/game-art.js';
 import { cheapestMix, cryptSigils, cryptTar, nextCryptStep } from '../lib/crypt-tar.js';
@@ -181,8 +181,8 @@ function paintWho(root) {
     return;
   }
   const name = cr.players.length > 1
-    ? `<select class="input cr-pick" data-cr-player aria-label="${esc(t('Player'))}">${cr.players.map((p) => `<option value="${p.playerId}"${p.playerId === who.playerId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`
-    : `<strong class="cr-who-name">${esc(who.name)}</strong>`;
+    ? `<select class="input cr-pick" data-cr-player aria-label="${esc(t('Player'))}">${cr.players.map((p) => `<option value="${p.playerId}"${p.playerId === who.playerId ? ' selected' : ''}>${esc(playerName(p.name))}</option>`).join('')}</select>`
+    : `<strong class="cr-who-name">${esc(playerName(who.name))}</strong>`;
   const est = who.estimate;
   if (!est) {
     el.innerHTML = `${name}<span class="cr-who-read">${esc(t('Not read from the game yet. It is read once a day.'))}</span>`;

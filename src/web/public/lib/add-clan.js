@@ -12,7 +12,7 @@
 // ("Add a clan", via the tb:add-clan event lib/shell.js fires) and Home's
 // line for an unlinked account.
 
-import { t } from './i18n.js';
+import { t, playerName } from './i18n.js';
 import { esc, contentModal } from './ui.js';
 import { wireCodeInput } from './code-input.js';
 import { gameRankName } from './game-facts.js';
@@ -109,11 +109,11 @@ export function openAddClanDialog() {
     let action = '';
     switch (info.mode) {
       case 'add-clan':
-        what = `${t('Adds <strong>{clan}</strong> to your account as <strong>{player}</strong>{rank}.', { clan: esc(clan), player: esc(player), rank: esc(rank) })} ${roleLine(info.role)}`;
+        what = `${t('Adds <strong>{clan}</strong> to your account as <strong>{player}</strong>{rank}.', { clan: esc(clan), player: esc(playerName(player)), rank: esc(rank) })} ${roleLine(info.role)}`;
         action = t('Add clan');
         break;
       case 'link':
-        what = `${t('Links your account to <strong>{player}</strong>{rank} in <strong>{clan}</strong>. From now on your role there follows your rank in the game.', { clan: esc(clan), player: esc(player), rank: esc(rank) })} ${roleLine(info.role)}`;
+        what = `${t('Links your account to <strong>{player}</strong>{rank} in <strong>{clan}</strong>. From now on your role there follows your rank in the game.', { clan: esc(clan), player: esc(playerName(player)), rank: esc(rank) })} ${roleLine(info.role)}`;
         action = t('Link account');
         break;
       case 'already':
@@ -123,12 +123,12 @@ export function openAddClanDialog() {
         what = esc(t('This player is already linked to another account. Ask the superadmin to unlink it.'));
         break;
       case 'add-player':
-        what = `${t('Adds <strong>{player}</strong>{rank} to your account in <strong>{clan}</strong>, beside the player you already have there.', { clan: esc(clan), player: esc(player), rank: esc(rank) })} ${roleLine(info.role)}`;
+        what = `${t('Adds <strong>{player}</strong>{rank} to your account in <strong>{clan}</strong>, beside the player you already have there.', { clan: esc(clan), player: esc(playerName(player)), rank: esc(rank) })} ${roleLine(info.role)}`;
         action = t('Add player');
         break;
       case 'link-player':
         // The superadmin: the player is linked, nothing else changes.
-        what = t('Links <strong>{player}</strong>{rank} to your account in <strong>{clan}</strong>. Your superadmin access does not change.', { clan: esc(clan), player: esc(player), rank: esc(rank) });
+        what = t('Links <strong>{player}</strong>{rank} to your account in <strong>{clan}</strong>. Your superadmin access does not change.', { clan: esc(clan), player: esc(playerName(player)), rank: esc(rank) });
         action = t('Link player');
         break;
       default:
@@ -187,9 +187,9 @@ export function openAddClanDialog() {
     const activeId = getCurrentUser()?.activeClan?.id ?? null;
     const canSwitch = Number.isFinite(clanId) && clanId !== activeId;
     const message = result.mode === 'link' || result.mode === 'link-player'
-      ? t('Your account is linked to <strong>{player}</strong>.', { player: esc(info.player?.name ?? '') })
+      ? t('Your account is linked to <strong>{player}</strong>.', { player: esc(playerName(info.player?.name ?? '')) })
       : result.mode === 'add-player'
-        ? t('<strong>{player}</strong> is added to your account. Pick who you play as in the account menu.', { player: esc(info.player?.name ?? '') })
+        ? t('<strong>{player}</strong> is added to your account. Pick who you play as in the account menu.', { player: esc(playerName(info.player?.name ?? '')) })
         : t('<strong>{clan}</strong> is added to your account.', { clan: esc(clan) });
     box.innerHTML = `
       <div class="add-clan-preview is-done">
