@@ -274,6 +274,27 @@ function refreshTranslation(root, m) {
   }
 }
 
+/**
+ * Scroll the log just enough that the whole message — its translation
+ * included — is in view, so a translation opened near the log's bottom is
+ * not left below the fold. A message taller than the log shows from its top.
+ * Only the log moves, never the page; a scroll set here is not a paging
+ * gesture (wireEdgePaging).
+ */
+function revealMessage(root, key) {
+  const log = root.querySelector('.chat-log');
+  const el = log?.querySelector(`.chat-msg[data-key="${CSS.escape(key)}"]`);
+  if (!el) return;
+  const view = log.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  const pad = 6; // the log's own padding
+  let delta = 0;
+  if (box.bottom > view.bottom - pad) delta = box.bottom - (view.bottom - pad);
+  if (box.top - delta < view.top + pad) delta = box.top - (view.top + pad);
+  if (Math.abs(delta) < 1) return;
+  log.scrollBy({ top: delta, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
+
 /** The Translate button: fetch this one message's translation, or show / hide it. */
 async function toggleTranslation(root, key) {
   const s = state;
@@ -284,6 +305,7 @@ async function toggleTranslation(root, key) {
   if (tr?.status === 'done') {
     tr.shown = !tr.shown;
     refreshTranslation(root, m);
+    if (tr.shown) revealMessage(root, key);
     return;
   }
   // First click, or a retry after a failure.
@@ -299,7 +321,10 @@ async function toggleTranslation(root, key) {
     next = { status: 'error', shown: true };
   }
   s.tr.set(key, next);
-  if (s === state) refreshTranslation(root, m);
+  if (s === state) {
+    refreshTranslation(root, m);
+    revealMessage(root, key);
+  }
 }
 
 const dayOf = (m) => localDateKey(new Date(m.at));
