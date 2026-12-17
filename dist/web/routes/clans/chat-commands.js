@@ -10,6 +10,7 @@ const chat_send_state_repo_js_1 = require("../../../data/repositories/chat-send-
 const user_repo_js_1 = require("../../../data/repositories/user-repo.js");
 const chat_send_js_1 = require("../../../game-protocol/chat-send.js");
 const chat_commands_js_1 = require("../../../scheduler/chat-commands.js");
+const chat_variety_js_1 = require("../../../scheduler/chat-variety.js");
 const auth_js_1 = require("../../middleware/auth.js");
 const _shared_js_1 = require("./_shared.js");
 /**
@@ -54,6 +55,9 @@ function createChatCommandsRouter() {
                 repeatMinutes: Math.round(chat_commands_js_1.REPEAT_WINDOW_MS / 60_000),
             },
             sentLastDay: (0, chat_command_repo_js_1.commandRepliesSentSince)(id, Date.now() - 24 * 3600_000),
+            // Replies per command in the last 7 days.
+            sentByCommand: (0, chat_command_repo_js_1.commandRepliesByCommandSince)(id, Date.now() - 7 * 24 * 3600_000),
+            varietyHours: Math.round(chat_variety_js_1.VARIETY_WINDOW_MS / 3600_000),
             recent: (0, chat_command_repo_js_1.recentCommandRequests)(id, 25).map((r) => ({
                 requestedAt: r.requestedAt,
                 player: r.playerId !== null ? names.get(r.playerId) ?? null : null,
@@ -70,8 +74,8 @@ function createChatCommandsRouter() {
             res.status(404).json({ error: 'Clan not found' });
             return;
         }
-        const { enabled, groupEnabled } = req.body ?? {};
-        if (enabled === undefined && groupEnabled === undefined) {
+        const { enabled, groupEnabled, disabledCommands } = req.body ?? {};
+        if (enabled === undefined && groupEnabled === undefined && disabledCommands === undefined) {
             res.status(400).json({ error: 'Nothing to change' });
             return;
         }
@@ -79,14 +83,75 @@ function createChatCommandsRouter() {
             res.status(400).json({ error: 'enabled and groupEnabled must be true or false' });
             return;
         }
+        // The commands that are off: any of the clan's commands but `help` (welcomes point members there).
+        const switchable = new Set([...chat_commands_js_1.MEMBER_COMMANDS, ...chat_commands_js_1.LEADER_COMMANDS]);
+        if (disabledCommands !== undefined
+            && (!Array.isArray(disabledCommands) || disabledCommands.some((c) => typeof c !== 'string' || !switchable.has(c)))) {
+            res.status(400).json({ error: `disabledCommands must list commands among: ${[...switchable].join(', ')}` });
+            return;
+        }
         let settings = (0, chat_command_repo_js_1.getChatCommandSettings)(id);
         if (enabled !== undefined)
             settings = (0, chat_command_repo_js_1.setChatCommandsEnabled)(id, enabled);
         if (groupEnabled !== undefined)
             settings = (0, chat_command_repo_js_1.setChatCommandsGroupEnabled)(id, groupEnabled);
-        (0, user_repo_js_1.logAction)(req.user.id, 'clan.chat_commands.update', { clanId: id, enabled: settings.enabled, groupEnabled: settings.groupEnabled });
+        if (disabledCommands !== undefined)
+            settings = (0, chat_command_repo_js_1.setChatCommandsDisabled)(id, disabledCommands);
+        (0, user_repo_js_1.logAction)(req.user.id, 'clan.chat_commands.update', {
+            clanId: id, enabled: settings.enabled, groupEnabled: settings.groupEnabled, disabledCommands: settings.disabledCommands,
+        });
         res.json({ ok: true, settings });
     });
+    /**
+     * One version of a reply as a member would get it (Clans → Chat commands →
+     * Preview): the viewer's own player in the clan when they have one on the
+     * roster, else the clan's Leader. `seed` picks the version ("Another
+     * version"); leaders' commands answer as a leader, the rest as a member.
+     * Nothing is sent.
+     */
+    router.get('/:clanId/chat-commands/preview', auth_js_1.requireClanAdmin, async (req, res) => {
+        const id = req.parsedClanId;
+        if (!(0, clan_repo_js_1.getClanById)(id)) {
+            res.status(404).json({ error: 'Clan not found' });
+            return;
+        }
+        const command = String(req.query.command ?? '');
+        const all = [...chat_commands_js_1.MEMBER_COMMANDS, 'help', ...chat_commands_js_1.LEADER_COMMANDS];
+        if (!all.includes(command)) {
+            res.status(400).json({ error: 'Unknown command' });
+            return;
+        }
+        const lang = (0, user_repo_js_1.isValidLanguage)(req.query.lang) ? req.query.lang : 'en';
+        const seed = Number.parseInt(String(req.query.seed ?? '0'), 10) || 0;
+        const db = (0, database_js_1.getDb)();
+        const onRoster = 'SELECT gp.player_id AS playerId, gp.name AS name FROM game_players gp WHERE gp.clan_id = ? AND gp.in_clan = 1';
+        const scanners = 'NOT EXISTS (SELECT 1 FROM clan_scan_accounts sa WHERE sa.player_id = gp.player_id)';
+        const who = (db.prepare(`${onRoster} AND gp.player_id IN (SELECT l.player_id FROM user_game_links l WHERE l.user_id = ? AND l.clan_id = gp.clan_id) LIMIT 1`).get(id, req.user.id) ?? db.prepare(`${onRoster} AND ${scanners} ORDER BY gp.role IS NULL, gp.role, gp.name LIMIT 1`).get(id));
+        if (!who) {
+            res.status(409).json({ error: 'No player on the roster yet' });
+            return;
+        }
+        try {
+            const [text] = await (0, chat_commands_js_1.buildCommandReplyVersions)(id, who.playerId, command, lang, Date.now(), {
+                rand: mulberry32(seed), asLeader: chat_commands_js_1.LEADER_COMMANDS.includes(command), ignoreOff: true,
+            }, 1);
+            res.json({ command, player: who.name, text, chars: [...text].length });
+        }
+        catch (err) {
+            res.status(500).json({ error: String(err) });
+        }
+    });
     return router;
+}
+/** A small seeded random (0 ≤ x < 1), so a preview's seed always shows the same version. */
+function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
 }
 //# sourceMappingURL=chat-commands.js.map

@@ -1706,21 +1706,21 @@ label {
 /* ─── Clans → Chat commands (pages/clan-chat-commands.js) ───
    Built on the invite panel above; the commands as a two-column list (the
    word, what it answers) that stacks on a phone. */
-.chat-cmd-list {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13.5px;
-  color: var(--text-secondary);
-}
-.chat-cmd-list li { display: contents; }
-.chat-cmd-list code { justify-self: start; font-weight: 600; color: var(--text-primary); }
-@media (max-width: 480px) {
-  .chat-cmd-list { grid-template-columns: 1fr; gap: 2px; }
-  .chat-cmd-list span { margin-bottom: 6px; }
+/* Clans → Chat commands: one row per command (the invite rows above), its
+   switch at the top right, a preview of its reply under the text. */
+.chat-cmd-rows { margin-top: 8px; }
+.chat-cmd-row { align-items: flex-start; }
+.chat-cmd-row .invite-setting-control { margin-top: 2px; }
+.chat-cmd-row .invite-setting-title code { font-weight: 700; color: var(--text-primary); }
+.chat-cmd-preview-btn { align-self: flex-start; margin-top: 6px; }
+.chat-cmd-preview { min-width: 0; }
+.chat-cmd-preview .chat-digest-preview { margin-top: 6px; }
+.chat-cmd-preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
 }
 /* ─── Clans → Dragon Coins back to members (pages/clan-dragon-coins.js) ───
    Built on the invite panel above; its tables keep their column widths
@@ -1752,7 +1752,7 @@ label {
 /* A folded list (Recent commands · 25, Codes for members · 80): its table or
    preview a step below the summary. */
 .invite-how > summary ~ * { margin-top: 8px; }
-.invite-how > ul:not(.chat-cmd-list) {
+.invite-how > ul {
   margin: 6px 0 0;
   padding-left: 18px;
   max-width: 80ch;

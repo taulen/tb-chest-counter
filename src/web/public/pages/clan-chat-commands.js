@@ -3,10 +3,11 @@
 // (scheduler/chat-commands.ts, docs/chat-commands.md). Off by default; loaded
 // when its tab (Clans → In-game) is shown. Built like "Account invites via chat" (its styles):
 // one line on what it is, the switch as a row that saves on change, the
-// commands, the fine print folded into "How it works", then recent commands.
+// commands (each with its own switch and a preview of its reply), the fine
+// print folded into "How it works", then recent commands.
 
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
-import { t, tn } from '../lib/i18n.js';
+import { t, tn, getLanguage } from '../lib/i18n.js';
 import { gameRankName } from '../lib/game-facts.js';
 import { youRowAttr } from '../lib/state.js';
 
@@ -127,12 +128,35 @@ function renderChatCommands(root, box, clanId, data) {
       <div class="invite-setting-control"><input type="checkbox" role="switch" class="invite-switch" id="${groupId}" ${s.groupEnabled ? 'checked' : ''} ${data.groupChat ? '' : 'disabled'}></div>
     </div>`;
 
+  // Every command: what it answers, its own switch (help is always on — the
+  // welcomes point members there), its replies this week, and a preview.
   const commands = [...(data.commands || []), 'help', ...(data.leaderCommands || [])];
+  const off = new Set(s.disabledCommands || []);
+  const onCount = commands.filter((c) => !off.has(c)).length;
+  const commandRow = (c) => {
+    const always = c === 'help';
+    const on = always || !off.has(c);
+    const id = `clan-chat-cmd-${clanId}-${c}`;
+    const n = data.sentByCommand?.[c] || 0;
+    const state = [
+      always ? `<span class="invite-on">✓ ${t('Always on: the welcome messages point members here')}</span>`
+        : on ? '' : `<span class="invite-off">○ ${t('Off')}</span> ${t('(left out of help)')}`,
+      escapeHtml(tn(n, '{n} reply in the last 7 days', '{n} replies in the last 7 days', { n })),
+    ].filter(Boolean).join(' · ');
+    return `<div class="invite-setting chat-cmd-row" data-cmd="${escapeHtml(c)}">
+      <div class="invite-setting-text">
+        <div class="invite-setting-title">${always ? `<code translate="no">${escapeHtml(c)}</code>` : `<label for="${id}"><code translate="no">${escapeHtml(c)}</code></label>`}</div>
+        <div class="invite-setting-desc">${escapeHtml(commandDescription(c, limits))}</div>
+        <div class="invite-setting-state">${state}</div>
+        <button class="btn btn-sm chat-cmd-preview-btn" type="button" data-cmd-preview aria-expanded="false">${t('Preview')}</button>
+        <div class="chat-cmd-preview" data-cmd-preview-box hidden></div>
+      </div>
+      ${always ? '' : `<div class="invite-setting-control"><input type="checkbox" role="switch" class="invite-switch" id="${id}" data-cmd-switch="${escapeHtml(c)}" ${on ? 'checked' : ''}></div>`}
+    </div>`;
+  };
   const list = `<details class="invite-how" data-section-key="clan-cmds-list">
-      <summary>${t('Commands')} · ${commands.length}</summary>
-      <ul class="chat-cmd-list">
-      ${commands.map((c) => `<li><code translate="no">${escapeHtml(c)}</code><span>${escapeHtml(commandDescription(c, limits))}</span></li>`).join('')}
-      </ul>
+      <summary>${t('Commands')} · ${escapeHtml(t('{on} of {total} on', { on: onCount, total: commands.length }))}</summary>
+      <div class="invite-settings chat-cmd-rows">${commands.map(commandRow).join('')}</div>
     </details>`;
 
   const how = `<details class="invite-how" data-section-key="clan-cmds-how">
@@ -147,6 +171,8 @@ function renderChatCommands(root, box, clanId, data) {
           groupPerHour: limits.groupPerHour ?? 12, minutes: limits.repeatMinutes ?? 10,
           commands: (data.sharedCommands || ['top', 'events', 'help', 'missing']).join(', '),
         }))}</li>
+        <li>${escapeHtml(t('Every reply is worded a little differently. The version least like what the scanner account sent in the last {hours} hours goes out, because the game reads repeated text as spam; a reply that could only repeat one waits.', { hours: data.varietyHours ?? 2 }))}</li>
+        <li>${t('A command that is switched off is left out of help, and a member who asks for it is told the clan doesn’t use it.')}</li>
         <li>${t('Replies on this week’s figures end with when the chests were last counted and when the next count is: the numbers only change after a scan.')}</li>
         <li>${t('Every reply is one message, never longer than the chat allows: long lists end with “… and N more”.')}</li>
         <li>${t('Replies go out within a minute while the scanner keeps the game session of its last scan. After a server restart, the first command scans the clan to get one (at most every 10 minutes).')}</li>
@@ -207,4 +233,70 @@ function renderChatCommands(root, box, clanId, data) {
   };
   wire(switchId, 'enabled');
   wire(groupId, 'groupEnabled');
+
+  // One command on or off: the list of the ones that are off is saved whole.
+  box.querySelectorAll('[data-cmd-switch]').forEach((sw) => {
+    sw.addEventListener('change', async () => {
+      const disabledCommands = [...box.querySelectorAll('[data-cmd-switch]')].filter((x) => !x.checked).map((x) => x.dataset.cmdSwitch);
+      try {
+        const r = await fetch(`/api/clans/${clanId}/chat-commands`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabledCommands }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          sw.checked = !sw.checked;
+          notify(t('Save failed: {error}', { error: j.error || r.status }), t('Chat commands'));
+          return;
+        }
+        notify(t('Saved.'), t('Chat commands'));
+        void loadChatCommands(root, clanId);
+      } catch {
+        sw.checked = !sw.checked;
+        notify(t('Save failed.'), t('Chat commands'));
+      }
+    });
+  });
+
+  // Preview: one version of the reply as a member gets it; "Another version"
+  // draws a new one (the wording changes, the figures don't).
+  box.querySelectorAll('.chat-cmd-row').forEach((row) => {
+    const command = row.dataset.cmd;
+    const btn = row.querySelector('[data-cmd-preview]');
+    const out = row.querySelector('[data-cmd-preview-box]');
+    let shown = '';
+    const show = async () => {
+      out.hidden = false;
+      out.innerHTML = `<p class="muted-copy">${t('Loading…')}</p>`;
+      try {
+        // A few draws at most, until the wording differs from the one on screen.
+        let j = null;
+        for (let i = 0; i < 4; i++) {
+          const seed = Math.floor(Math.random() * 2 ** 31);
+          const r = await fetch(`/api/clans/${clanId}/chat-commands/preview?command=${encodeURIComponent(command)}&lang=${encodeURIComponent(getLanguage())}&seed=${seed}`);
+          j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || String(r.status));
+          if (j.text !== shown) break;
+        }
+        shown = j.text;
+        out.innerHTML = `<pre class="chat-digest-preview">${escapeHtml(j.text)}</pre>
+          <div class="chat-cmd-preview-foot">
+            <span class="muted-copy hint-text">${escapeHtml(t('As {player} gets it · {chars} characters', { player: j.player, chars: j.chars }))}</span>
+            <button class="btn btn-sm" type="button" data-cmd-again>${t('Another version')}</button>
+          </div>`;
+        out.querySelector('[data-cmd-again]')?.addEventListener('click', () => { void show(); });
+      } catch {
+        out.innerHTML = `<p class="warning-text">${t('Could not load the preview.')}</p>`;
+      }
+    };
+    btn?.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+      btn.textContent = open ? t('Preview') : t('Hide preview');
+      if (open) {
+        out.hidden = true;
+        return;
+      }
+      void show();
+    });
+  });
 }

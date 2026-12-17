@@ -23,22 +23,47 @@ export interface ChatCommandSettings {
   groupEnabled: boolean;
   /** Epoch ms of the latest switch-on of the group chat: messages there before it are never answered. */
   groupEnabledAt: number | null;
+  /**
+   * Commands the clan switched off (v157): `help` leaves them out, and asking
+   * one gets a short "your clan switched it off". `help` itself is never off.
+   */
+  disabledCommands: string[];
   updatedAt: string | null;
 }
 
+function parseDisabled(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x !== 'help'))].sort() : [];
+  } catch {
+    return [];
+  }
+}
+
 export function getChatCommandSettings(clanId: number): ChatCommandSettings {
-  const r = getDb().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, updated_at FROM chat_command_settings WHERE clan_id = ?')
-    .get(clanId) as { enabled: number; enabled_at: number | null; group_enabled: number; group_enabled_at: number | null; updated_at: string } | undefined;
-  if (!r) return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, updatedAt: null };
-  return { enabled: r.enabled === 1, enabledAt: r.enabled_at, groupEnabled: r.group_enabled === 1, groupEnabledAt: r.group_enabled_at, updatedAt: r.updated_at };
+  const r = getDb().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at FROM chat_command_settings WHERE clan_id = ?')
+    .get(clanId) as {
+      enabled: number; enabled_at: number | null; group_enabled: number; group_enabled_at: number | null; disabled_commands: string | null; updated_at: string;
+    } | undefined;
+  if (!r) return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, disabledCommands: [], updatedAt: null };
+  return {
+    enabled: r.enabled === 1, enabledAt: r.enabled_at, groupEnabled: r.group_enabled === 1, groupEnabledAt: r.group_enabled_at,
+    disabledCommands: parseDisabled(r.disabled_commands), updatedAt: r.updated_at,
+  };
 }
 
 function saveSettings(clanId: number, s: ChatCommandSettings, nowMs: number): ChatCommandSettings {
   getDb().prepare(
-    `INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (clan_id) DO UPDATE SET enabled = excluded.enabled, enabled_at = excluded.enabled_at,
-       group_enabled = excluded.group_enabled, group_enabled_at = excluded.group_enabled_at, updated_at = excluded.updated_at`,
-  ).run(clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt, new Date(nowMs).toISOString());
+       group_enabled = excluded.group_enabled, group_enabled_at = excluded.group_enabled_at,
+       disabled_commands = excluded.disabled_commands, updated_at = excluded.updated_at`,
+  ).run(
+    clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt,
+    s.disabledCommands.length ? JSON.stringify(s.disabledCommands) : null, new Date(nowMs).toISOString(),
+  );
   return getChatCommandSettings(clanId);
 }
 
@@ -60,6 +85,12 @@ export function commandGroupChannel(clanId: number): string | null {
   const s = getChatCommandSettings(clanId);
   if (!s.enabled || !s.groupEnabled) return null;
   return getChatDigestSettings(clanId).channelUrl || null;
+}
+
+/** Switch single commands off (or back on): the full list of the ones that are off. `help` is never off. */
+export function setChatCommandsDisabled(clanId: number, commands: readonly string[], nowMs = Date.now()): ChatCommandSettings {
+  const current = getChatCommandSettings(clanId);
+  return saveSettings(clanId, { ...current, disabledCommands: parseDisabled(JSON.stringify(commands)) }, nowMs);
 }
 
 /** Switch answering in the digest's group chat on or off; on stamps the time, as above. */
@@ -214,4 +245,12 @@ export function commandRepliesSentSince(clanId: number, sinceMs: number): number
   return (getDb().prepare(
     "SELECT COUNT(*) AS n FROM chat_command_requests WHERE clan_id = ? AND status = 'sent' AND sent_at >= ?",
   ).get(clanId, sinceMs) as { n: number }).n;
+}
+
+/** Replies sent per command since `sinceMs` (the settings' "12 in the last 7 days"). */
+export function commandRepliesByCommandSince(clanId: number, sinceMs: number): Record<string, number> {
+  const rows = getDb().prepare(
+    "SELECT command, COUNT(*) AS n FROM chat_command_requests WHERE clan_id = ? AND status = 'sent' AND sent_at >= ? GROUP BY command",
+  ).all(clanId, sinceMs) as Array<{ command: string; n: number }>;
+  return Object.fromEntries(rows.map((r) => [r.command, r.n]));
 }

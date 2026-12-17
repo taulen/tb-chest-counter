@@ -532,7 +532,7 @@
   {
     "type": "table",
     "name": "chat_command_settings",
-    "sql": "CREATE TABLE chat_command_settings ( clan_id INTEGER PRIMARY KEY REFERENCES clans(id), enabled INTEGER NOT NULL DEFAULT 0, enabled_at INTEGER, group_enabled INTEGER NOT NULL DEFAULT 0, group_enabled_at INTEGER, updated_at TEXT NOT NULL )"
+    "sql": "CREATE TABLE chat_command_settings ( clan_id INTEGER PRIMARY KEY REFERENCES clans(id), enabled INTEGER NOT NULL DEFAULT 0, enabled_at INTEGER, group_enabled INTEGER NOT NULL DEFAULT 0, group_enabled_at INTEGER, updated_at TEXT NOT NULL , disabled_commands TEXT)"
   },
   {
     "type": "table",

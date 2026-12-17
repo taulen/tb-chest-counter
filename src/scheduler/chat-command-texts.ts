@@ -8,6 +8,11 @@
  *
  * Replies are plain text: no link (the game blocks them), glyph AND words for
  * every state (✓ reached, ◐ on pace, ↓ behind).
+ *
+ * These are each reply's first wording. Other wordings of the same lines are
+ * in chat-command-variants.ts: every reply that goes out is one of several
+ * versions, the one least like the scanner account's recent messages
+ * (chat-variety.ts).
  */
 import type { UserLanguage } from '../data/repositories/user-repo.js';
 import type { BreakdownSectionKey } from '../data/member-source-breakdown.js';
@@ -81,9 +86,17 @@ export interface CommandTexts {
   /** The same in the group chat: the code never goes there. */
   helpCodePrivate: (site: string | null) => string;
   helpLeaders: (commands: string) => string;
+  /** A command the clan switched off (Clans → Chat commands); `help` lists the rest. */
+  commandOff: (command: string) => string;
+  /** Between the command words in `help`'s list (the same in every language). */
+  listSep: string;
+  /** One line of `top`: place, name, points, chests (the same in every language). */
+  topLine: (rank: number, name: string, points: string, chests: string) => string;
 }
 
-const RU_WEEKS: Forms = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
+export const RU_WEEKS: Forms = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
+const LIST_SEP = ' · ';
+const TOP_LINE = (rank: number, name: string, points: string, chests: string): string => `${rank}. ${name} ${points} (${chests})`;
 
 export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
   en: {
@@ -140,6 +153,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     helpCode: (site) => `code: your sign-in code for ${site ?? 'the site'}`,
     helpCodePrivate: (site) => `code: your sign-in code for ${site ?? 'the site'}, sent to you privately`,
     helpLeaders: (cmds) => `Leaders: ${cmds}`,
+    commandOff: (cmd) => `Your clan has switched “${cmd}” off. Write “help” for the commands it uses.`,
+    listSep: LIST_SEP,
+    topLine: TOP_LINE,
   },
   es: {
     locale: 'es-ES',
@@ -195,6 +211,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     helpCode: (site) => `code: tu código de acceso para ${site ?? 'la web'}`,
     helpCodePrivate: (site) => `code: tu código de acceso para ${site ?? 'la web'}, te llega en privado`,
     helpLeaders: (cmds) => `Líderes: ${cmds}`,
+    commandOff: (cmd) => `Tu clan ha desactivado «${cmd}». Escribe «help» para ver los comandos que usa.`,
+    listSep: LIST_SEP,
+    topLine: TOP_LINE,
   },
   fr: {
     locale: 'fr-FR',
@@ -250,6 +269,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     helpCode: (site) => `code : votre code de connexion pour ${site ?? 'le site'}`,
     helpCodePrivate: (site) => `code : votre code de connexion pour ${site ?? 'le site'}, envoyé en privé`,
     helpLeaders: (cmds) => `Chefs : ${cmds}`,
+    commandOff: (cmd) => `Votre clan a désactivé « ${cmd} ». Écrivez « help » pour les commandes qu’il utilise.`,
+    listSep: LIST_SEP,
+    topLine: TOP_LINE,
   },
   ru: {
     locale: 'ru-RU',
@@ -305,6 +327,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     helpCode: (site) => `code: ваш код для входа на ${site ?? 'сайт'}`,
     helpCodePrivate: (site) => `code: ваш код для входа на ${site ?? 'сайт'}, придёт в личные сообщения`,
     helpLeaders: (cmds) => `Руководство: ${cmds}`,
+    commandOff: (cmd) => `Ваш клан отключил «${cmd}». Напишите «help», чтобы увидеть доступные команды.`,
+    listSep: LIST_SEP,
+    topLine: TOP_LINE,
   },
   de: {
     locale: 'de-DE',
@@ -360,6 +385,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     helpCode: (site) => `code: dein Anmeldecode für ${site ?? 'die Website'}`,
     helpCodePrivate: (site) => `code: dein Anmeldecode für ${site ?? 'die Website'}, kommt privat`,
     helpLeaders: (cmds) => `Clanführung: ${cmds}`,
+    commandOff: (cmd) => `Dein Clan hat „${cmd}“ ausgeschaltet. Schreib „help“ für die Befehle, die er nutzt.`,
+    listSep: LIST_SEP,
+    topLine: TOP_LINE,
   },
 };
 

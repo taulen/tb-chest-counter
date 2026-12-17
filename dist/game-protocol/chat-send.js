@@ -8,6 +8,8 @@ exports.chatSendingDisabled = chatSendingDisabled;
 exports.assertPostableChannel = assertPostableChannel;
 exports.assertPostableText = assertPostableText;
 exports.isMutedRefusal = isMutedRefusal;
+exports.sentTextsSince = sentTextsSince;
+exports.clearSentTexts = clearSentTexts;
 exports.postToGroupChat = postToGroupChat;
 exports.assertInviteChannel = assertInviteChannel;
 exports.assertInviteText = assertInviteText;
@@ -114,6 +116,32 @@ function assertPostableText(text) {
 function isMutedRefusal(outcome) {
     return outcome.status === 'refused' && /\bmuted\b/i.test(outcome.error);
 }
+// ── What each chat account sent (scheduler/chat-variety.ts) ────────────────
+/** Kept this long: the variety window (2 h) and a margin. */
+const SENT_KEEP_MS = 3 * 3600_000;
+const SENT_KEEP_MAX = 200;
+const sentTexts = new Map();
+/**
+ * Remember a text that went out (or may have: `unknown`) from `userId`, so
+ * the next reply can be worded unlike it before the chat sync has read it back.
+ * `nowMs`: when it went (the caller's clock; now by default).
+ */
+function noteOutcome(userId, text, outcome, nowMs = Date.now()) {
+    if (outcome.status === 'refused')
+        return outcome;
+    const list = (sentTexts.get(userId) ?? []).filter((s) => s.at >= nowMs - SENT_KEEP_MS);
+    list.push({ at: nowMs, text });
+    sentTexts.set(userId, list.slice(-SENT_KEEP_MAX));
+    return outcome;
+}
+/** The texts `userId` sent from this process since `sinceMs` (refused ones never count). */
+function sentTextsSince(userId, sinceMs) {
+    return (sentTexts.get(userId) ?? []).filter((s) => s.at >= sinceMs).map((s) => s.text);
+}
+/** Tests: forget every sent text. */
+function clearSentTexts() {
+    sentTexts.clear();
+}
 /**
  * Post `text` into `channel` as the chat user. Every guard runs first; nothing
  * is sent when one fails (refused, with the reason). `send` is the transport
@@ -129,7 +157,7 @@ async function postToGroupChat(args, send = exports.sendOverSocket) {
     catch (err) {
         return { status: 'refused', error: err.message };
     }
-    return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+    return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }));
 }
 // ── The one private-chat exception: account invite replies ─────────────────
 /**
@@ -185,7 +213,7 @@ async function sendInviteMessage(args, send = exports.sendOverSocket) {
     catch (err) {
         return { status: 'refused', error: err.message };
     }
-    return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+    return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }));
 }
 // ── The other private-chat exception: chat command replies ─────────────────
 /**
@@ -230,7 +258,7 @@ async function sendCommandReply(args, send = exports.sendOverSocket) {
     catch (err) {
         return { status: 'refused', error: err.message };
     }
-    return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+    return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }), args.at);
 }
 /**
  * The one group chat a command may be answered in: the clan's chat digest
@@ -255,7 +283,7 @@ async function sendGroupCommandReply(args, send = exports.sendOverSocket) {
     catch (err) {
         return { status: 'refused', error: err.message };
     }
-    return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+    return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }), args.at);
 }
 /**
  * How long a person would take to write `text` before it goes: a moment to

@@ -110,6 +110,36 @@ export function isMutedRefusal(outcome: SendOutcome): boolean {
 /** What actually talks to the chat service — swapped out in tests. */
 export type SocketSender = (args: { userId: string; token: string; channelUrl: string; text: string }) => Promise<SendOutcome>;
 
+// ── What each chat account sent (scheduler/chat-variety.ts) ────────────────
+
+/** Kept this long: the variety window (2 h) and a margin. */
+const SENT_KEEP_MS = 3 * 3600_000;
+const SENT_KEEP_MAX = 200;
+const sentTexts = new Map<string, Array<{ at: number; text: string }>>();
+
+/**
+ * Remember a text that went out (or may have: `unknown`) from `userId`, so
+ * the next reply can be worded unlike it before the chat sync has read it back.
+ * `nowMs`: when it went (the caller's clock; now by default).
+ */
+function noteOutcome(userId: string, text: string, outcome: SendOutcome, nowMs: number = Date.now()): SendOutcome {
+  if (outcome.status === 'refused') return outcome;
+  const list = (sentTexts.get(userId) ?? []).filter((s) => s.at >= nowMs - SENT_KEEP_MS);
+  list.push({ at: nowMs, text });
+  sentTexts.set(userId, list.slice(-SENT_KEEP_MAX));
+  return outcome;
+}
+
+/** The texts `userId` sent from this process since `sinceMs` (refused ones never count). */
+export function sentTextsSince(userId: string, sinceMs: number): string[] {
+  return (sentTexts.get(userId) ?? []).filter((s) => s.at >= sinceMs).map((s) => s.text);
+}
+
+/** Tests: forget every sent text. */
+export function clearSentTexts(): void {
+  sentTexts.clear();
+}
+
 /**
  * Post `text` into `channel` as the chat user. Every guard runs first; nothing
  * is sent when one fails (refused, with the reason). `send` is the transport
@@ -126,7 +156,7 @@ export async function postToGroupChat(
   } catch (err) {
     return { status: 'refused', error: (err as Error).message };
   }
-  return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+  return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }));
 }
 
 // ── The one private-chat exception: account invite replies ─────────────────
@@ -192,7 +222,7 @@ export async function sendInviteMessage(
   } catch (err) {
     return { status: 'refused', error: (err as Error).message };
   }
-  return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+  return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }));
 }
 
 // ── The other private-chat exception: chat command replies ─────────────────
@@ -235,7 +265,7 @@ type CommandChannel = { url: string; customType: string; name?: string; members:
  * never resent.
  */
 export async function sendCommandReply(
-  args: { userId: string; token: string; channel: CommandChannel; recipientUserId: string; text: string },
+  args: { userId: string; token: string; channel: CommandChannel; recipientUserId: string; text: string; at?: number },
   send: SocketSender = sendOverSocket,
 ): Promise<SendOutcome> {
   if (chatSendingDisabled()) return { status: 'refused', error: 'chat sending is disabled (CHAT_SEND_DISABLED)' };
@@ -245,7 +275,7 @@ export async function sendCommandReply(
   } catch (err) {
     return { status: 'refused', error: (err as Error).message };
   }
-  return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+  return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }), args.at);
 }
 
 /**
@@ -262,7 +292,7 @@ export function assertCommandGroupChannel(channel: Pick<CommandChannel, 'url' | 
 
 /** Answer a chat command in the clan's digest group chat, where it was asked. Same guards and outcome as above. */
 export async function sendGroupCommandReply(
-  args: { userId: string; token: string; channel: CommandChannel & { name: string }; allowedUrl: string | null; text: string },
+  args: { userId: string; token: string; channel: CommandChannel & { name: string }; allowedUrl: string | null; text: string; at?: number },
   send: SocketSender = sendOverSocket,
 ): Promise<SendOutcome> {
   if (chatSendingDisabled()) return { status: 'refused', error: 'chat sending is disabled (CHAT_SEND_DISABLED)' };
@@ -272,7 +302,7 @@ export async function sendGroupCommandReply(
   } catch (err) {
     return { status: 'refused', error: (err as Error).message };
   }
-  return send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text });
+  return noteOutcome(args.userId, args.text, await send({ userId: args.userId, token: args.token, channelUrl: args.channel.url, text: args.text }), args.at);
 }
 
 /**

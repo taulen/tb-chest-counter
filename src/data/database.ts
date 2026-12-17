@@ -3328,6 +3328,19 @@ const MIGRATIONS: Migration[] = [
       for (const id of steps) orphan.run(id);
     },
   },
+  {
+    // v157 — chat commands a clan switched off (Dec 17 2026; docs/chat-commands.md
+    // #switching-a-command-off): a JSON array of command words. `help` leaves
+    // them out, and asking one gets a short "your clan switched it off". NULL =
+    // every command on. Replay-safe: PRAGMA-guarded column.
+    version: 157,
+    run: (database): void => {
+      const cols = new Set(
+        (database.prepare('PRAGMA table_info(chat_command_settings)').all() as { name: string }[]).map((c) => c.name),
+      );
+      if (!cols.has('disabled_commands')) database.exec('ALTER TABLE chat_command_settings ADD COLUMN disabled_commands TEXT');
+    },
+  },
 ];
 
 /**

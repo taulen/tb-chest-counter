@@ -1,8 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.COMMAND_TEXTS = void 0;
+exports.COMMAND_TEXTS = exports.RU_WEEKS = void 0;
 exports.pluralWord = pluralWord;
-const RU_WEEKS = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
+exports.RU_WEEKS = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
+const LIST_SEP = ' · ';
+const TOP_LINE = (rank, name, points, chests) => `${rank}. ${name} ${points} (${chests})`;
 exports.COMMAND_TEXTS = {
     en: {
         locale: 'en-US',
@@ -58,6 +60,9 @@ exports.COMMAND_TEXTS = {
         helpCode: (site) => `code: your sign-in code for ${site ?? 'the site'}`,
         helpCodePrivate: (site) => `code: your sign-in code for ${site ?? 'the site'}, sent to you privately`,
         helpLeaders: (cmds) => `Leaders: ${cmds}`,
+        commandOff: (cmd) => `Your clan has switched “${cmd}” off. Write “help” for the commands it uses.`,
+        listSep: LIST_SEP,
+        topLine: TOP_LINE,
     },
     es: {
         locale: 'es-ES',
@@ -113,6 +118,9 @@ exports.COMMAND_TEXTS = {
         helpCode: (site) => `code: tu código de acceso para ${site ?? 'la web'}`,
         helpCodePrivate: (site) => `code: tu código de acceso para ${site ?? 'la web'}, te llega en privado`,
         helpLeaders: (cmds) => `Líderes: ${cmds}`,
+        commandOff: (cmd) => `Tu clan ha desactivado «${cmd}». Escribe «help» para ver los comandos que usa.`,
+        listSep: LIST_SEP,
+        topLine: TOP_LINE,
     },
     fr: {
         locale: 'fr-FR',
@@ -168,6 +176,9 @@ exports.COMMAND_TEXTS = {
         helpCode: (site) => `code : votre code de connexion pour ${site ?? 'le site'}`,
         helpCodePrivate: (site) => `code : votre code de connexion pour ${site ?? 'le site'}, envoyé en privé`,
         helpLeaders: (cmds) => `Chefs : ${cmds}`,
+        commandOff: (cmd) => `Votre clan a désactivé « ${cmd} ». Écrivez « help » pour les commandes qu’il utilise.`,
+        listSep: LIST_SEP,
+        topLine: TOP_LINE,
     },
     ru: {
         locale: 'ru-RU',
@@ -188,7 +199,7 @@ exports.COMMAND_TEXTS = {
         topHead: (n, week) => `Топ-${n} ${week}`,
         pointsChests: 'очки (сундуки)',
         you: 'Вы',
-        progressHead: (name, n) => `${name} — последние ${n} ${pluralWord('ru-RU', n, RU_WEEKS)} (очки · место)`,
+        progressHead: (name, n) => `${name} — последние ${n} ${pluralWord('ru-RU', n, exports.RU_WEEKS)} (очки · место)`,
         goalWord: 'цель',
         notInClanYet: 'ещё не в клане',
         thisWeekSoFar: 'Эта неделя пока',
@@ -223,6 +234,9 @@ exports.COMMAND_TEXTS = {
         helpCode: (site) => `code: ваш код для входа на ${site ?? 'сайт'}`,
         helpCodePrivate: (site) => `code: ваш код для входа на ${site ?? 'сайт'}, придёт в личные сообщения`,
         helpLeaders: (cmds) => `Руководство: ${cmds}`,
+        commandOff: (cmd) => `Ваш клан отключил «${cmd}». Напишите «help», чтобы увидеть доступные команды.`,
+        listSep: LIST_SEP,
+        topLine: TOP_LINE,
     },
     de: {
         locale: 'de-DE',
@@ -278,6 +292,9 @@ exports.COMMAND_TEXTS = {
         helpCode: (site) => `code: dein Anmeldecode für ${site ?? 'die Website'}`,
         helpCodePrivate: (site) => `code: dein Anmeldecode für ${site ?? 'die Website'}, kommt privat`,
         helpLeaders: (cmds) => `Clanführung: ${cmds}`,
+        commandOff: (cmd) => `Dein Clan hat „${cmd}“ ausgeschaltet. Schreib „help“ für die Befehle, die er nutzt.`,
+        listSep: LIST_SEP,
+        topLine: TOP_LINE,
     },
 };
 /** The plural form of `forms` for `n` in `locale`. */

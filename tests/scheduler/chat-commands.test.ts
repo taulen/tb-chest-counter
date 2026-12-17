@@ -49,7 +49,9 @@ vi.mock('../../src/data/event-scores.js', async (importOriginal) => ({
 }));
 
 import { getDb } from '../../src/data/database.js';
-import { setChatCommandsEnabled, setChatCommandsGroupEnabled } from '../../src/data/repositories/chat-command-repo.js';
+import {
+  getChatCommandSettings, setChatCommandsDisabled, setChatCommandsEnabled, setChatCommandsGroupEnabled,
+} from '../../src/data/repositories/chat-command-repo.js';
 import { saveChatDigestSettings } from '../../src/data/repositories/chat-digest-repo.js';
 import { setInvitesEnabled } from '../../src/data/repositories/account-invite-repo.js';
 import { setClanLeaderboardGoal } from '../../src/data/repositories/clan-repo.js';
@@ -61,6 +63,7 @@ import {
   PLAYER_MAX_PER_HOUR,
   REPEAT_WINDOW_MS,
   buildCommandReply,
+  buildCommandReplyVersions,
   commandGroupChannel,
   durationText,
   hasWaitingChatCommands,
@@ -69,9 +72,11 @@ import {
   processChatCommands,
 } from '../../src/scheduler/chat-commands.js';
 import { COMMAND_TEXTS } from '../../src/scheduler/chat-command-texts.js';
+import { REPLY_VERSIONS, TOO_ALIKE, VARIETY_WINDOW_MS, accountRecentTexts, likeness } from '../../src/scheduler/chat-variety.js';
 import { isInviteKeyword, processInviteRequests } from '../../src/scheduler/chat-invites.js';
 import {
   CHANNEL_MAX_LENGTH,
+  clearSentTexts,
   MAX_COMMAND_REPLY_CHARS,
   MAX_INVITE_REPLY_CHARS,
   MAX_POST_CHARS,
@@ -104,6 +109,7 @@ beforeEach(() => {
   schedule.byKey = {};
   schedule.fail = false;
   scores.byKey = {};
+  clearSentTexts();
   delete process.env.CHAT_SEND_DISABLED;
 });
 afterEach(() => {
@@ -171,7 +177,21 @@ function sender(outcomes: SendOutcome[] = []) {
 
 const requests = () => getDb().prepare('SELECT command, status, reason, player_id FROM chat_command_requests ORDER BY id')
   .all() as Array<{ command: string; status: string; reason: string | null; player_id: number }>;
-const opts = (s: ReturnType<typeof sender>) => ({ scannerChatId: SCANNER, chatToken: async () => 'tok', send: s.fn, now, sleep: async () => {} });
+/** `random: () => 0`: every reply in its first wording, so the texts below can be pinned (the wordings: chat-command-variants.test.ts). */
+const opts = (s: ReturnType<typeof sender>) => ({ scannerChatId: SCANNER, chatToken: async () => 'tok', send: s.fn, now, sleep: async () => {}, random: () => 0 });
+/** A seeded random: the wordings drawn as in production, the same every run. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** opts() with the wordings drawn (seeded): the same reply twice is worded differently. */
+const drawn = (s: ReturnType<typeof sender>) => ({ ...opts(s), random: seeded(7) });
 
 describe('the command words', () => {
   it('are one word on their own, any case, with a leading ! or / and trailing punctuation', () => {
@@ -307,16 +327,16 @@ describe('answering', () => {
   it('the same command again within the repeat window gets nothing; after it, an answer', async () => {
     dm(1, 'tb:11', 11, 'points', T0);
     const s = sender();
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     dm(1, 'tb:11', 11, 'points', T0 + 60_000);
     nowMs = T0 + 61_000;
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     expect(s.sent).toHaveLength(1);
     expect(requests()[1]).toMatchObject({ status: 'ignored', reason: 'repeat' });
 
     dm(1, 'tb:11', 11, 'points', T0 + REPEAT_WINDOW_MS + 60_000);
     nowMs = T0 + REPEAT_WINDOW_MS + 61_000;
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     expect(s.sent).toHaveLength(2);
   });
 
@@ -326,14 +346,14 @@ describe('answering', () => {
     dm(1, 'tb:11', 11, 'top', T0 + 1);
     for (let p = 20; p < 25; p++) dm(1, `tb:${p}`, p, 'help', T0 + p);
     const s = sender();
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     expect(s.sent).toHaveLength(COMMAND_REPLIES_PER_RUN);
     // Alpha's second command waited, though it came before the others.
     expect(s.sent.filter((m) => m.channelUrl.endsWith('tb11'))).toHaveLength(1);
     nowMs = T0 + 60_000;
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     nowMs = T0 + 120_000;
-    await processChatCommands(1, opts(s));
+    await processChatCommands(1, drawn(s));
     expect(s.sent).toHaveLength(7);
     expect(requests().every((r) => r.status === 'sent')).toBe(true);
   });
@@ -409,7 +429,7 @@ describe('answering', () => {
     const refused = sender([1, 2, 3].map(() => ({ status: 'refused', error: 'nope' }) as SendOutcome));
     for (let i = 0; i < 5; i++) {
       nowMs = T0 + (i + 2) * 60_000;
-      await processChatCommands(1, opts(refused));
+      await processChatCommands(1, drawn(refused));
     }
     expect(refused.sent).toHaveLength(3);
     expect(requests()[1]).toMatchObject({ status: 'failed' });
@@ -753,7 +773,7 @@ describe('the digest group chat', () => {
     const s = sender();
     for (let i = 0; i < 4; i++) {
       nowMs = T0 + 10 + i * 60_000;
-      await processChatCommands(1, opts(s));
+      await processChatCommands(1, drawn(s));
     }
     expect(requests().map((r) => `${r.player_id}:${r.command}:${r.status}:${r.reason ?? ''}`)).toEqual([
       '11:top:sent:', '12:top:ignored:repeat', '11:me:sent:', '12:me:sent:',
@@ -966,5 +986,101 @@ describe('the send', () => {
     expect(durationText(HOUR + 5 * 60_000, en)).toBe('1h 5m');
     expect(durationText(30_000, en)).toBe('1m');
     expect(durationText(26 * HOUR, COMMAND_TEXTS.ru.units)).toBe('1 д 2 ч');
+  });
+});
+
+describe('every reply worded differently', () => {
+  beforeEach(() => {
+    const alpha = player(1, 11, 'Alpha');
+    const beta = player(1, 12, 'Beta', { role: 2 });
+    chest(alpha, 300, WEEK_FROM + HOUR);
+    chest(beta, 500, WEEK_FROM + 2 * HOUR);
+    setChatCommandsEnabled(1, true, T0 - 60_000);
+  });
+
+  it('the same reply twice goes out in two wordings, the second unlike the first', async () => {
+    dm(1, 'tb:11', 11, 'help', T0);
+    dm(1, 'tb:12', 12, 'help', T0 + 1);
+    const s = sender();
+    await processChatCommands(1, drawn(s));
+    expect(s.sent).toHaveLength(2);
+    expect(likeness(s.sent[0].text, s.sent[1].text)).toBeLessThan(TOO_ALIKE);
+  });
+
+  it('a reply that can only read as a copy of a recent message waits, and goes once the window has moved on', async () => {
+    dm(1, 'tb:11', 11, 'help', T0);
+    dm(1, 'tb:12', 12, 'help', T0 + 1);
+    const s = sender();
+    // One wording only: Beta's help would be Alpha's again.
+    await processChatCommands(1, opts(s));
+    expect(s.sent).toHaveLength(1);
+    expect(requests()[1]).toMatchObject({ status: 'pending' });
+    nowMs = T0 + 60_000;
+    await processChatCommands(1, opts(s));
+    expect(s.sent).toHaveLength(1);
+    nowMs = T0 + 10 + VARIETY_WINDOW_MS + 60_000;
+    await processChatCommands(1, opts(s));
+    expect(s.sent).toHaveLength(2);
+    expect(requests()[1]).toMatchObject({ status: 'sent' });
+  });
+
+  it('counts what the account sent in any clan it scans, as the chat sync read it back', async () => {
+    getDb().prepare("INSERT INTO clan_scan_accounts (clan_id, account, player_id, source, updated_at) VALUES (1, 'tb:acct', 99, 'scan', 'x'), (2, 'tb:acct', 99, 'scan', 'x')").run();
+    dm(2, SCANNER, 99, 'sent in clan 2', T0 - HOUR);
+    dm(2, SCANNER, 99, 'too long ago', T0 - VARIETY_WINDOW_MS - 1);
+    dm(1, 'tb:11', 11, 'not ours', T0 - HOUR);
+    expect(accountRecentTexts(1, SCANNER, T0 - VARIETY_WINDOW_MS)).toEqual(['sent in clan 2']);
+    getDb().prepare("UPDATE clan_scan_accounts SET account = 'tb:other' WHERE clan_id = 2").run();
+    expect(accountRecentTexts(1, SCANNER, T0 - VARIETY_WINDOW_MS)).toEqual([]);
+  });
+
+  it('every command has more than one wording in every language, each one message', async () => {
+    setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 1000 }, '2026-11-15');
+    invalidate('');
+    for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
+      for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site', 'help', 'missing', 'inactive'] as const) {
+        const versions = await buildCommandReplyVersions(1, 12, command, lang, T0, { rand: seeded(3) }, REPLY_VERSIONS);
+        expect(versions.length, `${lang} ${command}`).toBeGreaterThan(1);
+        for (const v of versions) expect(fitsReply(v), `${lang} ${command}: ${v}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('commands switched off', () => {
+  beforeEach(() => {
+    chest(player(1, 11, 'Alpha'), 300, WEEK_FROM + HOUR);
+    chest(player(1, 12, 'Beta', { role: 2 }), 500, WEEK_FROM + 2 * HOUR);
+    setChatCommandsEnabled(1, true, T0 - 60_000);
+  });
+
+  it('are left out of help, and asking one gets "switched off"', async () => {
+    setChatCommandsDisabled(1, ['top', 'inactive']);
+    expect(await buildCommandReply(1, 11, 'top', 'en', T0)).toBe(COMMAND_TEXTS.en.commandOff('top'));
+    const help = (await buildCommandReply(1, 12, 'help', 'en', T0)).split('\n');
+    expect(help).toContain('me · points · chests · progress · score · events · site');
+    expect(help).toContain('Leaders: missing');
+    setChatCommandsDisabled(1, ['missing', 'inactive']);
+    expect((await buildCommandReply(1, 12, 'help', 'en', T0)).split('\n').some((l) => l.startsWith('Leaders'))).toBe(false);
+    // A preview still shows the real reply.
+    expect(await buildCommandReply(1, 12, 'missing', 'en', T0, { ignoreOff: true })).not.toBe(COMMAND_TEXTS.en.commandOff('missing'));
+  });
+
+  it('the reply goes out like any other, and switching it on again answers it', async () => {
+    setChatCommandsDisabled(1, ['top']);
+    dm(1, 'tb:11', 11, 'top', T0);
+    const s = sender();
+    await processChatCommands(1, opts(s));
+    expect(s.sent.map((m) => m.text)).toEqual([COMMAND_TEXTS.en.commandOff('top')]);
+    setChatCommandsDisabled(1, []);
+    expect(await buildCommandReply(1, 11, 'top', 'en', T0)).toMatch(/^Top 2 this week/);
+  });
+
+  it('help is never off, and the list is kept once each', () => {
+    expect(setChatCommandsDisabled(1, ['help', 'top', 'top', 'missing']).disabledCommands).toEqual(['missing', 'top']);
+    expect(getChatCommandSettings(1).disabledCommands).toEqual(['missing', 'top']);
+    // Switching the commands off and on keeps the list.
+    setChatCommandsEnabled(1, false);
+    expect(getChatCommandSettings(1).disabledCommands).toEqual(['missing', 'top']);
   });
 });

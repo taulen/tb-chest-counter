@@ -10,6 +10,7 @@ exports.setCommandNextScanLookup = setCommandNextScanLookup;
 exports.fitsReply = fitsReply;
 exports.durationText = durationText;
 exports.buildCommandReply = buildCommandReply;
+exports.buildCommandReplyVersions = buildCommandReplyVersions;
 exports.hasWaitingChatCommands = hasWaitingChatCommands;
 exports.answerChatCommands = answerChatCommands;
 exports.processChatCommands = processChatCommands;
@@ -79,6 +80,13 @@ exports.processChatCommands = processChatCommands;
  * Every command message is recorded once (chat_command_requests), answered or
  * not, so nothing is answered twice. A reply with no answer (`unknown`) is
  * never resent. Anything that isn't a command gets no reply.
+ *
+ * Every reply is worded differently (Dec 17 2026): it is drawn in
+ * REPLY_VERSIONS versions (chat-command-variants.ts) and the one least like
+ * the scanner account's messages of the last 2 hours goes out; one that can
+ * only read as a copy waits (chat-variety.ts). A clan can switch single
+ * commands off: `help` leaves them out, and asking one gets a short "your
+ * clan switched it off".
  */
 const database_js_1 = require("../data/database.js");
 const chat_command_repo_js_1 = require("../data/repositories/chat-command-repo.js");
@@ -104,6 +112,8 @@ const game_texts_js_1 = require("../game-protocol/game-texts.js");
 const chat_js_1 = require("../game-protocol/chat.js");
 const chat_send_js_1 = require("../game-protocol/chat-send.js");
 const chat_command_texts_js_1 = require("./chat-command-texts.js");
+const chat_command_variants_js_1 = require("./chat-command-variants.js");
+const chat_variety_js_1 = require("./chat-variety.js");
 const chat_invites_js_1 = require("./chat-invites.js");
 const logger_js_1 = require("../utils/logger.js");
 const log_throttle_js_1 = require("../utils/log-throttle.js");
@@ -335,16 +345,32 @@ function weekView(clan, offset, nowMs) {
     const pace = goal !== null && running ? Math.round(goal * ((nowMs - fromMs) / (toMs - fromMs))) : null;
     return { win, rows, goal, pace, running, day, days };
 }
-function makeCtx(clan, playerId, lang, nowMs, where) {
-    const tx = chat_command_texts_js_1.COMMAND_TEXTS[lang] ?? chat_command_texts_js_1.COMMAND_TEXTS.en;
+function makeCtx(clan, playerId, lang, nowMs, where, shared, rand) {
+    const tx = (0, chat_command_variants_js_1.commandTexts)(lang, rand);
     const fmt = new Intl.NumberFormat(tx.locale);
     const num = (n) => fmt.format(n);
-    const { channelMax, inGroup, countedAt, nextScanAt } = where;
     return {
-        clan, playerId, lang, tx, nowMs, channelMax, inGroup, countedAt, nextScanAt, num,
+        clan, playerId, lang, tx, nowMs, ...where, num,
         amount: (n, forms) => `${num(n)} ${(0, chat_command_texts_js_1.pluralWord)(tx.locale, n, forms)}`,
-        fits: (text) => (0, chat_send_js_1.fitsCommandReply)(text, channelMax),
+        fits: (text) => (0, chat_send_js_1.fitsCommandReply)(text, where.channelMax),
+        memo: (key, fn) => {
+            if (!shared.has(key))
+                shared.set(key, fn());
+            return shared.get(key);
+        },
     };
+}
+/** The asker's member row, read once per reply. */
+function askerMember(c) {
+    return c.memo('member', () => memberOf(c.clan.id, c.playerId));
+}
+/** The clan's week `offset` weeks back, read once per reply. */
+function weekOf(c, offset) {
+    return c.memo(`week:${offset}`, () => weekView(c.clan, offset, c.nowMs));
+}
+/** Whether the asker answers as a Leader / Superior. */
+function askerLeads(c) {
+    return c.asLeader ?? c.memo('leader', () => isLeader(c.clan.id, c.playerId));
 }
 function memberOf(clanId, playerId) {
     return (0, database_js_1.getDb)().prepare('SELECT id, name FROM members WHERE clan_id = ? AND game_player_id = ? ORDER BY is_active DESC LIMIT 1')
@@ -374,10 +400,12 @@ function goalLine(c, row, week) {
 }
 /** Today's row for the member (the game day so far). */
 function todayRow(c, memberId) {
-    const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
-    const win = (0, game_day_js_1.gameWindow)('daily', 0, rollover, c.clan.weekStart ?? 'sunday', c.nowMs);
-    const row = (0, chest_repo_js_1.getLeaderboard)(c.clan.id, win.from, win.to, { includeAllMembers: true }).find((r) => r.memberId === memberId);
-    return { points: row?.totalPoints ?? 0, chests: row?.totalChests ?? 0 };
+    return c.memo(`today:${memberId}`, () => {
+        const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
+        const win = (0, game_day_js_1.gameWindow)('daily', 0, rollover, c.clan.weekStart ?? 'sunday', c.nowMs);
+        const row = (0, chest_repo_js_1.getLeaderboard)(c.clan.id, win.from, win.to, { includeAllMembers: true }).find((r) => r.memberId === memberId);
+        return { points: row?.totalPoints ?? 0, chests: row?.totalChests ?? 0 };
+    });
 }
 /**
  * "Chests counted 12m ago · next count in 18m": the figures only move when a
@@ -406,14 +434,14 @@ function compactNumber(c, n) {
     return new Intl.NumberFormat(c.tx.locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 }
 function meReply(c) {
-    const member = memberOf(c.clan.id, c.playerId);
-    const week = weekView(c.clan, 0, c.nowMs);
+    const member = askerMember(c);
+    const week = weekOf(c, 0);
     const idx = member ? week.rows.findIndex((r) => r.memberId === member.id) : -1;
     if (!member || idx < 0)
         return c.tx.notOnBoard;
     const row = week.rows[idx];
     const today = todayRow(c, member.id);
-    const last = weekView(c.clan, 1, c.nowMs);
+    const last = weekOf(c, 1);
     const lastIdx = last.rows.findIndex((r) => r.memberId === member.id);
     const profile = [
         row.might != null ? `${c.tx.might} ${compactNumber(c, row.might)}` : '',
@@ -422,7 +450,7 @@ function meReply(c) {
     ].filter(Boolean).join(' · ');
     return [
         `${row.memberName} — ${c.tx.thisWeek(week.day, week.days)}`,
-        `${c.tx.rankOf(idx + 1, week.rows.length)} · ${c.amount(row.totalPoints, c.tx.points)} · ${c.amount(row.totalChests, c.tx.chests)}`,
+        capitalize(`${c.tx.rankOf(idx + 1, week.rows.length)} · ${c.amount(row.totalPoints, c.tx.points)} · ${c.amount(row.totalChests, c.tx.chests)}`),
         c.tx.today(`${c.amount(today.points, c.tx.points)} · ${c.amount(today.chests, c.tx.chests)}`),
         goalLine(c, row, week),
         lastIdx >= 0 ? c.tx.lastWeek(`${c.amount(last.rows[lastIdx].totalPoints, c.tx.points)} · ${c.tx.rankOf(lastIdx + 1, last.rows.length)}`) : null,
@@ -431,8 +459,8 @@ function meReply(c) {
     ].filter((l) => !!l).join('\n');
 }
 function pointsReply(c) {
-    const member = memberOf(c.clan.id, c.playerId);
-    const week = weekView(c.clan, 0, c.nowMs);
+    const member = askerMember(c);
+    const week = weekOf(c, 0);
     const idx = member ? week.rows.findIndex((r) => r.memberId === member.id) : -1;
     if (!member || idx < 0)
         return c.tx.notOnBoard;
@@ -445,8 +473,8 @@ function pointsReply(c) {
     ].filter((l) => !!l).join('\n');
 }
 function chestsReply(c) {
-    const member = memberOf(c.clan.id, c.playerId);
-    const week = weekView(c.clan, 0, c.nowMs);
+    const member = askerMember(c);
+    const week = weekOf(c, 0);
     const row = member ? week.rows.find((r) => r.memberId === member.id) : undefined;
     if (!member || !row)
         return c.tx.notOnBoard;
@@ -458,7 +486,7 @@ function chestsReply(c) {
     ];
     // Where they came from: the board's own per-source breakdown (the share
     // page's hover card), by section, most chests first.
-    const breakdown = (0, member_source_breakdown_js_1.getMemberSourceBreakdown)(c.clan.id, member.id, week.win.from, week.win.to);
+    const breakdown = c.memo('breakdown', () => (0, member_source_breakdown_js_1.getMemberSourceBreakdown)(c.clan.id, member.id, week.win.from, week.win.to));
     const items = (breakdown?.sections ?? [])
         .filter((sec) => sec.chests > 0)
         .sort((a, b) => b.chests - a.chests || b.points - a.points)
@@ -495,11 +523,11 @@ function fitList(head, items, tail, more, fits) {
     return text;
 }
 function topReply(c) {
-    const week = weekView(c.clan, 0, c.nowMs);
-    const member = memberOf(c.clan.id, c.playerId);
+    const week = weekOf(c, 0);
+    const member = askerMember(c);
     const shown = week.rows.filter((r) => r.totalPoints > 0 || r.totalChests > 0).slice(0, exports.TOP_ENTRIES);
     const head = [`${c.tx.topHead(shown.length || exports.TOP_ENTRIES, c.tx.thisWeek(week.day, week.days))} · ${c.tx.pointsChests}`];
-    const items = shown.map((r, i) => `${i + 1}. ${r.memberName} ${c.num(r.totalPoints)} (${c.num(r.totalChests)})`);
+    const items = shown.map((r, i) => c.tx.topLine(i + 1, r.memberName, c.num(r.totalPoints), c.num(r.totalChests)));
     const idx = member ? week.rows.findIndex((r) => r.memberId === member.id) : -1;
     const tail = idx >= shown.length && idx >= 0
         ? [`${c.tx.you}: ${c.tx.rankOf(idx + 1, week.rows.length)} · ${c.num(week.rows[idx].totalPoints)} (${c.num(week.rows[idx].totalChests)})`]
@@ -510,17 +538,17 @@ function topReply(c) {
     return fitList(head, items.length ? items : ['—'], tail, c.tx.andMore, c.fits);
 }
 function progressReply(c) {
-    const member = memberOf(c.clan.id, c.playerId);
+    const member = askerMember(c);
     if (!member)
         return c.tx.notOnBoard;
     const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
     // Their time out of the clan before this stint (the Joins & leaves): a week
     // they weren't in at all says so, and one they joined partway through is
     // judged on their own goal for it.
-    const away = (0, goal_away_js_1.getGoalAwaySpan)(c.clan.id, member.id);
+    const away = c.memo('away', () => (0, goal_away_js_1.getGoalAwaySpan)(c.clan.id, member.id));
     const lines = [c.tx.progressHead(member.name, exports.PROGRESS_WEEKS)];
     for (let offset = exports.PROGRESS_WEEKS; offset >= 1; offset--) {
-        const week = weekView(c.clan, offset, c.nowMs);
+        const week = weekOf(c, offset);
         const date = (0, game_day_js_1.gameDateFor)(Date.parse(week.win.from), rollover);
         const own = ownGoal(week, away, c.nowMs);
         if (!own.inClan) {
@@ -535,7 +563,7 @@ function progressReply(c) {
             : ` · ${c.tx.goalWord} ${points >= own.goal ? '✓' : `✗ (${c.num(own.goal)})`}${own.partial ? ` ${c.tx.fromJoin}` : ''}`;
         lines.push(`${date}: ${c.num(points)}${rank}${goal}`);
     }
-    const now = weekView(c.clan, 0, c.nowMs);
+    const now = weekOf(c, 0);
     const idx = now.rows.findIndex((r) => r.memberId === member.id);
     if (idx >= 0)
         lines.push(`${c.tx.thisWeekSoFar}: ${c.num(now.rows[idx].totalPoints)} · #${idx + 1}`);
@@ -577,6 +605,20 @@ function gameName(name, lang) {
 /** At most this many event lines. */
 const EVENT_LINES = 6;
 async function eventsReply(c) {
+    const { live, next, tried, failed } = await c.memo('events', () => readEvents(c));
+    if (tried > 0 && failed === tried)
+        return c.tx.calendarDown;
+    if (!live.length && !next.length)
+        return c.tx.noEvents;
+    const lines = [
+        c.tx.eventsHead,
+        ...live.map((l) => c.tx.liveNow(l.name, l.endMs !== null && l.endMs > c.nowMs ? durationText(l.endMs - c.nowMs, c.tx.units) : null)),
+        ...[...next].sort((a, b) => a.startMs - b.startMs).map((n) => c.tx.nextUp(n.name, durationText(n.startMs - c.nowMs, c.tx.units))),
+    ];
+    return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
+}
+/** The event calendar for `events`: what runs now (and when it ends), what comes next. */
+async function readEvents(c) {
     const live = [];
     const next = [];
     let tried = 0;
@@ -601,21 +643,12 @@ async function eventsReply(c) {
             quietWarner.warn(`events:${def.key}`, `Chat command "events": could not read ${def.key}'s schedule: ${String(err)}`);
         }
     }
-    if (tried > 0 && failed === tried)
-        return c.tx.calendarDown;
-    if (!live.length && !next.length)
-        return c.tx.noEvents;
-    const lines = [
-        c.tx.eventsHead,
-        ...live.map((l) => c.tx.liveNow(l.name, l.endMs !== null && l.endMs > c.nowMs ? durationText(l.endMs - c.nowMs, c.tx.units) : null)),
-        ...next.sort((a, b) => a.startMs - b.startMs).map((n) => c.tx.nextUp(n.name, durationText(n.startMs - c.nowMs, c.tx.units))),
-    ];
-    return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
+    return { live, next, tried, failed };
 }
 function missingReply(c) {
-    if (!isLeader(c.clan.id, c.playerId))
+    if (!askerLeads(c))
         return c.tx.leadersOnly('missing');
-    const week = weekView(c.clan, 0, c.nowMs);
+    const week = weekOf(c, 0);
     if (week.goal === null)
         return c.tx.noGoal;
     const thisWeek = c.tx.thisWeek(week.day, week.days);
@@ -643,6 +676,10 @@ function scoreEventName(key, lang) {
 }
 /** "Next: Trials of Olympus — in 2d": the soonest scored event in the calendar, or null. */
 async function nextScoredEventLine(c) {
+    const best = await c.memo('score-next', () => nextScoredEvent(c));
+    return best ? c.tx.nextUp(scoreEventName(best.key, c.lang), durationText(best.at - c.nowMs, c.tx.units)) : null;
+}
+async function nextScoredEvent(c) {
     let best = null;
     for (const key of event_scores_js_1.SCORE_EVENT_KEYS) {
         try {
@@ -655,7 +692,7 @@ async function nextScoredEventLine(c) {
             quietWarner.warn(`score-next:${key}`, `Chat command "score": could not read ${key}'s schedule: ${String(err)}`);
         }
     }
-    return best ? c.tx.nextUp(scoreEventName(best.key, c.lang), durationText(best.at - c.nowMs, c.tx.units)) : null;
+    return best;
 }
 /**
  * The asker's score in the scored event running now (Events → Ancients and
@@ -665,26 +702,8 @@ async function nextScoredEventLine(c) {
  * those either, when the next one starts.
  */
 async function scoreReply(c) {
-    const member = memberOf(c.clan.id, c.playerId);
-    const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
-    const today = (0, game_day_js_1.gameDateFor)(c.nowMs, rollover);
-    const oldest = (0, game_day_js_1.gameDateFor)(c.nowMs - exports.SCORE_RECENT_DAYS * DAY, rollover);
-    const runs = [];
-    for (const key of event_scores_js_1.SCORE_EVENT_KEYS) {
-        // Newest first; a live Ancients run is filed under its last day, still ahead.
-        for (const date of (0, event_scores_js_1.eventScoreDates)(c.clan.id, key, 3)) {
-            if (date < oldest)
-                break;
-            const scores = (0, event_scores_js_1.getEventScores)(c.clan.id, key, date, c.nowMs);
-            const live = scores.game?.live === true;
-            if (live || (date <= today && scores.players.some((p) => p.total > 0))) {
-                runs.push({ key, date, scores, live });
-                break;
-            }
-        }
-    }
-    const liveRuns = runs.filter((r) => r.live);
-    const shown = liveRuns.length ? liveRuns : runs.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1);
+    const member = askerMember(c);
+    const shown = c.memo('score-runs', () => scoredRuns(c));
     if (!shown.length) {
         return [c.tx.noScoredEvent, await nextScoredEventLine(c)].filter((l) => !!l).join('\n');
     }
@@ -710,6 +729,28 @@ async function scoreReply(c) {
     }
     return fitList(lines.slice(0, 1), lines.slice(1), [], c.tx.andMore, c.fits);
 }
+/** The scored events `score` answers for: those running now, else the one that ended most recently (within SCORE_RECENT_DAYS). */
+function scoredRuns(c) {
+    const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
+    const today = (0, game_day_js_1.gameDateFor)(c.nowMs, rollover);
+    const oldest = (0, game_day_js_1.gameDateFor)(c.nowMs - exports.SCORE_RECENT_DAYS * DAY, rollover);
+    const runs = [];
+    for (const key of event_scores_js_1.SCORE_EVENT_KEYS) {
+        // Newest first; a live Ancients run is filed under its last day, still ahead.
+        for (const date of (0, event_scores_js_1.eventScoreDates)(c.clan.id, key, 3)) {
+            if (date < oldest)
+                break;
+            const scores = (0, event_scores_js_1.getEventScores)(c.clan.id, key, date, c.nowMs);
+            const live = scores.game?.live === true;
+            if (live || (date <= today && scores.players.some((p) => p.total > 0))) {
+                runs.push({ key, date, scores, live });
+                break;
+            }
+        }
+    }
+    const liveRuns = runs.filter((r) => r.live);
+    return liveRuns.length ? liveRuns : runs.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1);
+}
 /**
  * Where the tracker is: the site's name spaced out ("cwb . fyi" — the game
  * blocks links; the invite messages' own spelling, chat-invites.ts
@@ -731,11 +772,11 @@ function siteReply(c) {
  * gets them) don't count as collecting.
  */
 function inactiveReply(c) {
-    if (!isLeader(c.clan.id, c.playerId))
+    if (!askerLeads(c))
         return c.tx.leadersOnly('inactive');
     const quietMs = exports.INACTIVE_DAYS * DAY;
     const since = c.nowMs - exports.INACTIVE_LOOKBACK_DAYS * DAY;
-    const rows = (0, database_js_1.getDb)().prepare(`SELECT gp.joined_at AS joinedAt,
+    const rows = c.memo('inactive', () => (0, database_js_1.getDb)().prepare(`SELECT gp.joined_at AS joinedAt,
             COALESCE((SELECT m.name FROM members m WHERE m.clan_id = gp.clan_id AND m.game_player_id = gp.player_id
                        ORDER BY m.is_active DESC, m.id DESC LIMIT 1), gp.name) AS name,
             (SELECT MAX(cr.effective_at) FROM chest_records cr JOIN members m ON m.id = cr.member_id
@@ -743,7 +784,7 @@ function inactiveReply(c) {
                 AND cr.effective_at >= ?${(0, clan_reward_chests_js_1.clanRewardExclusionSql)('cr.')}) AS lastAt
        FROM game_players gp
       WHERE gp.clan_id = ? AND gp.in_clan = 1
-        AND NOT EXISTS (SELECT 1 FROM clan_scan_accounts sa WHERE sa.player_id = gp.player_id)`).all(since, c.clan.id);
+        AND NOT EXISTS (SELECT 1 FROM clan_scan_accounts sa WHERE sa.player_id = gp.player_id)`).all(since, c.clan.id));
     const quiet = rows
         .filter((r) => (r.joinedAt === null || r.joinedAt * 1000 <= c.nowMs - quietMs) && (r.lastAt === null || r.lastAt < c.nowMs - quietMs))
         .map((r) => {
@@ -762,13 +803,14 @@ function inactiveReply(c) {
     return fitList([c.tx.inactiveHead(exports.INACTIVE_DAYS, quiet.length, rows.length)], quiet.map((r) => `${r.name} ${r.days}${unit}${r.capped ? '+' : ''}`), tail, c.tx.andMore, c.fits);
 }
 function helpReply(c) {
+    const leaders = exports.LEADER_COMMANDS.filter((cmd) => !c.disabled.has(cmd));
     return [
         c.tx.helpHead,
-        exports.MEMBER_COMMANDS.join(' · '),
+        exports.MEMBER_COMMANDS.filter((cmd) => !c.disabled.has(cmd)).join(c.tx.listSep),
         // In the group chat the code still works, but it comes privately.
         // How to sign in: the code (asked for here) and where to use it (the site, spaced out — never a link).
         (0, account_invite_repo_js_1.getInviteSettings)(c.clan.id).enabled ? (c.inGroup ? c.tx.helpCodePrivate : c.tx.helpCode)((0, chat_invites_js_1.siteNameFor)(c.clan.id)) : null,
-        isLeader(c.clan.id, c.playerId) ? c.tx.helpLeaders(exports.LEADER_COMMANDS.join(' · ')) : null,
+        leaders.length && askerLeads(c) ? c.tx.helpLeaders(leaders.join(c.tx.listSep)) : null,
     ].filter((l) => !!l).join('\n');
 }
 function capitalize(s) {
@@ -779,17 +821,45 @@ function capitalize(s) {
  * one message the chat takes (fitsReply): our ceiling, or `channelMax` — the
  * chat's own max_length_message — when that is smaller. `inGroup`: it goes to
  * the digest's group chat.
+ *
+ * Without `rand` it is the first wording of every line (chat-command-texts.ts);
+ * with it, each line's wording is drawn (chat-command-variants.ts).
+ * buildCommandReplyVersions draws several.
  */
 async function buildCommandReply(clanId, playerId, command, lang, nowMs = Date.now(), where = {}) {
+    return (await buildCommandReplyVersions(clanId, playerId, command, lang, nowMs, where, 1))[0];
+}
+/**
+ * Up to `count` different versions of one reply (the figures read once): the
+ * first one with `where.rand` drawn once, and so on. Without `rand`, one.
+ */
+async function buildCommandReplyVersions(clanId, playerId, command, lang, nowMs, where, count) {
     const clan = (0, clan_repo_js_1.getClanById)(clanId);
     if (!clan)
         throw new Error(`clan ${clanId} not found`);
-    const c = makeCtx(clan, playerId, lang, nowMs, {
+    const disabled = new Set((0, chat_command_repo_js_1.getChatCommandSettings)(clanId).disabledCommands);
+    const base = {
         channelMax: where.channelMax ?? null,
         inGroup: where.inGroup ?? false,
         countedAt: where.countedAt !== undefined ? where.countedAt : lastCountedAt(clanId),
         nextScanAt: where.nextScanAt !== undefined ? where.nextScanAt : nextScanLookup?.(clanId) ?? null,
-    });
+        asLeader: where.asLeader ?? null,
+        disabled,
+    };
+    const shared = new Map();
+    const off = disabled.has(command) && command !== 'help' && !where.ignoreOff;
+    const versions = [];
+    const draws = where.rand ? Math.max(1, count) : 1;
+    for (let i = 0; i < draws; i++) {
+        const c = makeCtx(clan, playerId, lang, nowMs, base, shared, where.rand);
+        const text = off ? c.tx.commandOff(command) : await replyText(c, command);
+        const fitted = c.fits(text) ? text : fitList([], text.split('\n'), [], c.tx.andMore, c.fits);
+        if (!versions.includes(fitted))
+            versions.push(fitted);
+    }
+    return versions;
+}
+async function replyText(c, command) {
     let text;
     switch (command) {
         case 'me':
@@ -824,7 +894,7 @@ async function buildCommandReply(clanId, playerId, command, lang, nowMs = Date.n
             break;
         default: text = helpReply(c);
     }
-    return c.fits(text) ? text : fitList([], text.split('\n'), [], c.tx.andMore, c.fits);
+    return text;
 }
 const isCommand = (v) => v === 'help' || exports.MEMBER_COMMANDS.includes(v) || exports.LEADER_COMMANDS.includes(v);
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -896,9 +966,18 @@ async function answerChatCommands(clanId, opts) {
             continue;
         let text;
         try {
-            text = await buildCommandReply(clanId, req.playerId, req.command, replyLanguage(clanId, req, inGroup), nowMs, {
-                channelMax: channel.maxLength, inGroup, ...(opts.countedAt !== undefined ? { countedAt: opts.countedAt } : {}),
-            });
+            // Several versions; the one least like what the account sent lately goes out.
+            const versions = await buildCommandReplyVersions(clanId, req.playerId, req.command, replyLanguage(clanId, req, inGroup), nowMs, {
+                channelMax: channel.maxLength, inGroup, rand: opts.random ?? Math.random, ...(opts.countedAt !== undefined ? { countedAt: opts.countedAt } : {}),
+            }, chat_variety_js_1.REPLY_VERSIONS);
+            const pick = (0, chat_variety_js_1.leastAlike)(versions, (0, chat_variety_js_1.accountRecentTexts)(clanId, opts.scannerChatId, nowMs - chat_variety_js_1.VARIETY_WINDOW_MS));
+            if (pick.likeness >= chat_variety_js_1.TOO_ALIKE) {
+                // Every version reads as a copy of a recent message: it waits (until
+                // the window moves on, or MAX_COMMAND_AGE_MS).
+                quietWarner.warn(`alike:${clanId}:${req.command}`, `Clan #${clanId}: the reply to "${req.command}" would repeat a message the scanner account sent in the last 2 hours — it waits`);
+                continue;
+            }
+            text = pick.text;
         }
         catch (err) {
             (0, chat_command_repo_js_1.setCommandRequestStatus)(req.id, 'failed', 'reply-error');
@@ -928,9 +1007,10 @@ async function answerChatCommands(clanId, opts) {
         answered.add(req.playerId);
         if (inGroup)
             groupTried = true;
+        const at = now();
         const outcome = inGroup
-            ? await (0, chat_send_js_1.sendGroupCommandReply)({ userId: opts.scannerChatId, token, channel, allowedUrl: (0, chat_command_repo_js_1.commandGroupChannel)(clanId), text }, opts.send)
-            : await (0, chat_send_js_1.sendCommandReply)({ userId: opts.scannerChatId, token, channel, recipientUserId: req.senderChatId, text }, opts.send);
+            ? await (0, chat_send_js_1.sendGroupCommandReply)({ userId: opts.scannerChatId, token, channel, allowedUrl: (0, chat_command_repo_js_1.commandGroupChannel)(clanId), text, at }, opts.send)
+            : await (0, chat_send_js_1.sendCommandReply)({ userId: opts.scannerChatId, token, channel, recipientUserId: req.senderChatId, text, at }, opts.send);
         const muted = await (0, chat_invites_js_1.noteSendOutcome)(clanId, outcome, now(), readMute);
         (0, chat_command_repo_js_1.finishCommandSend)(req.id, outcome, { muted });
         if (muted)

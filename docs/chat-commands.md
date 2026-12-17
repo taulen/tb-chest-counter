@@ -11,13 +11,17 @@ Code: [scheduler/chat-commands.ts](../src/scheduler/chat-commands.ts) (words,
 guards, limits, replies, answering),
 [scheduler/chat-command-texts.ts](../src/scheduler/chat-command-texts.ts) (the
 replies' words in en/es/fr/ru/de),
+[scheduler/chat-command-variants.ts](../src/scheduler/chat-command-variants.ts)
+(the other wordings of each line),
+[scheduler/chat-variety.ts](../src/scheduler/chat-variety.ts) (how alike two
+messages read, what the account sent lately),
 [chat-command-repo.ts](../src/data/repositories/chat-command-repo.ts),
 [game-protocol/chat-send.ts](../src/game-protocol/chat-send.ts)
 (`sendCommandReply`, `sendGroupCommandReply`, the length checks),
 [routes/clans/chat-commands.ts](../src/web/routes/clans/chat-commands.ts),
 [pages/clan-chat-commands.js](../src/web/public/pages/clan-chat-commands.js).
 Tables (v135): `chat_command_settings`, `chat_command_requests`,
-`chat_channels.max_length`.
+`chat_channels.max_length`; v157 `chat_command_settings.disabled_commands`.
 
 ## The commands
 
@@ -118,6 +122,58 @@ newest completed scan (or, for replies sent inside a scan, that scan:
   wait (until 3 h old).
 - Command replies don't push welcome codes back (they keep their own
   `last_send_at` gap).
+
+## Every reply worded differently
+
+Since Dec 17 2026. The scanner account answers many members with the same
+kinds of message, and repeated text is a spam signal: the game muted the
+account twice in Nov 2026 ([account-invites.md](account-invites.md#when-the-game-mutes-the-scanner-account)),
+and tbclanportal's v2.7 (Dec 16 2026) found the same — "repeated text is
+what gets a chat muted". Before this, every `help` was the same text word
+for word: CWB's went out identically four times in 21 hours on Dec 14–15,
+the welcomes sending new members there.
+
+- **Each line has a few wordings**: the first in chat-command-texts.ts, the
+  others in chat-command-variants.ts, in all five languages; `help`'s list
+  separator and `top`'s line shape vary too. Every wording says what the
+  first says — the same figures and names, the same glyph (✓ ◐ ↓), the
+  tracker's name and "taulen" on the site and help lines, no link —
+  [chat-command-variants.test.ts](../tests/scheduler/chat-command-variants.test.ts)
+  holds them to it. The game's and the site's own words (Might, Guards, Gold
+  Pass, the source sections, the units) never vary.
+- **The version least like what the account sent lately goes out**: a reply
+  is drawn in 8 versions (`REPLY_VERSIONS`; the figures read once) and
+  compared with every message the scanner account sent in the last **2 hours**
+  (`VARIETY_WINDOW_MS`) — in any chat of any clan on the same account, as the
+  chat sync read them back, plus what this process sent that the sync hasn't
+  read yet (chat-send.ts `sentTextsSince`, every guarded send: codes, welcomes,
+  the digest, level-ups, replies).
+- **Alike** is the shape: lower case, every number one mark, compared as
+  pairs of words and punctuation marks (Dice coefficient, 0–1). A version at
+  **0.9** or more (`TOO_ALIKE`) reads as a copy. When even the least alike
+  does, the reply **waits** (still `pending`) until the window moves on —
+  at most until the command is 3 h old. In practice that is only a short
+  reply (`missing` from a member, "switched off") asked many times in 2 hours.
+- The figures still come first: only the wording varies, never what a reply
+  says.
+
+## Switching a command off
+
+Clans → Chat commands → Commands: every command has its own switch
+(`disabled_commands`, v157), except `help` — the welcomes point members
+there. A command that is off is left out of `help`'s list (the leaders'
+line too), and a member who asks for it gets one short reply: "Your clan has
+switched “top” off. Write “help” for the commands it uses." (worded
+differently each time, like every reply; the repeat window and the budgets
+apply). Nothing else changes: switching commands off and on keeps the list.
+
+Each command there also shows its replies in the last 7 days and a
+**Preview**: one version of its reply as a member gets it — the viewer's own
+player in the clan when they have one on the roster, else the clan's Leader;
+the leaders' commands as a leader, the rest as a member; the real reply even
+when the command is off — in the viewer's site language. **Another version**
+draws a new wording (`GET /api/clans/:id/chat-commands/preview?command=&lang=&seed=`;
+nothing is sent).
 
 ## Message length
 

@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getChatCommandSettings = getChatCommandSettings;
 exports.setChatCommandsEnabled = setChatCommandsEnabled;
 exports.commandGroupChannel = commandGroupChannel;
+exports.setChatCommandsDisabled = setChatCommandsDisabled;
 exports.setChatCommandsGroupEnabled = setChatCommandsGroupEnabled;
 exports.recordCommandRequest = recordCommandRequest;
 exports.pendingCommandRequests = pendingCommandRequests;
@@ -15,6 +16,7 @@ exports.reserveCommandSend = reserveCommandSend;
 exports.finishCommandSend = finishCommandSend;
 exports.recentCommandRequests = recentCommandRequests;
 exports.commandRepliesSentSince = commandRepliesSentSince;
+exports.commandRepliesByCommandSince = commandRepliesByCommandSince;
 /**
  * Chat commands (v135; docs/chat-commands.md): the per-clan switch and the
  * record of every command message the scanner account was sent.
@@ -28,17 +30,33 @@ exports.commandRepliesSentSince = commandRepliesSentSince;
  */
 const database_js_1 = require("../database.js");
 const chat_digest_repo_js_1 = require("./chat-digest-repo.js");
+function parseDisabled(raw) {
+    if (!raw)
+        return [];
+    try {
+        const v = JSON.parse(raw);
+        return Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && x !== 'help'))].sort() : [];
+    }
+    catch {
+        return [];
+    }
+}
 function getChatCommandSettings(clanId) {
-    const r = (0, database_js_1.getDb)().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, updated_at FROM chat_command_settings WHERE clan_id = ?')
+    const r = (0, database_js_1.getDb)().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at FROM chat_command_settings WHERE clan_id = ?')
         .get(clanId);
     if (!r)
-        return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, updatedAt: null };
-    return { enabled: r.enabled === 1, enabledAt: r.enabled_at, groupEnabled: r.group_enabled === 1, groupEnabledAt: r.group_enabled_at, updatedAt: r.updated_at };
+        return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, disabledCommands: [], updatedAt: null };
+    return {
+        enabled: r.enabled === 1, enabledAt: r.enabled_at, groupEnabled: r.group_enabled === 1, groupEnabledAt: r.group_enabled_at,
+        disabledCommands: parseDisabled(r.disabled_commands), updatedAt: r.updated_at,
+    };
 }
 function saveSettings(clanId, s, nowMs) {
-    (0, database_js_1.getDb)().prepare(`INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    (0, database_js_1.getDb)().prepare(`INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (clan_id) DO UPDATE SET enabled = excluded.enabled, enabled_at = excluded.enabled_at,
-       group_enabled = excluded.group_enabled, group_enabled_at = excluded.group_enabled_at, updated_at = excluded.updated_at`).run(clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt, new Date(nowMs).toISOString());
+       group_enabled = excluded.group_enabled, group_enabled_at = excluded.group_enabled_at,
+       disabled_commands = excluded.disabled_commands, updated_at = excluded.updated_at`).run(clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt, s.disabledCommands.length ? JSON.stringify(s.disabledCommands) : null, new Date(nowMs).toISOString());
     return getChatCommandSettings(clanId);
 }
 /** Switch commands on or off. Switching on stamps the time: only messages sent after it are answered. */
@@ -59,6 +77,11 @@ function commandGroupChannel(clanId) {
     if (!s.enabled || !s.groupEnabled)
         return null;
     return (0, chat_digest_repo_js_1.getChatDigestSettings)(clanId).channelUrl || null;
+}
+/** Switch single commands off (or back on): the full list of the ones that are off. `help` is never off. */
+function setChatCommandsDisabled(clanId, commands, nowMs = Date.now()) {
+    const current = getChatCommandSettings(clanId);
+    return saveSettings(clanId, { ...current, disabledCommands: parseDisabled(JSON.stringify(commands)) }, nowMs);
 }
 /** Switch answering in the digest's group chat on or off; on stamps the time, as above. */
 function setChatCommandsGroupEnabled(clanId, groupEnabled, nowMs = Date.now()) {
@@ -160,5 +183,10 @@ function recentCommandRequests(clanId, limit = 25) {
 /** Replies sent in the last day, for the settings line. */
 function commandRepliesSentSince(clanId, sinceMs) {
     return (0, database_js_1.getDb)().prepare("SELECT COUNT(*) AS n FROM chat_command_requests WHERE clan_id = ? AND status = 'sent' AND sent_at >= ?").get(clanId, sinceMs).n;
+}
+/** Replies sent per command since `sinceMs` (the settings' "12 in the last 7 days"). */
+function commandRepliesByCommandSince(clanId, sinceMs) {
+    const rows = (0, database_js_1.getDb)().prepare("SELECT command, COUNT(*) AS n FROM chat_command_requests WHERE clan_id = ? AND status = 'sent' AND sent_at >= ? GROUP BY command").all(clanId, sinceMs);
+    return Object.fromEntries(rows.map((r) => [r.command, r.n]));
 }
 //# sourceMappingURL=chat-command-repo.js.map
