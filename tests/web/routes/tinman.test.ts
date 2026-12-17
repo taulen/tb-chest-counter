@@ -113,8 +113,8 @@ describe('/api/tinman', () => {
     pasted(DATE, 1);
     const get = await send('get', `/api/tinman?date=${DATE}`, 'user1');
     expect(get.body.targets.kills).toBe(3);
-    // No donation evidence in this test DB, so the level is unknown.
-    expect(get.body.players[0]).toMatchObject({ memberId: frost, guardsLevel: null });
+    // No research read in this test DB, so the tier is unknown.
+    expect(get.body.players[0]).toMatchObject({ memberId: frost, tier: null });
 
     expect((await send('put', `/api/tinman/${DATE}/targets`, 'admin1', { text: 'nothing here' })).status).toBe(400);
     expect((await send('delete', `/api/tinman/${DATE}/targets`, 'admin1')).status).toBe(200);

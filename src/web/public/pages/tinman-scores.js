@@ -145,7 +145,7 @@ function measured(p) {
   return { per, total: p.stageTotal || 0, played: Object.values(per).filter((v) => v > 0).length };
 }
 
-/** Not every member's research has been read; a member without a level is held to G7. */
+/** A player whose research was never read (rare: no member linked yet) is held to G7. */
 const ASSUMED_TIER = 'g7';
 
 function isAdmin() {
@@ -352,21 +352,31 @@ function paint() {
 
 // ─── Targets ─────────────────────────────────────────────────────
 
+/** The player's tier on the run's day (the server's: T9, else their guards level). */
 function tierOf(p) {
-  return p.guardsLevel ? { key: `g${p.guardsLevel}`, assumed: false } : { key: ASSUMED_TIER, assumed: true };
+  return p.tier ? { key: p.tier, assumed: false } : { key: ASSUMED_TIER, assumed: true };
 }
 
 /**
  * This player's target: their tier's points for the whole run. Never split
  * per summon — the clan judges the run's total, so mid-run everyone simply
- * reads as not there yet.
+ * reads as not there yet. A T9 player is held to G9 when the targets have no
+ * T9 line (targetForTier in tinman-parse.ts).
  */
 function expectedFor(p) {
-  const target = data?.targets?.tiers?.[tierOf(p).key];
+  const tiers = data?.targets?.tiers || {};
+  const key = tierOf(p).key;
+  const target = tiers[key] ?? (key === 't9' ? tiers.g9 : undefined);
   return Number.isFinite(target) && target > 0 ? target : null;
 }
 
 const TARGET_NOTE = t("Totals are held against each tier's target for the whole run.");
+
+/** The targets note, saying what T9 is wherever T9 shows (a target or a player). */
+function targetNote() {
+  const t9 = Number.isFinite(data?.targets?.tiers?.t9) || (data?.players || []).some((p) => p.tier === 't9');
+  return t9 ? `${TARGET_NOTE} ${t('T9 = level 9 on G, S and M.')}` : TARGET_NOTE;
+}
 
 function targetsStripHtml(admin) {
   const targets = data.targets;
@@ -383,7 +393,7 @@ function targetsStripHtml(admin) {
     <div class="tinman-targets">
       <span class="tinman-targets-label">${targets.kills ? tn(targets.kills, 'Targets · {n} kill', 'Targets · {n} kills', { n: targets.kills }) : t('Targets')}</span>
       ${chips}
-      <span class="tinman-targets-note muted-copy">${esc(TARGET_NOTE)} ${t('Unknown guards level counts as G7.')}</span>
+      <span class="tinman-targets-note muted-copy">${esc(targetNote())}</span>
     </div>`;
 }
 
@@ -431,7 +441,7 @@ function paintBelow() {
   }).join('');
   const body = below.length
     ? `<div class="tinman-below-head">
-         <p class="muted-copy tinman-hint">${esc(TARGET_NOTE)} ${t('Unknown guards level counts as G7.')}</p>
+         <p class="muted-copy tinman-hint">${esc(targetNote())}</p>
          <button type="button" class="btn btn-sm" data-tinman-below="copy" title="${t('Copy the list as a Markdown table, ready to paste')}">${t('Copy as table')}</button>
        </div>
        <table class="table-responsive tinman-below-table">

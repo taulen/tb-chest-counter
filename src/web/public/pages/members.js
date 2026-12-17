@@ -532,6 +532,8 @@ function memberTinmanCardHtml(tinman) {
   const tier = tinman.tier.toUpperCase();
   const played = runs.filter((r) => r.rank !== null);
   const best = Math.min(...played.map((r) => r.rank));
+  // Each run is held to the tier of its day; name it where that isn't today's.
+  const runTier = (r) => (r.tier && r.tier !== tinman.tier ? `<span class="member-events-of">${esc(r.tier.toUpperCase())}</span> ` : '');
   const rows = runs.map((r) => {
     const live = r.date >= today ? ` ${LIVE_MARK}` : '';
     const runLink = `<a class="member-link" href="${eventRunHash('ancients', r.date)}">${esc(formatGameDayShort(r.date))}</a>`;
@@ -541,7 +543,7 @@ function memberTinmanCardHtml(tinman) {
         <td data-label="${t('Points')}" class="num" data-role="metric"><span class="muted-copy">—</span></td>
         <td data-label="${t('Rank')}" class="num" data-role="hidden"><span class="muted-copy">—</span></td>
         <td data-label="${t('Summons')}" class="num">${t('{played} of {summons}', { played: 0, summons: r.summons })}</td>
-        <td data-label="${t('Target')}" class="num">${r.target !== null ? formatCompact(r.target) : '—'}</td>
+        <td data-label="${t('Target')}" class="num">${r.target !== null ? `${runTier(r)}${formatCompact(r.target)}` : '—'}</td>
       </tr>`;
     }
     const goal = r.target !== null && r.target > 0 ? r.target : null;
@@ -554,7 +556,7 @@ function memberTinmanCardHtml(tinman) {
       <td data-label="${t('Points')}" class="num ${goal !== null ? goalStatusClassFor(r.points, goal) : ''}" data-role="metric" title="${esc(title)}">${points}</td>
       <td data-label="${t('Rank')}" class="num" data-role="hidden">${memberRankHtml(r.rank, r.players)}</td>
       <td data-label="${t('Summons')}" class="num">${t('{played} of {summons}', { played: r.played, summons: r.summons })}</td>
-      <td data-label="${t('Target')}" class="num">${goal !== null ? `${formatCompact(goal)} <span class="member-events-of">${Math.round((r.points / goal) * 100)}%</span>` : '—'}</td>
+      <td data-label="${t('Target')}" class="num">${goal !== null ? `${runTier(r)}${formatCompact(goal)} <span class="member-events-of">${Math.round((r.points / goal) * 100)}%</span>` : '—'}</td>
     </tr>`;
   }).join('');
   const tierNote = tinman.tierAssumed

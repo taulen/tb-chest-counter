@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ancientTierOn = ancientTierOn;
 exports.getGuardsLevels = getGuardsLevels;
 exports.summarizeGuards = summarizeGuards;
 exports.getGuardsSummaries = getGuardsSummaries;
@@ -15,6 +16,10 @@ exports.getClanGuardsOverview = getClanGuardsOverview;
  * that saw it ("by"). A tier held at the first read was reached at some point
  * before it, so it is not a level-up.
  *
+ * T9, the Ancients' top tier (Ancient planner, Tin Man targets), is level 9 on
+ * Guardsmen, Specialists AND Monsters — read from the same research, dated the
+ * same way (`t9By`).
+ *
  * Until Nov 2026 the level was estimated from Omen Essence and Scientific
  * Tractates donations plus admin entries; that estimate is retired, and the
  * member_guards_reports table those entries went into is kept, unread.
@@ -25,7 +30,36 @@ const game_day_js_1 = require("../../utils/game-day.js");
 const index_js_1 = require("../../config/index.js");
 const member_tiers_js_1 = require("../member-tiers.js");
 const guards_levels_js_1 = require("../../config/guards-levels.js");
+const performance_score_js_1 = require("../performance-score.js");
 const CACHE_TTL_MS = 60_000;
+/** The families T9 needs at tier 9. Engineers don't count (the user, Dec 17 2026). */
+const T9_FAMILIES = ['guardsmen', 'specialists', 'monsters'];
+const T9_TIER = 9;
+/**
+ * Whether the member is T9 now, and when (ISO) the read that first saw it
+ * happened — null when every family was already at 9 at the first read.
+ */
+function t9Of(m) {
+    if (!T9_FAMILIES.every((f) => (m.tiers[f] ?? 0) >= T9_TIER))
+        return { t9: false, at: null };
+    let at = null;
+    for (const f of T9_FAMILIES) {
+        const reached = m.changes[f].find((c) => (c.from ?? 0) < T9_TIER && c.to >= T9_TIER);
+        if (reached && (at === null || reached.at > at))
+            at = reached.at;
+    }
+    return { t9: true, at };
+}
+/**
+ * The tier a member's Tin Man target is picked by on game day `day`: 't9', else
+ * their guards level then ('g1' … 'g9'). Before a change was first seen, the
+ * member still held the tier before it.
+ */
+function ancientTierOn(g, day) {
+    if (g.t9 && (g.t9By === null || day >= g.t9By))
+        return 't9';
+    return `g${(0, performance_score_js_1.guardsLevelOn)(day, g.level, g.levelUps)}`;
+}
 /**
  * memberId → sorted game days their city (research) was read, for dating a
  * level-up between two reads.
@@ -78,7 +112,8 @@ function getGuardsLevels(clanId) {
                         after = d;
                 levelUps.push({ from: c.from, to: c.to, after, by });
             }
-            out.set(memberId, { level, asOf: day(m.readAt), firstSeen, levelUps });
+            const t9 = t9Of(m);
+            out.set(memberId, { level, asOf: day(m.readAt), firstSeen, levelUps, t9: t9.t9, t9By: t9.at ? day(t9.at) : null });
         }
         return out;
     });
@@ -91,6 +126,7 @@ function summarizeGuards(g, today) {
         asOf: g.asOf,
         stale: age !== null && age > guards_levels_js_1.GUARDS_STALE_DAYS,
         lastLevelUp: g.levelUps.length > 0 ? g.levelUps[g.levelUps.length - 1] : null,
+        t9: g.t9,
     };
 }
 /** memberId → summary for every member with a level. */

@@ -25,7 +25,7 @@
 
 /** Per tier: vault points banked, vault points when "tricked" one vault level
  *  above the cap, and the relative share of the score one member is asked for.
- *  T9 (maxed on G, S, M and E) raids the same vault as a G9 but carries 1.75×
+ *  T9 (level 9 on G, S and M) raids the same vault as a G9 but carries 1.75×
  *  the share. The weight ratios between neighbours are 1.75, 2.25, 2.5, 2.5,
  *  3, 3, 4, 5, 4 — the reference author calls them "chosen somewhat
  *  arbitrarily", so they are a planning convention, not a game constant. */

@@ -47,10 +47,9 @@ exports.getPerformanceReport = getPerformanceReport;
  *    to Tinman), each member's earned points against the Leaderboard's weekly
  *    goal. Same numbers as the Leaderboard: chest_daily_summary's earned
  *    points, clan rewards out.
- *  - Tin Man runs: the pasted standings' run total against the run's target for
- *    the member's guards tier — their level on that run's day, from the
- *    Guardsmen level-ups their research shows; unknown = the configured
- *    assumed level.
+ *  - Tin Man runs: the run total against the run's target for the member's
+ *    tier on that run's day (ancientTierOn: T9, else their guards level, from
+ *    their research); never-read research = the configured assumed level.
  *  - Event runs: each finished run of the configured events, ranked the Events
  *    page's way, against the run's median participant. Sitting a run out is 0.
  *
@@ -76,6 +75,7 @@ const game_day_js_1 = require("../utils/game-day.js");
 const ttl_cache_js_1 = require("../utils/ttl-cache.js");
 const weekly_goal_js_1 = require("../utils/weekly-goal.js");
 const goal_history_js_1 = require("./goal-history.js");
+const tinman_parse_js_1 = require("./tinman-parse.js");
 const performance_score_js_1 = require("./performance-score.js");
 /**
  * Dropped under this same literal by notifyChestDataChanged (chest-summary-repo),
@@ -232,8 +232,9 @@ function tinmanUnits(clanId, config, today, windowFrom, members, guards) {
                 continue;
             let expected = fallback;
             if (hasTargets) {
-                const level = levelOn(guards.get(m.id), date) ?? config.assumedGuardsLevel;
-                expected = tiers[`g${level}`];
+                const g = guards.get(m.id);
+                const tier = g ? (0, guards_repo_js_1.ancientTierOn)(g, date) : `g${config.assumedGuardsLevel}`;
+                expected = (0, tinman_parse_js_1.targetForTier)(tiers, tier);
             }
             if (!expected || !(expected > 0))
                 continue;

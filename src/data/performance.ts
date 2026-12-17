@@ -11,10 +11,9 @@
  *    to Tinman), each member's earned points against the Leaderboard's weekly
  *    goal. Same numbers as the Leaderboard: chest_daily_summary's earned
  *    points, clan rewards out.
- *  - Tin Man runs: the pasted standings' run total against the run's target for
- *    the member's guards tier — their level on that run's day, from the
- *    Guardsmen level-ups their research shows; unknown = the configured
- *    assumed level.
+ *  - Tin Man runs: the run total against the run's target for the member's
+ *    tier on that run's day (ancientTierOn: T9, else their guards level, from
+ *    their research); never-read research = the configured assumed level.
  *  - Event runs: each finished run of the configured events, ranked the Events
  *    page's way, against the run's median participant. Sitting a run out is 0.
  *
@@ -39,7 +38,7 @@ import {
   getClanDataStartDay,
   getMemberFirstChestDays,
 } from './repositories/chest-summary-repo.js';
-import { getGuardsLevels, type MemberGuards } from './repositories/guards-repo.js';
+import { ancientTierOn, getGuardsLevels, type MemberGuards } from './repositories/guards-repo.js';
 import * as tinmanRepo from './repositories/tinman-repo.js';
 import { eventScoreDates, getEventScores } from './event-scores.js';
 import { rankedRun } from './member-events.js';
@@ -48,7 +47,7 @@ import { daysBetweenGameDates, gameDateFor, gameWindow, type WeekStart } from '.
 import { cached, invalidate } from '../utils/ttl-cache.js';
 import { weeklyGoalForDays, type WeeklyGoalStep } from '../utils/weekly-goal.js';
 import { readGoalHistory } from './goal-history.js';
-import type { TargetTier } from './tinman-parse.js';
+import { targetForTier, type TargetTier } from './tinman-parse.js';
 import {
   compositeScore,
   guardsLevelOn,
@@ -323,8 +322,9 @@ function tinmanUnits(
       if (m.tenureStart > runFirstDay) continue;
       let expected: number | null | undefined = fallback;
       if (hasTargets) {
-        const level = levelOn(guards.get(m.id), date) ?? config.assumedGuardsLevel;
-        expected = tiers[`g${level}` as TargetTier];
+        const g = guards.get(m.id);
+        const tier = g ? ancientTierOn(g, date) : `g${config.assumedGuardsLevel}` as TargetTier;
+        expected = targetForTier(tiers, tier);
       }
       if (!expected || !(expected > 0)) continue;
       const actual = totals.get(m.id) ?? 0;

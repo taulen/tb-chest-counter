@@ -18,6 +18,15 @@ export interface TierTargets {
   skipped: string[];
 }
 
+/**
+ * A tier's points each from a run's targets. A T9 member is held to the G9
+ * target when the targets have no T9 line: until Dec 17 2026 the planner never
+ * prefilled T9, so most pasted targets have none.
+ */
+export function targetForTier(tiers: Partial<Record<TargetTier, number>>, tier: TargetTier): number | undefined {
+  return tiers[tier] ?? (tier === 't9' ? tiers.g9 : undefined);
+}
+
 const SCALE: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
 
 /** "61.3M" / "484K" / "6.05K" / "61,300,000" / "1,45M" → a number, or null. */

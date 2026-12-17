@@ -63,6 +63,7 @@ const eventRepo = __importStar(require("./repositories/event-repo.js"));
 const tinmanRepo = __importStar(require("./repositories/tinman-repo.js"));
 const event_scores_js_1 = require("./event-scores.js");
 const guards_repo_js_1 = require("./repositories/guards-repo.js");
+const tinman_parse_js_1 = require("./tinman-parse.js");
 const clan_repo_js_1 = require("./repositories/clan-repo.js");
 const event_calendar_js_1 = require("../external/event-calendar.js");
 const ttl_cache_js_1 = require("../utils/ttl-cache.js");
@@ -70,7 +71,7 @@ const game_day_js_1 = require("../utils/game-day.js");
 const RUNS_PER_EVENT = 5;
 const WEEKS_PER_FIXED_EVENT = 4;
 const TINMAN_RUNS = 5;
-/** Unknown guards level is held against the G7 target, as on the Tin Man table. */
+/** Never-read research is held against the G7 target, as on the Tin Man table. */
 const ASSUMED_TIER = 'g7';
 const RUN_CACHE_TTL_MS = 10 * 60 * 1000;
 /** Dropped by notifyChestDataChanged (chest-summary-repo.ts) under this same literal. */
@@ -154,13 +155,16 @@ function tinmanOverview(clanId, memberId, today) {
     const dates = (0, event_scores_js_1.eventScoreDates)(clanId, 'ancients', TINMAN_RUNS);
     if (!dates.length)
         return null;
-    const level = (0, guards_repo_js_1.getGuardsSummaries)(clanId, today).get(memberId)?.level ?? null;
-    const tier = level ? `g${level}` : ASSUMED_TIER;
+    const guards = (0, guards_repo_js_1.getGuardsLevels)(clanId).get(memberId);
+    // Today's tier heads the card; each run is held to the tier held on its day.
+    const tier = guards ? (0, guards_repo_js_1.ancientTierOn)(guards, today) : ASSUMED_TIER;
     const runs = dates.map((date) => {
         const standings = (0, event_scores_js_1.getEventScores)(clanId, 'ancients', date);
         const i = standings.players.findIndex((p) => p.memberId === memberId);
         const p = i >= 0 ? standings.players[i] : null;
-        const target = tinmanRepo.getTinmanTargets(clanId, date)?.tiers[tier];
+        const runTier = guards ? (0, guards_repo_js_1.ancientTierOn)(guards, date) : ASSUMED_TIER;
+        const tiers = tinmanRepo.getTinmanTargets(clanId, date)?.tiers;
+        const target = tiers ? (0, tinman_parse_js_1.targetForTier)(tiers, runTier) : undefined;
         return {
             date,
             points: p?.total ?? 0,
@@ -169,9 +173,10 @@ function tinmanOverview(clanId, memberId, today) {
             played: p?.played ?? 0,
             summons: standings.game ? standings.game.columns.length : standings.summons.length,
             target: target ?? null,
+            tier: runTier,
         };
     });
-    return { tier, tierAssumed: level === null, runs };
+    return { tier, tierAssumed: !guards, runs };
 }
 async function getMemberEventsOverview(clanId, memberId, rollover) {
     const today = (0, game_day_js_1.gameDateFor)(Date.now(), rollover);

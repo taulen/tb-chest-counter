@@ -8,6 +8,7 @@ vi.mock('../../../src/config/index.js', () => ({
 
 import { getDb } from '../../../src/data/database.js';
 import {
+  ancientTierOn,
   getClanGuardsOverview,
   getGuardsLevels,
   getGuardsSummaries,
@@ -56,7 +57,7 @@ describe('guards-repo (Guardsmen tier from research)', () => {
     readResearch(2, 202, 5, '2026-11-17T20:00:00.000Z', '2026-11-17');
 
     const clan1 = getGuardsLevels(1);
-    expect(clan1.get(taulen)).toEqual({ level: 8, asOf: '2026-11-17', firstSeen: '2026-11-17', levelUps: [] });
+    expect(clan1.get(taulen)).toEqual({ level: 8, asOf: '2026-11-17', firstSeen: '2026-11-17', levelUps: [], t9: false, t9By: null });
     // Linked but never read: no level, never a guess.
     expect(clan1.has(unread)).toBe(false);
     expect(clan1.has(other)).toBe(false);
@@ -76,11 +77,52 @@ describe('guards-repo (Guardsmen tier from research)', () => {
       // G6 was held at the first read: reached before it, so not a level-up.
       firstSeen: '2026-11-17',
       levelUps: [{ from: 6, to: 7, after: '2026-11-18', by: '2026-11-19' }],
+      t9: false,
+      t9By: null,
     });
     expect(getGuardsSummaries(1, '2026-11-20').get(m)).toEqual({
       level: 7, asOf: '2026-11-19', stale: false,
       lastLevelUp: { from: 6, to: 7, after: '2026-11-18', by: '2026-11-19' },
+      t9: false,
     });
+  });
+
+  it('reads T9 as level 9 on G, S and M, and dates it like a level-up', () => {
+    const held = member(1, 'held');
+    const climber = member(1, 'climber');
+    const nearly = member(1, 'nearly');
+    linkPlayer(held, 101);
+    linkPlayer(climber, 102);
+    linkPlayer(nearly, 103);
+    // T9 at the first read: reached before it, so no date.
+    readResearch(1, 101, 9, '2026-11-17T20:00:00.000Z', '2026-11-17', { specialists: 9, monsters: 9 });
+    // G9 and S9 first; M9 two reads later makes T9.
+    readResearch(1, 102, 9, '2026-11-17T20:00:00.000Z', '2026-11-17', { specialists: 9, monsters: 8 });
+    readResearch(1, 102, 9, '2026-11-20T20:00:00.000Z', '2026-11-20', { specialists: 9, monsters: 9 });
+    // G9 S9, M8: not T9.
+    readResearch(1, 103, 9, '2026-11-17T20:00:00.000Z', '2026-11-17', { specialists: 9, monsters: 8 });
+
+    const levels = getGuardsLevels(1);
+    expect(levels.get(held)).toMatchObject({ level: 9, t9: true, t9By: null });
+    expect(levels.get(climber)).toMatchObject({ level: 9, t9: true, t9By: '2026-11-20' });
+    expect(levels.get(nearly)).toMatchObject({ level: 9, t9: false, t9By: null });
+    expect(getGuardsSummaries(1, '2026-11-21').get(climber)?.t9).toBe(true);
+    expect(getGuardsSummaries(1, '2026-11-21').get(nearly)?.t9).toBe(false);
+
+    expect(ancientTierOn(levels.get(held)!, '2026-11-01')).toBe('t9');
+    expect(ancientTierOn(levels.get(climber)!, '2026-11-19')).toBe('g9');
+    expect(ancientTierOn(levels.get(climber)!, '2026-11-20')).toBe('t9');
+    expect(ancientTierOn(levels.get(nearly)!, '2026-11-20')).toBe('g9');
+  });
+
+  it('gives a below-G9 member their guards level on the day', () => {
+    const m = member(1, 'riser');
+    linkPlayer(m, 101);
+    readResearch(1, 101, 7, '2026-11-17T20:00:00.000Z', '2026-11-17');
+    readResearch(1, 101, 8, '2026-11-19T20:00:00.000Z', '2026-11-19');
+    const g = getGuardsLevels(1).get(m)!;
+    expect(ancientTierOn(g, '2026-11-18')).toBe('g7');
+    expect(ancientTierOn(g, '2026-11-19')).toBe('g8');
   });
 
   it('marks a level old once the research has not been read for a week', () => {

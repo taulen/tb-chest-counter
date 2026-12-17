@@ -18,7 +18,7 @@ import { Router } from 'express';
 import * as tinmanRepo from '../../data/repositories/tinman-repo.js';
 import { parseTierTargets } from '../../data/tinman-parse.js';
 import { eventScoreDates, getEventScores } from '../../data/event-scores.js';
-import { getGuardsSummaries } from '../../data/repositories/guards-repo.js';
+import { ancientTierOn, getGuardsLevels } from '../../data/repositories/guards-repo.js';
 import { logAction } from '../../data/repositories/user-repo.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { loadConfig } from '../../config/index.js';
@@ -123,16 +123,17 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
       res.status(400).json({ error: 'date must be a game day, YYYY-MM-DD' });
       return;
     }
-    // Each matched player's guards level (from research), so the page can hold their
-    // total against their tier's target. Null = unknown (the page assumes G7).
+    // Each matched player's tier on the run's day (T9, else their guards level,
+    // from research), so the page holds their total against that tier's
+    // target. Null = research never read (the page assumes G7).
     const standings = getEventScores(clanId, eventKey, date);
-    const guards = ancients ? getGuardsSummaries(clanId, t) : null;
+    const guards = ancients ? getGuardsLevels(clanId) : null;
     res.json({
       ...standings,
-      players: standings.players.map((p) => ({
-        ...p,
-        guardsLevel: p.memberId ? guards?.get(p.memberId)?.level ?? null : null,
-      })),
+      players: standings.players.map((p) => {
+        const g = p.memberId ? guards?.get(p.memberId) : undefined;
+        return { ...p, tier: g ? ancientTierOn(g, date) : null };
+      }),
       targets: ancients ? tinmanRepo.getTinmanTargets(clanId, date) : null,
       isTinmanDay: !ancients ? null
         : skDays ? (skDays.length ? skDays.includes(date) : null)

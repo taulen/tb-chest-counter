@@ -18,7 +18,7 @@ An event's own scores, from the game: Rise of the Ancients per summon, and Trial
 
 `tinman_targets` (v81, one per clan and run): an admin pastes the Ancient planner's *Points per member* card, or types one line per tier (`G7 1.3M`). This is a plan, not a score, so it is still pasted ([tinman-parse.ts](../src/data/tinman-parse.ts)). Its "points each" per tier and its "For N kills" line are kept. Targets can be saved up to one cycle ahead: a run is filed under its Tinman day, its LAST day, so a live run's date is still in the future until then.
 
-- Each player is held to their tier's target: their guards level (the Guardsmen tier from research), or G7 when unknown, never T9.
+- Each player is held to the target of their tier on the run's day (`ancientTierOn`, [guards-and-gold-pass.md](guards-and-gold-pass.md)): T9 when they had level 9 on G, S and M, else their guards level, both from research. A T9 player is held to G9 when the targets have no T9 line. Research never read counts as G7 (rare).
 - The target is always the whole run's, never split per summon: the clan judges the total, so mid-run everyone simply reads as not there yet. The kill count is kept for display only.
 - The goal colours (`goalStatusClassFor` with its default ratio judge: green at target, amber from 66%, red below) and their glyph + words come from `lib/leaderboard-render.js`. The clan's points goal judges by pace instead (`{ pace }`); a Tin Man target has no clock.
 - Players under target are listed in *Below Tin Man target* at the bottom of the page.

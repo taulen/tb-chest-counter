@@ -10,9 +10,10 @@
  *     most recently seen first, capped at MAX_ROSTER — a clan never holds more,
  *     so anything past 100 is a departure the game member sync hasn't caught.
  *
- * Guards levels are the Guardsmen tier from research (guards-repo). A member
- * whose research hasn't been read comes back with a null level; the planner
- * decides how to count them.
+ * Guards levels are the Guardsmen tier from research (guards-repo), and T9
+ * (level 9 on G, S and M) comes from the same research. A member whose
+ * research hasn't been read comes back with a null level; the planner decides
+ * how to count them.
  */
 import { getLatestCaptureRoster } from './repositories/might-repo.js';
 import { getRecentlySeenMembers } from './repositories/member-repo.js';
@@ -31,6 +32,8 @@ export interface AncientRosterMember {
   name: string;
   /** Guards level 1–9 from research, or null when it hasn't been read. */
   guardsLevel: number | null;
+  /** T9: level 9 on Guardsmen, Specialists and Monsters (guards-repo). */
+  t9: boolean;
   /** Their research hasn't been read for a while (the level may have risen). */
   guardsStale: boolean;
 }
@@ -70,6 +73,7 @@ export function getAncientRoster(clanId: number, today: string, nowMs = Date.now
       memberId: m.memberId,
       name: m.name,
       guardsLevel: g?.level ?? null,
+      t9: g?.t9 ?? false,
       guardsStale: g?.stale ?? false,
     };
   });

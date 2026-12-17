@@ -5,7 +5,8 @@
 // The Ancient planner is a replica of totalcalculator.org/summons.php with the
 // clan's own roster filled in: who the newest might capture saw (or, when that
 // is missing or old, who any scan saw this week — never more than 100), each
-// counted at their guards level (from research). The arithmetic lives in
+// counted at their tier from research (T9 = G9, S9 and M9, else the guards
+// level). The arithmetic lives in
 // lib/ancient-planner.js; this file is inputs, sliders and tables.
 //
 // Inputs and results render separately: dragging a slider repaints only the
@@ -118,22 +119,27 @@ function applyDefaults(defaults) {
 }
 
 /**
- * Tiers worth showing: T9 always (guards levels can't tell a T9 from a G9, so
- * it is the one tier a leader fills by hand), plus every tier the counts
- * actually hold. Everything with no roster to fill from, or on request.
+ * Tiers worth showing: every tier the counts actually hold. Everything with no
+ * roster to fill from, or on request.
  *
  * Computed when the counts are (re)built, NOT on every slider move, so a tier
  * dragged down to 0 doesn't vanish from under the pointer.
  */
 function computeShownTiers() {
   if (st.showAllTiers || st.roster.members.length === 0) return new Set(TIERS.map((x) => x.key));
-  return new Set(TIERS.filter((x) => x.key === 't9' || (st.counts[x.key] || 0) > 0).map((x) => x.key));
+  return new Set(TIERS.filter((x) => (st.counts[x.key] || 0) > 0).map((x) => x.key));
+}
+
+/** A roster member's planner tier: T9 (G9, S9 and M9 from research), else their guards level. */
+function memberTier(m) {
+  if (m.t9) return 't9';
+  return m.guardsLevel ? `g${m.guardsLevel}` : null;
 }
 
 function rosterCounts(roster, unknownAs) {
   const counts = Object.fromEntries(TIERS.map((t) => [t.key, 0]));
   for (const m of roster.members) {
-    const key = m.guardsLevel ? `g${m.guardsLevel}` : unknownAs;
+    const key = memberTier(m) ?? unknownAs;
     if (key in counts) counts[key] += 1;
   }
   return counts;
@@ -249,7 +255,7 @@ function rosterCardHtml() {
             <label for="ancient-unknown">${tn(unknown, '{n} member has no known guards level', '{n} members have no known guards level')}</label>
             <select id="ancient-unknown" class="input tool-select" data-setting="unknownAs">${unknownOptions}</select>
           </div>` : ''}
-        <p class="muted-copy tool-tier-note">${t('T9 = maxed on G, S, M and E. Guards levels can\'t tell a T9 from a G9, so move them across by hand.')}</p>
+        ${st.shownTiers.has('t9') ? `<p class="muted-copy tool-tier-note">${t('T9 = level 9 on G, S and M.')}</p>` : ''}
         <div class="tool-slider-grid">${rows}</div>
         ${tierToggleHtml(hidden)}
         <p class="tool-total-line" data-readout="memberTotal">${memberTotalHtml()}</p>
@@ -284,9 +290,10 @@ function memberTotalHtml() {
 function rosterListHtml() {
   const members = st.roster.members;
   if (members.length === 0) return '';
-  const sorted = [...members].sort((a, b) => (b.guardsLevel ?? 0) - (a.guardsLevel ?? 0) || a.name.localeCompare(b.name));
+  const rank = (m) => (m.t9 ? 10 : m.guardsLevel ?? 0);
+  const sorted = [...members].sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
   const items = sorted.map((m) => {
-    const lvl = m.guardsLevel ? `G${m.guardsLevel}` : '?';
+    const lvl = memberTier(m)?.toUpperCase() ?? '?';
     const stale = m.guardsStale ? ` <span class="tool-muted" title="${t('Their research has not been read for a while — the level may have risen')}">${t('(old)')}</span>` : '';
     return `<li><span class="tool-roster-level">${lvl}</span> ${esc(playerName(m.name))}${stale}</li>`;
   }).join('');

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { parseTierTargets } from '../../src/data/tinman-parse.js';
+import { parseTierTargets, targetForTier } from '../../src/data/tinman-parse.js';
+
+describe('targetForTier', () => {
+  it('takes the tier\'s own line, and holds T9 to G9 only when there is no T9 line', () => {
+    expect(targetForTier({ t9: 90, g9: 60, g8: 30 }, 't9')).toBe(90);
+    expect(targetForTier({ g9: 60, g8: 30 }, 't9')).toBe(60);
+    expect(targetForTier({ t9: 90, g9: 60 }, 'g9')).toBe(60);
+    expect(targetForTier({ t9: 90 }, 'g8')).toBeUndefined();
+    expect(targetForTier({}, 't9')).toBeUndefined();
+  });
+});
 
 // The Ancient planner's "Points per member" card, copied as-is (2026-10-23).
 const PLANNER_TABLE = [

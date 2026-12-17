@@ -51,6 +51,20 @@ describe('getAncientRoster', () => {
     expect(r.members.map((m) => m.name)).toEqual(['Bob', 'Alice']);
     expect(r.members.find((m) => m.name === 'Alice')?.guardsLevel).toBe(8);
     expect(r.members.find((m) => m.name === 'Bob')?.guardsLevel).toBeNull();
+    expect(r.members.every((m) => m.t9 === false)).toBe(true);
+  });
+
+  it('marks T9 (level 9 on G, S and M) from research', () => {
+    const t9 = addMember(1, 'Titan');
+    const g9 = addMember(1, 'Nine');
+    linkPlayer(t9, 101);
+    linkPlayer(g9, 102);
+    readResearch(1, 101, 9, '2026-10-21T18:00:00.000Z', '2026-10-21', { specialists: 9, monsters: 9 });
+    readResearch(1, 102, 9, '2026-10-21T18:00:00.000Z', '2026-10-21', { specialists: 9, monsters: 8 });
+
+    const r = getAncientRoster(1, TODAY, NOW);
+    expect(r.members.find((m) => m.name === 'Titan')).toMatchObject({ guardsLevel: 9, t9: true });
+    expect(r.members.find((m) => m.name === 'Nine')).toMatchObject({ guardsLevel: 9, t9: false });
   });
 
   it('falls back to members seen this week when the capture is outdated', () => {

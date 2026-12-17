@@ -241,7 +241,7 @@ function guardsCardHtml(r) {
     </tr>`;
   }).join('');
   return tileHtml('perf-guards', t('By guards level'), `
-      <p class="ui-sub">${t('{tinman} targets follow the guards level; unknown counts as G{level}', { tinman: esc(tGame('Tin Man')), level: r.scoring.assumedGuardsLevel })}</p>
+      <p class="ui-sub">${t('{tinman} targets follow each member\'s tier on the run\'s day: T9 (level 9 on G, S and M), else their guards level.', { tinman: esc(tGame('Tin Man')) })}</p>
       <div class="perf-bleed">
       <table class="table-responsive perf-guards-table ui-table"><colgroup>
         <col class="col-guards"><col><col><col><col>
