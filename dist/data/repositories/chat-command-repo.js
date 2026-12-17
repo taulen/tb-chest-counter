@@ -1,9 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.MAX_JOIN_CHAT_CHARS = exports.MAX_JOIN_CHATS = void 0;
+exports.looksLikeLink = looksLikeLink;
+exports.cleanJoinChats = cleanJoinChats;
 exports.getChatCommandSettings = getChatCommandSettings;
 exports.setChatCommandsEnabled = setChatCommandsEnabled;
 exports.commandGroupChannel = commandGroupChannel;
 exports.setChatCommandsDisabled = setChatCommandsDisabled;
+exports.setChatCommandJoinChats = setChatCommandJoinChats;
 exports.setChatCommandsGroupEnabled = setChatCommandsGroupEnabled;
 exports.recordCommandRequest = recordCommandRequest;
 exports.pendingCommandRequests = pendingCommandRequests;
@@ -30,6 +34,55 @@ exports.commandRepliesByCommandSince = commandRepliesByCommandSince;
  */
 const database_js_1 = require("../database.js");
 const chat_digest_repo_js_1 = require("./chat-digest-repo.js");
+/** At most this many chats in the `chats` list, each at most MAX_JOIN_CHAT_CHARS. */
+exports.MAX_JOIN_CHATS = 10;
+exports.MAX_JOIN_CHAT_CHARS = 80;
+/**
+ * Something the game would read as a link (it blocks them in chat): an
+ * address with a scheme, "www.", or a host ending in a common domain,
+ * written together: "cwb . fyi", spaced out, is how our own messages name the
+ * site, and "Hits. Co-leaders only" is a sentence.
+ */
+function looksLikeLink(text) {
+    return /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|gg|io|fyi|me|ly|co|app|link|xyz|ru|de|fr|es|eu|uk|info|site|online|tv)\b/i.test(text);
+}
+/**
+ * The `chats` list as it is kept: one chat a line, trimmed, a bullet the
+ * admin typed ("- ", "• ") dropped, blank lines and repeats left out. An
+ * error (in English, for the API) when it has a link, too many chats or a
+ * line too long — nothing is cut silently.
+ */
+function cleanJoinChats(input) {
+    const lines = typeof input === 'string' ? input.split(/\r?\n/) : Array.isArray(input) ? input : null;
+    if (!lines || lines.some((l) => typeof l !== 'string'))
+        return { error: 'joinChats must be a list of lines' };
+    const chats = [];
+    for (const line of lines) {
+        const chat = line.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/^[\s•·▸\-–—*]+/u, '').replace(/\s+/g, ' ').trim();
+        if (chat && !chats.includes(chat))
+            chats.push(chat);
+    }
+    if (chats.length > exports.MAX_JOIN_CHATS)
+        return { error: `At most ${exports.MAX_JOIN_CHATS} chats` };
+    const long = chats.find((c) => [...c].length > exports.MAX_JOIN_CHAT_CHARS);
+    if (long)
+        return { error: `A chat is longer than ${exports.MAX_JOIN_CHAT_CHARS} characters: ${long}` };
+    const link = chats.find(looksLikeLink);
+    if (link)
+        return { error: `No links: the game blocks them in chat (${link})` };
+    return { chats };
+}
+function parseJoinChats(raw) {
+    if (!raw)
+        return [];
+    try {
+        const v = JSON.parse(raw);
+        return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim() !== '') : [];
+    }
+    catch {
+        return [];
+    }
+}
 function parseDisabled(raw) {
     if (!raw)
         return [];
@@ -42,21 +95,20 @@ function parseDisabled(raw) {
     }
 }
 function getChatCommandSettings(clanId) {
-    const r = (0, database_js_1.getDb)().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at FROM chat_command_settings WHERE clan_id = ?')
-        .get(clanId);
+    const r = (0, database_js_1.getDb)().prepare('SELECT enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, join_chats, updated_at FROM chat_command_settings WHERE clan_id = ?').get(clanId);
     if (!r)
-        return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, disabledCommands: [], updatedAt: null };
+        return { enabled: false, enabledAt: null, groupEnabled: false, groupEnabledAt: null, disabledCommands: [], joinChats: [], updatedAt: null };
     return {
         enabled: r.enabled === 1, enabledAt: r.enabled_at, groupEnabled: r.group_enabled === 1, groupEnabledAt: r.group_enabled_at,
-        disabledCommands: parseDisabled(r.disabled_commands), updatedAt: r.updated_at,
+        disabledCommands: parseDisabled(r.disabled_commands), joinChats: parseJoinChats(r.join_chats), updatedAt: r.updated_at,
     };
 }
 function saveSettings(clanId, s, nowMs) {
-    (0, database_js_1.getDb)().prepare(`INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    (0, database_js_1.getDb)().prepare(`INSERT INTO chat_command_settings (clan_id, enabled, enabled_at, group_enabled, group_enabled_at, disabled_commands, join_chats, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (clan_id) DO UPDATE SET enabled = excluded.enabled, enabled_at = excluded.enabled_at,
        group_enabled = excluded.group_enabled, group_enabled_at = excluded.group_enabled_at,
-       disabled_commands = excluded.disabled_commands, updated_at = excluded.updated_at`).run(clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt, s.disabledCommands.length ? JSON.stringify(s.disabledCommands) : null, new Date(nowMs).toISOString());
+       disabled_commands = excluded.disabled_commands, join_chats = excluded.join_chats, updated_at = excluded.updated_at`).run(clanId, s.enabled ? 1 : 0, s.enabledAt, s.groupEnabled ? 1 : 0, s.groupEnabledAt, s.disabledCommands.length ? JSON.stringify(s.disabledCommands) : null, s.joinChats.length ? JSON.stringify(s.joinChats) : null, new Date(nowMs).toISOString());
     return getChatCommandSettings(clanId);
 }
 /** Switch commands on or off. Switching on stamps the time: only messages sent after it are answered. */
@@ -82,6 +134,14 @@ function commandGroupChannel(clanId) {
 function setChatCommandsDisabled(clanId, commands, nowMs = Date.now()) {
     const current = getChatCommandSettings(clanId);
     return saveSettings(clanId, { ...current, disabledCommands: parseDisabled(JSON.stringify(commands)) }, nowMs);
+}
+/**
+ * The chats `chats` lists (cleanJoinChats first: this keeps what it is given).
+ * An empty list makes `chats` no command for the clan.
+ */
+function setChatCommandJoinChats(clanId, chats, nowMs = Date.now()) {
+    const current = getChatCommandSettings(clanId);
+    return saveSettings(clanId, { ...current, joinChats: [...chats] }, nowMs);
 }
 /** Switch answering in the digest's group chat on or off; on stamps the time, as above. */
 function setChatCommandsGroupEnabled(clanId, groupEnabled, nowMs = Date.now()) {

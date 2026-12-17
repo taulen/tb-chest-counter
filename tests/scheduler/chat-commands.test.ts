@@ -50,7 +50,8 @@ vi.mock('../../src/data/event-scores.js', async (importOriginal) => ({
 
 import { getDb } from '../../src/data/database.js';
 import {
-  getChatCommandSettings, setChatCommandsDisabled, setChatCommandsEnabled, setChatCommandsGroupEnabled,
+  MAX_JOIN_CHATS, MAX_JOIN_CHAT_CHARS, cleanJoinChats, getChatCommandSettings, looksLikeLink, setChatCommandJoinChats,
+  setChatCommandsDisabled, setChatCommandsEnabled, setChatCommandsGroupEnabled,
 } from '../../src/data/repositories/chat-command-repo.js';
 import { saveChatDigestSettings } from '../../src/data/repositories/chat-digest-repo.js';
 import { setInvitesEnabled } from '../../src/data/repositories/account-invite-repo.js';
@@ -198,7 +199,7 @@ describe('the command words', () => {
     for (const [text, command] of [
       ['me', 'me'], ['!Top', 'top'], ['/points.', 'points'], ['HELP?', 'help'], ['progress', 'progress'], ['calendar', 'events'], ['crypt', 'points'],
       ['leaderboard', 'top'], ['missing', 'missing'], ['goal', 'points'], ['score', 'score'], ['site', 'site'], ['website', 'site'], ['link', 'site'],
-      ['inactive', 'inactive'],
+      ['inactive', 'inactive'], ['chats', 'chats'], ['!Chats', 'chats'], ['groupchats', 'chats'],
     ] as const) {
       expect(parseChatCommand(text)?.command, text).toBe(command);
     }
@@ -221,6 +222,8 @@ describe('the command words', () => {
     expect(parseChatCommand('Ziel')).toEqual({ command: 'points', lang: 'de' });
     expect(parseChatCommand('сайт')).toEqual({ command: 'site', lang: 'ru' });
     expect(parseChatCommand('inactivos')).toEqual({ command: 'inactive', lang: 'es' });
+    expect(parseChatCommand('Чаты')).toEqual({ command: 'chats', lang: 'ru' });
+    expect(parseChatCommand('gruppen')).toEqual({ command: 'chats', lang: 'de' });
   });
 });
 
@@ -914,9 +917,10 @@ describe('message length', () => {
     for (let p = 100; p < 250; p++) chest(player(1, p, `Ж${'ю'.repeat(24)}${p}`), 10 + p, WEEK_FROM + p * 1000);
     schedule.byKey = Object.fromEntries(['ancients', 'ragnarok', 'olympus', 'dark-omens', 'runics', 'doomsday', 'arachnes-swarm', 'hell-forge', 'sands-of-eternity']
       .map((k, i) => [k, { live: i < 3, next: { from: new Date(T0 + (i + 1) * 5 * HOUR).toISOString() }, endsAt: new Date(T0 + 30 * HOUR).toISOString() }]));
+    setChatCommandJoinChats(1, Array.from({ length: MAX_JOIN_CHATS }, (_, i) => `${i} ${'Ж'.repeat(MAX_JOIN_CHAT_CHARS - 2)}`));
     for (const limit of [null, 300, 120]) {
       for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
-        for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site', 'help', 'missing', 'inactive'] as const) {
+        for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'chats', 'site', 'help', 'missing', 'inactive'] as const) {
           const text = await buildCommandReply(1, 12, command, lang, T0, { channelMax: limit });
           expect(text.trim(), `${limit} ${lang} ${command}`).not.toBe('');
           expect(fitsReply(text, limit), `${limit} ${lang} ${command}: ${text.length} chars`).toBe(true);
@@ -1036,9 +1040,10 @@ describe('every reply worded differently', () => {
 
   it('every command has more than one wording in every language, each one message', async () => {
     setClanLeaderboardGoal(1, { enabled: true, weeklyPoints: 1000 }, '2026-11-15');
+    setChatCommandJoinChats(1, ['Main — everyone', 'Hits']);
     invalidate('');
     for (const lang of ['en', 'es', 'fr', 'ru', 'de'] as const) {
-      for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site', 'help', 'missing', 'inactive'] as const) {
+      for (const command of ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'chats', 'site', 'help', 'missing', 'inactive'] as const) {
         const versions = await buildCommandReplyVersions(1, 12, command, lang, T0, { rand: seeded(3) }, REPLY_VERSIONS);
         expect(versions.length, `${lang} ${command}`).toBeGreaterThan(1);
         for (const v of versions) expect(fitsReply(v), `${lang} ${command}: ${v}`).toBe(true);
@@ -1082,5 +1087,78 @@ describe('commands switched off', () => {
     // Switching the commands off and on keeps the list.
     setChatCommandsEnabled(1, false);
     expect(getChatCommandSettings(1).disabledCommands).toEqual(['missing', 'top']);
+  });
+});
+
+describe('chats: the clan’s own list', () => {
+  beforeEach(() => {
+    chest(player(1, 11, 'Alpha'), 300, WEEK_FROM + HOUR);
+    chest(player(1, 12, 'Beta', { role: 2 }), 500, WEEK_FROM + 2 * HOUR);
+    setChatCommandsEnabled(1, true, T0 - 60_000);
+  });
+
+  it('with no chat listed it is no command: help leaves it out, asking gets no reply', async () => {
+    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · site');
+    dm(1, 'tb:11', 11, 'chats', T0);
+    const s = sender();
+    await processChatCommands(1, opts(s));
+    expect(s.sent).toEqual([]);
+    expect(requests()).toEqual([expect.objectContaining({ command: 'chats', status: 'ignored', reason: 'no-chats' })]);
+  });
+
+  it('listed: help names it, and the reply is the list as the admins wrote it, in the asker’s language', async () => {
+    setChatCommandJoinChats(1, ['CWB Main — everyone', 'CWB Hits — ask Beta for an invite']);
+    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · chats · site');
+    expect(await buildCommandReply(1, 11, 'chats', 'en', T0)).toBe('Chats to join:\n• CWB Main — everyone\n• CWB Hits — ask Beta for an invite');
+    dm(1, 'tb:11', 11, 'чаты', T0);
+    const s = sender();
+    await processChatCommands(1, opts(s));
+    expect(s.sent.map((m) => m.text)).toEqual([`${COMMAND_TEXTS.ru.chatsHead}\n• CWB Main — everyone\n• CWB Hits — ask Beta for an invite`]);
+  });
+
+  it('a list emptied while the command waited: not answered', async () => {
+    setChatCommandJoinChats(1, ['Main']);
+    dm(1, 'tb:11', 11, 'chats', T0);
+    const s = sender();
+    await processChatCommands(1, { ...opts(s), chatToken: async () => null });
+    expect(requests()[0]).toMatchObject({ status: 'pending' });
+    setChatCommandJoinChats(1, []);
+    await processChatCommands(1, opts(s));
+    expect(s.sent).toEqual([]);
+    expect(requests()[0]).toMatchObject({ status: 'ignored', reason: 'no-chats' });
+  });
+
+  it('asked by two members within the window: the same list, worded differently', async () => {
+    setChatCommandJoinChats(1, ['CWB Main — everyone', 'CWB Hits — share your hit reports here', 'CWB Officers — Superiors only']);
+    dm(1, 'tb:11', 11, 'chats', T0);
+    dm(1, 'tb:12', 12, 'chats', T0 + 1);
+    const s = sender();
+    await processChatCommands(1, drawn(s));
+    expect(s.sent).toHaveLength(2);
+    for (const m of s.sent) expect(m.text).toContain('CWB Hits — share your hit reports here');
+    expect(likeness(s.sent[0].text, s.sent[1].text)).toBeLessThan(TOO_ALIKE);
+  });
+
+  it('the list is kept one chat a line, as written: bullets, blanks and repeats dropped; links, too many and too long refused', () => {
+    expect(cleanJoinChats('  - CWB Main \n\n• CWB  Hits\r\nCWB Main\n')).toEqual({ chats: ['CWB Main', 'CWB Hits'] });
+    expect(cleanJoinChats(['Hits — ask Beta'])).toEqual({ chats: ['Hits — ask Beta'] });
+    expect(cleanJoinChats([])).toEqual({ chats: [] });
+    expect(cleanJoinChats(Array.from({ length: MAX_JOIN_CHATS + 1 }, (_, i) => `chat ${i}`))).toHaveProperty('error');
+    expect(cleanJoinChats(['x'.repeat(MAX_JOIN_CHAT_CHARS)])).toEqual({ chats: ['x'.repeat(MAX_JOIN_CHAT_CHARS)] });
+    expect(cleanJoinChats(['x'.repeat(MAX_JOIN_CHAT_CHARS + 1)])).toHaveProperty('error');
+    expect(cleanJoinChats('Discord: discord.gg/abc')).toHaveProperty('error');
+    expect(cleanJoinChats([1])).toHaveProperty('error');
+    // A link the game would block; a sentence, or the site spaced out as our own messages write it, is none.
+    for (const l of ['https://cwb.fyi', 'www.example.org', 'cwb.fyi', 'discord.gg/x', 'see t.me/abc']) expect(looksLikeLink(l), l).toBe(true);
+    for (const l of ['CWB Hits. Co-leaders only', 'cwb . fyi', 'Main — everyone', 'e.g. Hits', 'Ask Mr.Smith']) expect(looksLikeLink(l), l).toBe(false);
+  });
+
+  it('saving the list keeps the other settings, and switching commands off and on keeps the list', () => {
+    setChatCommandsDisabled(1, ['top']);
+    setChatCommandJoinChats(1, ['Main']);
+    expect(getChatCommandSettings(1)).toMatchObject({ disabledCommands: ['top'], joinChats: ['Main'], enabled: true });
+    setChatCommandsEnabled(1, false);
+    setChatCommandsDisabled(1, []);
+    expect(getChatCommandSettings(1).joinChats).toEqual(['Main']);
   });
 });

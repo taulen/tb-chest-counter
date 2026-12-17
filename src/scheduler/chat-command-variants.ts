@@ -24,9 +24,10 @@ export type VariedKey = Exclude<keyof CommandTexts,
 
 export type TextVariants = { [K in VariedKey]?: ReadonlyArray<CommandTexts[K]> };
 
-/** The same in every language: the separator of help's list, the shape of a top line. */
+/** The same in every language: the separator of help's list, the shape of a top line, a chat's bullet. */
 const NEUTRAL: TextVariants = {
   listSep: [', ', ' | '],
+  chatsLine: [(chat) => `- ${chat}`, (chat) => `▸ ${chat}`, (chat) => `· ${chat}`],
   topLine: [
     (r, name, p, c) => `${r}) ${name} ${p} (${c})`,
     (r, name, p, c) => `#${r} ${name} ${p} (${c})`,
@@ -109,6 +110,7 @@ export const COMMAND_TEXT_VARIANTS: Record<ReplyLanguage, TextVariants> = {
     helpCodePrivate: [(site) => `code: a code to sign in at ${site ?? 'the site'} (it comes privately)`],
     helpLeaders: [(cmds) => `For leaders: ${cmds}`, (cmds) => `Leaders also have: ${cmds}`],
     commandOff: [(cmd) => `“${cmd}” is off in this clan. “help” lists the ones that work.`],
+    chatsHead: ['Join these clan chats:', 'The clan’s chats, worth joining:'],
   },
   es: {
     thisWeek: [(d, n) => `esta semana, día ${d} de ${n}`, (d, n) => `en lo que va de semana (día ${d}/${n})`],
@@ -179,6 +181,7 @@ export const COMMAND_TEXT_VARIANTS: Record<ReplyLanguage, TextVariants> = {
     helpCodePrivate: [(site) => `code: un código para entrar en ${site ?? 'la web'} (llega en privado)`],
     helpLeaders: [(cmds) => `Para líderes: ${cmds}`],
     commandOff: [(cmd) => `«${cmd}» está desactivado en este clan. «help» muestra los que funcionan.`],
+    chatsHead: ['Únete a estos chats del clan:', 'Los chats del clan para unirte:'],
   },
   fr: {
     thisWeek: [(d, n) => `cette semaine, jour ${d} sur ${n}`, (d, n) => `depuis le début de la semaine (jour ${d}/${n})`],
@@ -249,6 +252,7 @@ export const COMMAND_TEXT_VARIANTS: Record<ReplyLanguage, TextVariants> = {
     helpCodePrivate: [(site) => `code : un code pour vous connecter sur ${site ?? 'le site'} (envoyé en privé)`],
     helpLeaders: [(cmds) => `Pour les chefs : ${cmds}`],
     commandOff: [(cmd) => `« ${cmd} » est désactivé dans ce clan. « help » liste celles qui marchent.`],
+    chatsHead: ['Rejoignez ces chats du clan :', 'Les chats du clan à rejoindre :'],
   },
   ru: {
     thisWeek: [(d, n) => `на этой неделе, день ${d} из ${n}`, (d, n) => `за эту неделю (день ${d}/${n})`],
@@ -319,6 +323,7 @@ export const COMMAND_TEXT_VARIANTS: Record<ReplyLanguage, TextVariants> = {
     helpCodePrivate: [(site) => `code: код для входа на ${site ?? 'сайт'} (придёт в личный чат)`],
     helpLeaders: [(cmds) => `Для руководства: ${cmds}`],
     commandOff: [(cmd) => `«${cmd}» в этом клане отключена. «help» покажет, что работает.`],
+    chatsHead: ['Вступайте в эти чаты клана:', 'Чаты клана, куда стоит вступить:'],
   },
   de: {
     thisWeek: [(d, n) => `diese Woche, Tag ${d} von ${n}`, (d, n) => `bisher diese Woche (Tag ${d}/${n})`],
@@ -389,6 +394,7 @@ export const COMMAND_TEXT_VARIANTS: Record<ReplyLanguage, TextVariants> = {
     helpCodePrivate: [(site) => `code: ein Code zum Anmelden auf ${site ?? 'der Website'} (kommt privat)`],
     helpLeaders: [(cmds) => `Für die Clanführung: ${cmds}`],
     commandOff: [(cmd) => `„${cmd}“ ist in diesem Clan aus. „help“ zeigt, was geht.`],
+    chatsHead: ['Tritt diesen Clan-Chats bei:', 'Die Chats des Clans zum Beitreten:'],
   },
 };
 

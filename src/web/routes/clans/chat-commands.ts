@@ -2,10 +2,14 @@ import type { Router } from 'express';
 import { getDb } from '../../../data/database.js';
 import { getClanById } from '../../../data/repositories/clan-repo.js';
 import {
+  MAX_JOIN_CHATS,
+  MAX_JOIN_CHAT_CHARS,
+  cleanJoinChats,
   commandRepliesByCommandSince,
   commandRepliesSentSince,
   getChatCommandSettings,
   recentCommandRequests,
+  setChatCommandJoinChats,
   setChatCommandsDisabled,
   setChatCommandsEnabled,
   setChatCommandsGroupEnabled,
@@ -26,6 +30,7 @@ import {
   PLAYER_MAX_PER_HOUR,
   REPEAT_WINDOW_MS,
   SHARED_COMMANDS,
+  SWITCHABLE_COMMANDS,
   type ChatCommand,
 } from '../../../scheduler/chat-commands.js';
 import { VARIETY_WINDOW_MS } from '../../../scheduler/chat-variety.js';
@@ -75,6 +80,8 @@ export function createChatCommandsRouter(): Router {
         groupPerHour: GROUP_MAX_PER_HOUR,
         playerPerHour: PLAYER_MAX_PER_HOUR,
         repeatMinutes: Math.round(REPEAT_WINDOW_MS / 60_000),
+        joinChats: MAX_JOIN_CHATS,
+        joinChatChars: MAX_JOIN_CHAT_CHARS,
       },
       sentLastDay: commandRepliesSentSince(id, Date.now() - 24 * 3600_000),
       // Replies per command in the last 7 days.
@@ -97,8 +104,8 @@ export function createChatCommandsRouter(): Router {
       res.status(404).json({ error: 'Clan not found' });
       return;
     }
-    const { enabled, groupEnabled, disabledCommands } = req.body ?? {};
-    if (enabled === undefined && groupEnabled === undefined && disabledCommands === undefined) {
+    const { enabled, groupEnabled, disabledCommands, joinChats } = req.body ?? {};
+    if (enabled === undefined && groupEnabled === undefined && disabledCommands === undefined && joinChats === undefined) {
       res.status(400).json({ error: 'Nothing to change' });
       return;
     }
@@ -106,19 +113,28 @@ export function createChatCommandsRouter(): Router {
       res.status(400).json({ error: 'enabled and groupEnabled must be true or false' });
       return;
     }
-    // The commands that are off: any of the clan's commands but `help` (welcomes point members there).
-    const switchable = new Set<string>([...MEMBER_COMMANDS, ...LEADER_COMMANDS]);
+    // The commands that are off: any of the clan's commands but `help` (welcomes
+    // point members there) and `chats` (on while the clan lists a chat).
+    const switchable = new Set<string>(SWITCHABLE_COMMANDS);
     if (disabledCommands !== undefined
       && (!Array.isArray(disabledCommands) || disabledCommands.some((c: unknown) => typeof c !== 'string' || !switchable.has(c)))) {
       res.status(400).json({ error: `disabledCommands must list commands among: ${[...switchable].join(', ')}` });
       return;
     }
+    // The chats `chats` lists: one a line, no links, MAX_JOIN_CHATS at most.
+    const chats = joinChats === undefined ? null : cleanJoinChats(joinChats);
+    if (chats && 'error' in chats) {
+      res.status(400).json({ error: chats.error });
+      return;
+    }
     let settings = getChatCommandSettings(id);
+    if (chats) settings = setChatCommandJoinChats(id, chats.chats);
     if (enabled !== undefined) settings = setChatCommandsEnabled(id, enabled);
     if (groupEnabled !== undefined) settings = setChatCommandsGroupEnabled(id, groupEnabled);
     if (disabledCommands !== undefined) settings = setChatCommandsDisabled(id, disabledCommands as string[]);
     logAction(req.user!.id, 'clan.chat_commands.update', {
       clanId: id, enabled: settings.enabled, groupEnabled: settings.groupEnabled, disabledCommands: settings.disabledCommands,
+      ...(chats ? { joinChats: settings.joinChats } : {}),
     });
     res.json({ ok: true, settings });
   });

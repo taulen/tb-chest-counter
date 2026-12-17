@@ -21,7 +21,8 @@ messages read, what the account sent lately),
 [routes/clans/chat-commands.ts](../src/web/routes/clans/chat-commands.ts),
 [pages/clan-chat-commands.js](../src/web/public/pages/clan-chat-commands.js).
 Tables (v135): `chat_command_settings`, `chat_command_requests`,
-`chat_channels.max_length`; v157 `chat_command_settings.disabled_commands`.
+`chat_channels.max_length`; v157 `chat_command_settings.disabled_commands`;
+v158 `chat_command_settings.join_chats`.
 
 ## The commands
 
@@ -33,7 +34,8 @@ Tables (v135): `chat_command_settings`, `chat_command_requests`,
 | `top` (`leaderboard`, `ranking`) | The top 10 this week, points (chests), and where the asker stands below it |
 | `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal, the player's own for a week they joined partway) and this week so far; weeks before the player joined (or while away, between a recorded leave and the return) say so |
 | `score` (`scores`) | The asker's points, place among the clan's players who scored, and the gap to the place above, in the **scored event running now** (Tin Man, Olympus, Ragnarök, Dark Omens — [event-scores.ts](../src/data/event-scores.ts), the game's own standings, with when they were read); none running: the one that ended within 7 days (`SCORE_RECENT_DAYS`); none of those: when the next one starts |
-| `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed |
+| `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed. Only "ends in 4h", never a clock time or a time to reset (user, Dec 17 2026: anything more is unnecessary) |
+| `chats` (`groupchats`) | The chats the clan wants its members in: **the admins' own list**, one chat a line as they wrote it, under a heading — [below](#chats-the-clans-own-list). Only while the list has one |
 | `site` (`website`, `web`, `link`) | Where the tracker is: "TB Chest Counter, the clan tracker by taulen, is a website: open cwb . fyi in your browser." — the invite messages' own spelling (`siteNameFor`: the host spaced out, never `https://`, never a link — the game blocks those), and while code requests are answered, to reply `code` (in the group chat: it comes privately) |
 | `help` (`commands`) | The list; how to sign in when account invites are on ("code: your sign-in code for cwb . fyi" — the site spaced out, never a link; a welcome sends new members here); the leaders' commands for leaders |
 | `missing` | **Leader / Superior only** (`rankRole`): who is behind pace this week, furthest behind first — the Members board's red |
@@ -110,7 +112,7 @@ newest completed scan (or, for replies sent inside a scan, that scan:
 
 - The **same command again within 10 min** (`REPEAT_WINDOW_MS`) gets nothing,
   `repeat`: the answer is in the chat. Per player and chat; in the group chat,
-  `top`, `events`, `site`, `help`, `missing`, `inactive` (`SHARED_COMMANDS`) repeat for **anyone**
+  `top`, `events`, `chats`, `site`, `help`, `missing`, `inactive` (`SHARED_COMMANDS`) repeat for **anyone**
   — the answer is right above.
 - A player: **10 replies an hour** (`PLAYER_MAX_PER_HOUR`), then `player-limit`.
 - A run (each minute): **3 replies** (`COMMAND_REPLIES_PER_RUN`), 4–10 s apart
@@ -161,7 +163,7 @@ the welcomes sending new members there.
 
 Clans → Chat commands → Commands: every command has its own switch
 (`disabled_commands`, v157), except `help` — the welcomes point members
-there. A command that is off is left out of `help`'s list (the leaders'
+there — and `chats`, which is on while its list has a chat. A command that is off is left out of `help`'s list (the leaders'
 line too), and a member who asks for it gets one short reply: "Your clan has
 switched “top” off. Write “help” for the commands it uses." (worded
 differently each time, like every reply; the repeat window and the budgets
@@ -174,6 +176,33 @@ the leaders' commands as a leader, the rest as a member; the real reply even
 when the command is off — in the viewer's site language. **Another version**
 draws a new wording (`GET /api/clans/:id/chat-commands/preview?command=&lang=&seed=`;
 nothing is sent).
+
+## `chats`: the clan's own list
+
+Clans → Chat commands → Commands → `chats` holds a list instead of a switch
+(`join_chats`, v158): the chats the clan wants its members in, one a line,
+with a note if the admins like ("Hits — ask an officer for an invite"). The
+reply is that list as written, one chat a line, under a heading in the
+asker's language ("Chats to join:").
+
+- **With no chat listed, `chats` is no command for the clan**, as the user
+  asked: `help` leaves it out, and asking it gets no reply (recorded
+  `ignored`, `no-chats`, so Recent commands shows members asked). A list
+  emptied while one waited: that one isn't answered either.
+- The words are the admins', so only the heading and the bullet (• - ▸ ·)
+  are worded differently from reply to reply. That is enough: two members
+  asking within 2 hours get the same list, read below `TOO_ALIKE`
+  (tested with a three-chat list).
+- Kept as `cleanJoinChats` makes it ([chat-command-repo.ts](../src/data/repositories/chat-command-repo.ts)):
+  trimmed, a bullet the admin typed dropped, blanks and repeats left out; at
+  most 10 chats (`MAX_JOIN_CHATS`) of 80 characters (`MAX_JOIN_CHAT_CHARS`).
+  **No links** (`looksLikeLink`: a scheme, `www.`, or a host written
+  together with a common ending — `discord.gg/…`, `t.me/…`): the game blocks
+  them, so a list with one is refused, never cut. "cwb . fyi", spaced out as
+  our own messages write the site, is no link. The page says the same rules
+  in the viewer's language before it saves.
+- A full list fits the message ceiling; a chat with a smaller
+  `max_length_message` gets "… and N more", like every list.
 
 ## Message length
 

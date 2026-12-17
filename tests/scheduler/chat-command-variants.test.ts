@@ -65,6 +65,8 @@ const SAMPLES: Record<VariedKey, { args: unknown[][]; also?: string[] }> = {
   commandOff: { args: [['top']], also: ['help'] },
   listSep: { args: [[]] },
   topLine: { args: [[1, 'NAME', 'P1', 'C1']] },
+  chatsHead: { args: [[]] },
+  chatsLine: { args: [['CHAT']] },
 };
 
 const say = (w: unknown, args: unknown[]): string => (typeof w === 'function' ? (w as (...a: unknown[]) => string)(...args) : String(w));

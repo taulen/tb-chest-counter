@@ -3315,6 +3315,18 @@ const MIGRATIONS = [
                 database.exec('ALTER TABLE chat_command_settings ADD COLUMN disabled_commands TEXT');
         },
     },
+    {
+        // v158 — the chats a clan wants its members in (Dec 17 2026; docs/chat-commands.md
+        // #chats-the-clans-own-list): a JSON array of the admins' own lines, what the
+        // `chats` command answers. NULL = none listed, and `chats` is then no
+        // command for the clan. Replay-safe: PRAGMA-guarded column.
+        version: 158,
+        run: (database) => {
+            const cols = new Set(database.prepare('PRAGMA table_info(chat_command_settings)').all().map((c) => c.name));
+            if (!cols.has('join_chats'))
+                database.exec('ALTER TABLE chat_command_settings ADD COLUMN join_chats TEXT');
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

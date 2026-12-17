@@ -1722,6 +1722,11 @@ label {
   justify-content: space-between;
   gap: 6px 12px;
 }
+/* `chats`: the clan's own list of chats, in place of a switch. */
+.chat-cmd-chats { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 0; }
+.chat-cmd-chats-label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.chat-cmd-chats-input { max-width: none; width: 100%; line-height: 1.45; resize: vertical; }
+.chat-cmd-chats .btn { align-self: flex-start; }
 /* ─── Clans → Dragon Coins back to members (pages/clan-dragon-coins.js) ───
    Built on the invite panel above; its tables keep their column widths
    (table-layout fixed) and the amounts line up right, the coin icon first. */

@@ -4,7 +4,8 @@
 // when its tab (Clans → In-game) is shown. Built like "Account invites via chat" (its styles):
 // one line on what it is, the switch as a row that saves on change, the
 // commands (each with its own switch and a preview of its reply), the fine
-// print folded into "How it works", then recent commands.
+// print folded into "How it works", then recent commands. `chats` has the
+// clan's own list of chats in place of a switch: it is on while that has one.
 
 import { escapeHtml, notify, formatDate, memberLink, reapplyDetailsState } from '../lib/ui.js';
 import { t, tn, getLanguage } from '../lib/i18n.js';
@@ -50,6 +51,7 @@ function commandDescription(command, limits) {
     case 'progress': return t('The last 4 weeks against the goal');
     case 'score': return t('Your score and rank in the scored event running now, or the one that just ended');
     case 'events': return t('Events running now and coming up');
+    case 'chats': return t('The chats your members should join, as you list them here');
     case 'site': return t('The site’s address, and how to get a sign-in code');
     case 'missing': return t('Who is behind pace this week (only {leader} and {superior})', { leader: gameRankName(1), superior: gameRankName(2) });
     case 'inactive': return t('Who has collected no chest for {days} days or more (only {leader} and {superior})', {
@@ -77,6 +79,7 @@ function statusText(status, reason, limits) {
     repeat: tn(limits?.repeatMinutes ?? 10, 'asked again within {n} minute', 'asked again within {n} minutes', { n: limits?.repeatMinutes ?? 10 }),
     'player-limit': t('over the hourly limit for one member'),
     'group-off': t('answering in the group chat is off'),
+    'no-chats': t('no chats are listed'),
   }[reason] || reason || '';
   return `– ${t('Not answered')}${why ? ` (${escapeHtml(why)})` : ''}`;
 }
@@ -132,26 +135,45 @@ function renderChatCommands(root, box, clanId, data) {
   // welcomes point members there), its replies this week, and a preview.
   const commands = [...(data.commands || []), 'help', ...(data.leaderCommands || [])];
   const off = new Set(s.disabledCommands || []);
-  const onCount = commands.filter((c) => !off.has(c)).length;
+  // `chats` is on while the clan lists a chat; it has no switch.
+  const joinChats = s.joinChats || [];
+  const isOn = (c) => (c === 'chats' ? joinChats.length > 0 : c === 'help' || !off.has(c));
+  const onCount = commands.filter(isOn).length;
+  const chatsId = `clan-chat-cmd-chats-${clanId}`;
+  const maxChats = limits.joinChats ?? 10;
+  const maxChars = limits.joinChatChars ?? 80;
+  const chatsEditor = () => `<div class="chat-cmd-chats">
+      <label class="chat-cmd-chats-label" for="${chatsId}">${t('Chats to join, one per line')}</label>
+      <textarea id="${chatsId}" class="input chat-cmd-chats-input" rows="${Math.min(maxChats, Math.max(3, joinChats.length + 1))}" spellcheck="false"
+        placeholder="${escapeHtml(t('One chat per line, with a note if you like: “Hits — ask an officer for an invite”'))}">${escapeHtml(joinChats.join('\n'))}</textarea>
+      <div class="hint-text muted-copy">${escapeHtml(t('Up to {max} chats, {chars} characters each, sent as you write them. No links: the game blocks them.', { max: maxChats, chars: maxChars }))}</div>
+      <button class="btn btn-sm" type="button" data-chats-save>${t('Save chats')}</button>
+    </div>`;
   const commandRow = (c) => {
     const always = c === 'help';
-    const on = always || !off.has(c);
+    const listed = c === 'chats';
+    const on = isOn(c);
     const id = `clan-chat-cmd-${clanId}-${c}`;
     const n = data.sentByCommand?.[c] || 0;
     const state = [
       always ? `<span class="invite-on">✓ ${t('Always on: the welcome messages point members here')}</span>`
-        : on ? '' : `<span class="invite-off">○ ${t('Off')}</span> ${t('(left out of help)')}`,
+        : listed ? (on
+          ? `<span class="invite-on">✓ ${escapeHtml(tn(joinChats.length, '{n} chat listed', '{n} chats listed', { n: joinChats.length }))}</span>`
+          : `<span class="invite-off">○ ${t('Off until a chat is listed: no reply, and left out of help')}</span>`)
+          : on ? '' : `<span class="invite-off">○ ${t('Off')}</span> ${t('(left out of help)')}`,
       escapeHtml(tn(n, '{n} reply in the last 7 days', '{n} replies in the last 7 days', { n })),
     ].filter(Boolean).join(' · ');
+    const title = always || listed ? `<code translate="no">${escapeHtml(c)}</code>` : `<label for="${id}"><code translate="no">${escapeHtml(c)}</code></label>`;
     return `<div class="invite-setting chat-cmd-row" data-cmd="${escapeHtml(c)}">
       <div class="invite-setting-text">
-        <div class="invite-setting-title">${always ? `<code translate="no">${escapeHtml(c)}</code>` : `<label for="${id}"><code translate="no">${escapeHtml(c)}</code></label>`}</div>
+        <div class="invite-setting-title">${title}</div>
         <div class="invite-setting-desc">${escapeHtml(commandDescription(c, limits))}</div>
         <div class="invite-setting-state">${state}</div>
-        <button class="btn btn-sm chat-cmd-preview-btn" type="button" data-cmd-preview aria-expanded="false">${t('Preview')}</button>
-        <div class="chat-cmd-preview" data-cmd-preview-box hidden></div>
+        ${listed ? chatsEditor() : ''}
+        ${listed && !on ? '' : `<button class="btn btn-sm chat-cmd-preview-btn" type="button" data-cmd-preview aria-expanded="false">${t('Preview')}</button>
+        <div class="chat-cmd-preview" data-cmd-preview-box hidden></div>`}
       </div>
-      ${always ? '' : `<div class="invite-setting-control"><input type="checkbox" role="switch" class="invite-switch" id="${id}" data-cmd-switch="${escapeHtml(c)}" ${on ? 'checked' : ''}></div>`}
+      ${always || listed ? '' : `<div class="invite-setting-control"><input type="checkbox" role="switch" class="invite-switch" id="${id}" data-cmd-switch="${escapeHtml(c)}" ${on ? 'checked' : ''}></div>`}
     </div>`;
   };
   const list = `<details class="invite-how" data-section-key="clan-cmds-list">
@@ -257,12 +279,47 @@ function renderChatCommands(root, box, clanId, data) {
     });
   });
 
+  // The `chats` list: saved whole; an empty one turns the command off. The
+  // server checks it again (links, length) — these are the same rules, said
+  // in the viewer's language.
+  const chatsBox = box.querySelector(`#${chatsId}`);
+  box.querySelector('[data-chats-save]')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const lines = [...new Set(chatsBox.value.split('\n').map((l) => l.replace(/^[\s•·▸\-–—*]+/u, '').replace(/\s+/g, ' ').trim()).filter(Boolean))];
+    const problem = lines.length > maxChats ? t('At most {max} chats.', { max: maxChats })
+      : lines.some((l) => [...l].length > maxChars) ? t('A chat is longer than {chars} characters.', { chars: maxChars })
+        : lines.some((l) => /[a-z][a-z0-9+.-]*:\/\/|\bwww\./i.test(l)) ? t('No links: the game blocks them in chat.')
+          : '';
+    if (problem) {
+      notify(problem, t('Chat commands'));
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/clans/${clanId}/chat-commands`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ joinChats: lines }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        notify(t('Save failed: {error}', { error: j.error || r.status }), t('Chat commands'));
+        return;
+      }
+      notify(t('Saved.'), t('Chat commands'));
+      void loadChatCommands(root, clanId);
+    } catch {
+      notify(t('Save failed.'), t('Chat commands'));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // Preview: one version of the reply as a member gets it; "Another version"
   // draws a new one (the wording changes, the figures don't).
   box.querySelectorAll('.chat-cmd-row').forEach((row) => {
     const command = row.dataset.cmd;
     const btn = row.querySelector('[data-cmd-preview]');
     const out = row.querySelector('[data-cmd-preview-box]');
+    if (!btn || !out) return;
     let shown = '';
     const show = async () => {
       out.hidden = false;

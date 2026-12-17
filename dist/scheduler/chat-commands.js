@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.commandGroupChannel = exports.ALIASES = exports.LEADER_COMMANDS = exports.MEMBER_COMMANDS = exports.SCORE_RECENT_DAYS = exports.INACTIVE_LOOKBACK_DAYS = exports.INACTIVE_DAYS = exports.PROGRESS_WEEKS = exports.TOP_ENTRIES = exports.SHARED_COMMANDS = exports.GROUP_MAX_PER_HOUR = exports.CLAN_MAX_PER_HOUR = exports.COMMAND_SEND_JITTER_MS = exports.COMMAND_SEND_GAP_MS = exports.COMMAND_REPLIES_PER_RUN = exports.PLAYER_MAX_PER_HOUR = exports.REPEAT_WINDOW_MS = exports.MAX_COMMAND_AGE_MS = void 0;
+exports.commandGroupChannel = exports.NO_CHATS_LISTED = exports.ALIASES = exports.SWITCHABLE_COMMANDS = exports.LEADER_COMMANDS = exports.MEMBER_COMMANDS = exports.SCORE_RECENT_DAYS = exports.INACTIVE_LOOKBACK_DAYS = exports.INACTIVE_DAYS = exports.PROGRESS_WEEKS = exports.TOP_ENTRIES = exports.SHARED_COMMANDS = exports.GROUP_MAX_PER_HOUR = exports.CLAN_MAX_PER_HOUR = exports.COMMAND_SEND_JITTER_MS = exports.COMMAND_SEND_GAP_MS = exports.COMMAND_REPLIES_PER_RUN = exports.PLAYER_MAX_PER_HOUR = exports.REPEAT_WINDOW_MS = exports.MAX_COMMAND_AGE_MS = void 0;
 exports.parseChatCommand = parseChatCommand;
 exports.commandGroupRead = commandGroupRead;
 exports.commandRequestBlocker = commandRequestBlocker;
@@ -30,6 +30,9 @@ exports.processChatCommands = processChatCommands;
  *   score     your score and clan rank in the scored event running now
  *             (Tin Man, Olympus, Ragnarök, Dark Omens) — or the one just ended
  *   events    events running now and coming up (the event calendar)
+ *   chats     the chats the clan wants its members in: the admins' own list
+ *             (Clans → Chat commands). With none listed it is no command for
+ *             the clan: `help` leaves it out and asking it gets no reply.
  *   site      the site's address (spaced out, never a link) and how to sign in
  *   help      the list, and how to sign in
  *   missing   (Leader / Superior only) who is behind pace this week
@@ -146,7 +149,7 @@ exports.GROUP_MAX_PER_HOUR = 12;
  * anyone asking again within REPEAT_WINDOW_MS gets nothing — it is right
  * there above. The rest (me, points, …) repeat per player.
  */
-exports.SHARED_COMMANDS = ['top', 'events', 'site', 'help', 'missing', 'inactive'];
+exports.SHARED_COMMANDS = ['top', 'events', 'chats', 'site', 'help', 'missing', 'inactive'];
 /** How many lines `top` lists. */
 exports.TOP_ENTRIES = 10;
 /** How many closed weeks `progress` lists before this one. */
@@ -158,8 +161,14 @@ exports.INACTIVE_LOOKBACK_DAYS = 30;
 /** `score`: with no scored event running, one that ended this recently answers instead. */
 exports.SCORE_RECENT_DAYS = 7;
 /** The commands as `help` lists them (English: they work in every language). */
-exports.MEMBER_COMMANDS = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'site'];
+exports.MEMBER_COMMANDS = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'chats', 'site'];
 exports.LEADER_COMMANDS = ['missing', 'inactive'];
+/**
+ * The commands a clan switches on and off one by one. Not `help` (the
+ * welcomes point members there) and not `chats`: that one is on while the
+ * clan lists a chat.
+ */
+exports.SWITCHABLE_COMMANDS = [...exports.MEMBER_COMMANDS, ...exports.LEADER_COMMANDS].filter((c) => c !== 'chats');
 const A = (command, lang) => ({ command, lang });
 /**
  * Every word that is a command: the English ones (any language) and a few in
@@ -187,7 +196,11 @@ exports.ALIASES = {
     lien: A('site', 'fr'), webseite: A('site', 'de'), 'сайт': A('site', 'ru'), 'ссылка': A('site', 'ru'),
     inactive: A('inactive'), idle: A('inactive'), inactivos: A('inactive', 'es'), inactifs: A('inactive', 'fr'), inaktiv: A('inactive', 'de'),
     'неактивные': A('inactive', 'ru'),
+    chats: A('chats'), groupchats: A('chats'), grupos: A('chats', 'es'), groupes: A('chats', 'fr'), gruppen: A('chats', 'de'),
+    'чаты': A('chats', 'ru'), 'группы': A('chats', 'ru'),
 };
+/** `chats` while the clan lists no chat: no command for the clan, never answered. */
+exports.NO_CHATS_LISTED = 'no-chats';
 /**
  * The command a private message is, or null: the whole message, trimmed and
  * lower-cased, with a leading "!" or "/" and trailing punctuation dropped, is
@@ -280,6 +293,8 @@ function detectChatCommands(clanId, scannerChatId, nowMs = Date.now()) {
             continue;
         const req = { channelUrl: m.channel_url, senderChatId: m.sender_id, playerId: m.sender_player_id };
         let blocker = commandRequestBlocker(clanId, scannerChatId, req);
+        if (!blocker && parsed.command === 'chats' && !settings.joinChats.length)
+            blocker = exports.NO_CHATS_LISTED;
         if (!blocker && m.sender_player_id) {
             // In the group chat a shared answer (top, events, …) is there for everyone.
             const anyone = m.channel_url === group && exports.SHARED_COMMANDS.includes(parsed.command);
@@ -802,6 +817,16 @@ function inactiveReply(c) {
     const unit = `${c.tx.units.space ? ' ' : ''}${c.tx.units.d}`;
     return fitList([c.tx.inactiveHead(exports.INACTIVE_DAYS, quiet.length, rows.length)], quiet.map((r) => `${r.name} ${r.days}${unit}${r.capped ? '+' : ''}`), tail, c.tx.andMore, c.fits);
 }
+/**
+ * The chats the clan wants its members in: the admins' own lines, as they
+ * wrote them, one a line under a heading. The words are theirs, so only the
+ * heading and the bullet are worded differently from reply to reply.
+ */
+function chatsReply(c) {
+    if (!c.joinChats.length)
+        return c.tx.commandOff('chats');
+    return fitList([c.tx.chatsHead], c.joinChats.map((chat) => c.tx.chatsLine(chat)), [], c.tx.andMore, c.fits);
+}
 function helpReply(c) {
     const leaders = exports.LEADER_COMMANDS.filter((cmd) => !c.disabled.has(cmd));
     return [
@@ -837,7 +862,11 @@ async function buildCommandReplyVersions(clanId, playerId, command, lang, nowMs,
     const clan = (0, clan_repo_js_1.getClanById)(clanId);
     if (!clan)
         throw new Error(`clan ${clanId} not found`);
-    const disabled = new Set((0, chat_command_repo_js_1.getChatCommandSettings)(clanId).disabledCommands);
+    const settings = (0, chat_command_repo_js_1.getChatCommandSettings)(clanId);
+    const disabled = new Set(settings.disabledCommands);
+    // No chat listed: `chats` is no command here, and `help` leaves it out.
+    if (!settings.joinChats.length)
+        disabled.add('chats');
     const base = {
         channelMax: where.channelMax ?? null,
         inGroup: where.inGroup ?? false,
@@ -845,6 +874,7 @@ async function buildCommandReplyVersions(clanId, playerId, command, lang, nowMs,
         nextScanAt: where.nextScanAt !== undefined ? where.nextScanAt : nextScanLookup?.(clanId) ?? null,
         asLeader: where.asLeader ?? null,
         disabled,
+        joinChats: settings.joinChats,
     };
     const shared = new Map();
     const off = disabled.has(command) && command !== 'help' && !where.ignoreOff;
@@ -882,6 +912,9 @@ async function replyText(c, command) {
             break;
         case 'events':
             text = await eventsReply(c);
+            break;
+        case 'chats':
+            text = chatsReply(c);
             break;
         case 'site':
             text = siteReply(c);
@@ -922,7 +955,8 @@ async function answerChatCommands(clanId, opts) {
     const pending = (0, chat_command_repo_js_1.pendingCommandRequests)(clanId);
     if (!pending.length)
         return 0;
-    if (!(0, chat_command_repo_js_1.getChatCommandSettings)(clanId).enabled) {
+    const settings = (0, chat_command_repo_js_1.getChatCommandSettings)(clanId);
+    if (!settings.enabled) {
         for (const r of pending)
             (0, chat_command_repo_js_1.setCommandRequestStatus)(r.id, 'ignored', 'disabled');
         return 0;
@@ -944,6 +978,11 @@ async function answerChatCommands(clanId, opts) {
         }
         if (!isCommand(req.command)) {
             (0, chat_command_repo_js_1.setCommandRequestStatus)(req.id, 'ignored', 'unknown-command');
+            continue;
+        }
+        // The clan emptied its list while this waited.
+        if (req.command === 'chats' && !settings.joinChats.length) {
+            (0, chat_command_repo_js_1.setCommandRequestStatus)(req.id, 'ignored', exports.NO_CHATS_LISTED);
             continue;
         }
         const blocker = commandRequestBlocker(clanId, opts.scannerChatId, req);

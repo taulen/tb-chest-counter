@@ -5,6 +5,7 @@ exports.pluralWord = pluralWord;
 exports.RU_WEEKS = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
 const LIST_SEP = ' · ';
 const TOP_LINE = (rank, name, points, chests) => `${rank}. ${name} ${points} (${chests})`;
+const CHAT_LINE = (chat) => `• ${chat}`;
 exports.COMMAND_TEXTS = {
     en: {
         locale: 'en-US',
@@ -63,6 +64,8 @@ exports.COMMAND_TEXTS = {
         commandOff: (cmd) => `Your clan has switched “${cmd}” off. Write “help” for the commands it uses.`,
         listSep: LIST_SEP,
         topLine: TOP_LINE,
+        chatsHead: 'Chats to join:',
+        chatsLine: CHAT_LINE,
     },
     es: {
         locale: 'es-ES',
@@ -121,6 +124,8 @@ exports.COMMAND_TEXTS = {
         commandOff: (cmd) => `Tu clan ha desactivado «${cmd}». Escribe «help» para ver los comandos que usa.`,
         listSep: LIST_SEP,
         topLine: TOP_LINE,
+        chatsHead: 'Chats a los que unirte:',
+        chatsLine: CHAT_LINE,
     },
     fr: {
         locale: 'fr-FR',
@@ -179,6 +184,8 @@ exports.COMMAND_TEXTS = {
         commandOff: (cmd) => `Votre clan a désactivé « ${cmd} ». Écrivez « help » pour les commandes qu’il utilise.`,
         listSep: LIST_SEP,
         topLine: TOP_LINE,
+        chatsHead: 'Chats à rejoindre :',
+        chatsLine: CHAT_LINE,
     },
     ru: {
         locale: 'ru-RU',
@@ -237,6 +244,8 @@ exports.COMMAND_TEXTS = {
         commandOff: (cmd) => `Ваш клан отключил «${cmd}». Напишите «help», чтобы увидеть доступные команды.`,
         listSep: LIST_SEP,
         topLine: TOP_LINE,
+        chatsHead: 'Чаты, в которые стоит вступить:',
+        chatsLine: CHAT_LINE,
     },
     de: {
         locale: 'de-DE',
@@ -295,6 +304,8 @@ exports.COMMAND_TEXTS = {
         commandOff: (cmd) => `Dein Clan hat „${cmd}“ ausgeschaltet. Schreib „help“ für die Befehle, die er nutzt.`,
         listSep: LIST_SEP,
         topLine: TOP_LINE,
+        chatsHead: 'Chats zum Beitreten:',
+        chatsLine: CHAT_LINE,
     },
 };
 /** The plural form of `forms` for `n` in `locale`. */

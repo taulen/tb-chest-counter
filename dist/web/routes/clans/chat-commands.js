@@ -53,6 +53,8 @@ function createChatCommandsRouter() {
                 groupPerHour: chat_commands_js_1.GROUP_MAX_PER_HOUR,
                 playerPerHour: chat_commands_js_1.PLAYER_MAX_PER_HOUR,
                 repeatMinutes: Math.round(chat_commands_js_1.REPEAT_WINDOW_MS / 60_000),
+                joinChats: chat_command_repo_js_1.MAX_JOIN_CHATS,
+                joinChatChars: chat_command_repo_js_1.MAX_JOIN_CHAT_CHARS,
             },
             sentLastDay: (0, chat_command_repo_js_1.commandRepliesSentSince)(id, Date.now() - 24 * 3600_000),
             // Replies per command in the last 7 days.
@@ -74,8 +76,8 @@ function createChatCommandsRouter() {
             res.status(404).json({ error: 'Clan not found' });
             return;
         }
-        const { enabled, groupEnabled, disabledCommands } = req.body ?? {};
-        if (enabled === undefined && groupEnabled === undefined && disabledCommands === undefined) {
+        const { enabled, groupEnabled, disabledCommands, joinChats } = req.body ?? {};
+        if (enabled === undefined && groupEnabled === undefined && disabledCommands === undefined && joinChats === undefined) {
             res.status(400).json({ error: 'Nothing to change' });
             return;
         }
@@ -83,14 +85,23 @@ function createChatCommandsRouter() {
             res.status(400).json({ error: 'enabled and groupEnabled must be true or false' });
             return;
         }
-        // The commands that are off: any of the clan's commands but `help` (welcomes point members there).
-        const switchable = new Set([...chat_commands_js_1.MEMBER_COMMANDS, ...chat_commands_js_1.LEADER_COMMANDS]);
+        // The commands that are off: any of the clan's commands but `help` (welcomes
+        // point members there) and `chats` (on while the clan lists a chat).
+        const switchable = new Set(chat_commands_js_1.SWITCHABLE_COMMANDS);
         if (disabledCommands !== undefined
             && (!Array.isArray(disabledCommands) || disabledCommands.some((c) => typeof c !== 'string' || !switchable.has(c)))) {
             res.status(400).json({ error: `disabledCommands must list commands among: ${[...switchable].join(', ')}` });
             return;
         }
+        // The chats `chats` lists: one a line, no links, MAX_JOIN_CHATS at most.
+        const chats = joinChats === undefined ? null : (0, chat_command_repo_js_1.cleanJoinChats)(joinChats);
+        if (chats && 'error' in chats) {
+            res.status(400).json({ error: chats.error });
+            return;
+        }
         let settings = (0, chat_command_repo_js_1.getChatCommandSettings)(id);
+        if (chats)
+            settings = (0, chat_command_repo_js_1.setChatCommandJoinChats)(id, chats.chats);
         if (enabled !== undefined)
             settings = (0, chat_command_repo_js_1.setChatCommandsEnabled)(id, enabled);
         if (groupEnabled !== undefined)
@@ -99,6 +110,7 @@ function createChatCommandsRouter() {
             settings = (0, chat_command_repo_js_1.setChatCommandsDisabled)(id, disabledCommands);
         (0, user_repo_js_1.logAction)(req.user.id, 'clan.chat_commands.update', {
             clanId: id, enabled: settings.enabled, groupEnabled: settings.groupEnabled, disabledCommands: settings.disabledCommands,
+            ...(chats ? { joinChats: settings.joinChats } : {}),
         });
         res.json({ ok: true, settings });
     });

@@ -92,11 +92,16 @@ export interface CommandTexts {
   listSep: string;
   /** One line of `top`: place, name, points, chests (the same in every language). */
   topLine: (rank: number, name: string, points: string, chests: string) => string;
+  /** `chats`: the heading over the clan's own list of chats to join. */
+  chatsHead: string;
+  /** One chat of that list, as the admins wrote it (the same in every language). */
+  chatsLine: (chat: string) => string;
 }
 
 export const RU_WEEKS: Forms = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
 const LIST_SEP = ' · ';
 const TOP_LINE = (rank: number, name: string, points: string, chests: string): string => `${rank}. ${name} ${points} (${chests})`;
+const CHAT_LINE = (chat: string): string => `• ${chat}`;
 
 export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
   en: {
@@ -156,6 +161,8 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     commandOff: (cmd) => `Your clan has switched “${cmd}” off. Write “help” for the commands it uses.`,
     listSep: LIST_SEP,
     topLine: TOP_LINE,
+    chatsHead: 'Chats to join:',
+    chatsLine: CHAT_LINE,
   },
   es: {
     locale: 'es-ES',
@@ -214,6 +221,8 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     commandOff: (cmd) => `Tu clan ha desactivado «${cmd}». Escribe «help» para ver los comandos que usa.`,
     listSep: LIST_SEP,
     topLine: TOP_LINE,
+    chatsHead: 'Chats a los que unirte:',
+    chatsLine: CHAT_LINE,
   },
   fr: {
     locale: 'fr-FR',
@@ -272,6 +281,8 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     commandOff: (cmd) => `Votre clan a désactivé « ${cmd} ». Écrivez « help » pour les commandes qu’il utilise.`,
     listSep: LIST_SEP,
     topLine: TOP_LINE,
+    chatsHead: 'Chats à rejoindre :',
+    chatsLine: CHAT_LINE,
   },
   ru: {
     locale: 'ru-RU',
@@ -330,6 +341,8 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     commandOff: (cmd) => `Ваш клан отключил «${cmd}». Напишите «help», чтобы увидеть доступные команды.`,
     listSep: LIST_SEP,
     topLine: TOP_LINE,
+    chatsHead: 'Чаты, в которые стоит вступить:',
+    chatsLine: CHAT_LINE,
   },
   de: {
     locale: 'de-DE',
@@ -388,6 +401,8 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     commandOff: (cmd) => `Dein Clan hat „${cmd}“ ausgeschaltet. Schreib „help“ für die Befehle, die er nutzt.`,
     listSep: LIST_SEP,
     topLine: TOP_LINE,
+    chatsHead: 'Chats zum Beitreten:',
+    chatsLine: CHAT_LINE,
   },
 };
 
