@@ -22,6 +22,7 @@
 // (opts.onSummary) — never the site's chest points.
 
 import { api, apiPut, apiDelete } from '../lib/api.js';
+import { eventPersonHtml } from '../lib/event-people.js';
 import { esc, memberLink, notify, confirmDialog, formatDate, formatRelativeTime } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { getCurrentUser, youRowClass } from '../lib/state.js';
@@ -511,7 +512,7 @@ function paintBelow() {
     const tier = tierOf(p);
     const name = p.memberId ? memberLink(p.memberId, p.name) : `<span class="tinman-raw">${esc(playerName(p.rawName))}</span>`;
     return `<tr class="${goalRowClassFor(p.total, expected)}${youRowClass({ memberId: p.memberId })}">
-      <td data-role="primary"><span class="mrow-name">${name}</span><span class="mrow-sub">${tierLabel(tier)} · ${t('{pct}% of target', { pct: Math.round(pct * 100) })}</span></td>
+      <td data-role="primary">${eventPersonHtml(p.memberId, p.name || p.rawName, name, `${tierLabel(tier)} · ${t('{pct}% of target', { pct: Math.round(pct * 100) })}`)}</td>
       <td data-label="${t('Tier')}" data-role="hidden">${tierBadgeHtml(tier)}</td>
       <td class="num" data-label="${t('Total')}">${formatCompact(p.total)}</td>
       <td class="num" data-label="${t('Target')}">${formatCompact(expected)}</td>
@@ -794,7 +795,7 @@ function tableHtml(cols) {
         : tn(pastedCount, '{played} of {n} summon', '{played} of {n} summons', { n: pastedCount, played: p.played });
     return `<tr class="${expected !== null ? goalRowClassFor(p.total, expected) : ''}${youRowClass({ memberId: p.memberId })}">
       <td data-role="lead">${p._rank}</td>
-      <td data-role="primary"><span class="mrow-name">${nameHtml}${tag}</span><span class="mrow-sub">${L.hasTargets ? `${tierLabel(tier)} · ${playedText}` : playedText}</span></td>
+      <td data-role="primary">${eventPersonHtml(p.memberId, p.name || p.rawName, `${nameHtml}${tag}`, L.hasTargets ? `${tierLabel(tier)} · ${playedText}` : playedText)}</td>
       ${L.hasTargets ? `<td data-label="${t('Tier')}">${tierBadgeHtml(tier)}</td>` : ''}
       ${cells}
       <td class="num ${expected !== null ? goalStatusClassFor(p.total, expected) : ''}" data-role="metric" data-label="${t('Total')}" title="${esc(totalTitle)}">${expected !== null ? goalCellContentHtml(p.total, expected, `<strong>${formatCompact(p.total)}</strong>`) : `<strong>${formatCompact(m.total)}</strong>`}</td>
@@ -842,7 +843,7 @@ function chestOnlyRowHtml(p, cols, chestCellsHtml) {
   const chests = chestsOf(p)?.total || 0;
   return `<tr class="tinman-chest-only${youRowClass({ memberId: p.memberId })}">
       <td data-role="lead">${none}</td>
-      <td data-role="primary"><span class="mrow-name">${memberLink(p.memberId, p.name)}</span><span class="mrow-sub">${esc(t('Not in the ranking'))} · ${esc(tn(chests, '{n} chest', '{n} chests'))}</span></td>
+      <td data-role="primary">${eventPersonHtml(p.memberId, p.name, memberLink(p.memberId, p.name), `${esc(t('Not in the ranking'))} · ${esc(tn(chests, '{n} chest', '{n} chests'))}`)}</td>
       ${L.hasTargets ? `<td data-label="${t('Tier')}">${none}</td>` : ''}
       ${cells}
       <td class="num" data-role="metric" data-label="${t('Total')}">${none}</td>

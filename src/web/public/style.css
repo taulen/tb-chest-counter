@@ -5427,10 +5427,48 @@ details > table {
   background: var(--bg-surface);
   font-size: 0.88rem;
 }
+/* A member in an Events table (lib/event-people.js): the Members board's
+   picture beside the name, the phone's summary line under it; one who has
+   left the clan greyed with a "Left" tag (words, not colour alone), like an
+   inactive account on the Users page. */
+.ev-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.ev-person-text { display: flex; flex-direction: column; min-width: 0; }
+/* Wraps: a tag with no room beside the name goes under it, rather than
+   squeezing the name to "J…" (a German phone's "Ausgetreten"). */
+.ev-person-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.ev-person-line .mrow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-left-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: help;
+}
+.ev-person.is-left .avatar { filter: grayscale(1); opacity: 0.55; }
+.ev-person.is-left .mrow-name,
+.ev-person.is-left .mrow-name .member-link { color: var(--text-muted); }
+
 /* Gifts of the Forest: what a "not all sent" chip's member sent (after the name),
    the store's weekly limit after a Forest Chest count, and the ✓ of a member
    who sent all their Magic Seeds. */
 .ev-np-note { margin-left: 6px; color: var(--text-secondary); white-space: nowrap; }
+/* Phone: the Magic Seeds metric's caption is the game's name, long in some
+   languages ("MAGISCHE SETZLINGE"); capped, it wraps to two lines instead of
+   taking the name's room ("baron SP K2…"). The number still fits on one. */
+@media (max-width: 640px) {
+  .table-responsive td.ev-seeds-cell[data-role="metric"] { max-width: 20vw; }
+}
 .ev-of-limit { color: var(--text-muted); font-size: 0.85em; }
 .ev-seeds-all { color: var(--accent-green); font-weight: 700; }
 

@@ -54,6 +54,7 @@ import {
 import { getGameDayRolloverUtcHour, getWeekStart, youRowClass } from '../lib/state.js';
 import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { loadGameArt, chestIconUrl, chestLabelHtml } from '../lib/game-art.js';
+import { loadEventPeople, eventPersonHtml } from '../lib/event-people.js';
 
 const PAGE_SIZE = 25;
 const PERIODS = ['weekly', 'monthly', 'yearly', 'all'];
@@ -175,6 +176,7 @@ export async function renderEvents(el, navigate, eventKey) {
     el.innerHTML = `<div class="ev">${eventTabsHtml(IN_GAME_KEY)}<div class="game-rankings-mount"></div></div>`;
     centreCurrentTab(el);
     startScheduleRefresh();
+    await loadEventPeople();  // the standings' pictures and who has left
     await renderGameRankings(el.querySelector('.game-rankings-mount'));
     return;
   }
@@ -365,7 +367,9 @@ async function reload() {
   try {
     const [breakdown, membersRes] = await Promise.all([
       api(`/events/${encodeURIComponent(currentEventKey)}?${qs}`),
-      api('/members'),  // active members only — for the non-participants list
+      // Active members (the non-participants list), and every table's
+      // pictures and "Left" marks (lib/event-people.js).
+      loadEventPeople(),
       loadGameArt(),    // the Finish Reward cards' chest pictures (never rejects)
     ]);
     // api() hands back whatever JSON the server sent: a refusal (a 429, a
@@ -1003,14 +1007,14 @@ function paint() {
   const seedsCellHtml = (memberId) => {
     const s = seedsById.get(memberId);
     const sent = s?.sent || 0;
-    if (sent <= 0) return `<td data-label="${esc(seedsLabel)}" class="col-num" data-role="metric"><span class="events-zero">—</span></td>`;
+    if (sent <= 0) return `<td data-label="${esc(seedsLabel)}" class="col-num ev-seeds-cell" data-role="metric"><span class="events-zero">—</span></td>`;
     const full = forest.judged && s.full != null ? s.full : null;
     const all = full != null && sent >= full;
     const title = full != null
       ? t('{sent} of {full}', { sent: formatResourceAmount(SEEDS_SLUG, sent), full: formatResourceAmount(SEEDS_SLUG, full) })
       : formatResourceAmount(SEEDS_SLUG, sent);
     const mark = all ? ` <span class="ev-seeds-all" aria-label="${esc(t('all sent'))}">✓</span>` : '';
-    return `<td data-label="${esc(seedsLabel)}" class="col-num" data-role="metric" title="${esc(title)}">${esc(formatResourceCompact(SEEDS_SLUG, sent))}${mark}</td>`;
+    return `<td data-label="${esc(seedsLabel)}" class="col-num ev-seeds-cell" data-role="metric" title="${esc(title)}">${esc(formatResourceCompact(SEEDS_SLUG, sent))}${mark}</td>`;
   };
 
   const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0) + (showSeeds ? 1 : 0);
@@ -1066,7 +1070,7 @@ function paint() {
     const drill = row.memberId != null && hasChests;
     return `<tr class="${drill ? 'events-row' : ''}${youRowClass({ memberId: row.memberId })}"${drill ? ` data-member-id="${row.memberId}" data-member-name="${esc(row.memberName)}"` : ''}>
       <td data-role="lead">${scored && g.rank ? g.rank : none}</td>
-      <td data-role="primary"><span class="mrow-name">${nameHtml(row)}</span><span class="mrow-sub">${sub}</span></td>
+      <td data-role="primary">${eventPersonHtml(row.memberId, row.memberName, nameHtml(row), sub)}</td>
       <td class="num" data-role="metric" data-label="${t('Points')}"${scored ? ` title="${g.points.toLocaleString()}"` : ''}>${scored ? `<strong>${formatCompact(g.points)}</strong>` : none}</td>
       ${showPlace ? `<td class="num" data-label="${t('Place')}">${place ? esc(place) : none}</td>` : ''}
       ${showChange ? `<td class="num" data-label="${t('Change')}">${change || none}</td>` : ''}
@@ -1124,7 +1128,7 @@ function paint() {
           return `<tr class="events-row${youRowClass({ memberId: row.memberId })}" data-member-id="${row.memberId ?? ''}" data-member-name="${esc(row.memberName)}">
             <td class="caret-col" data-role="hidden"><span class="caret">▸</span></td>
             <td data-label="${t('Rank')}" data-role="lead">${row._rank}</td>
-            <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameWithGoldPassHtml(memberLink(row.memberId, row.memberName), goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle)}</span><span class="mrow-sub">${tn(row._ctotal || 0, '{n} chest', '{n} chests')}</span></td>
+            <td data-label="${t('Player')}" data-role="primary">${eventPersonHtml(row.memberId, row.memberName, nameWithGoldPassHtml(memberLink(row.memberId, row.memberName), goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle), tn(row._ctotal || 0, '{n} chest', '{n} chests'))}</td>
             ${cells}
             ${essenceCell}
             ${seedsCell}

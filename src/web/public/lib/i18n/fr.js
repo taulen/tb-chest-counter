@@ -359,6 +359,7 @@ export const ui = {
   "Snapshot has no players.": "L'instantané ne contient aucun joueur.",
   // lib/game-facts.js
   "Not in the clan": "Hors du clan",
+  "Left": "Hors clan",
   "Walls down: the city is burning on the map": "Murailles tombées : la ville brûle sur la carte",
   "Burning": "En feu",
   "The city has a shield on the map": "La ville a un bouclier sur la carte",

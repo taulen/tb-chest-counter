@@ -7,6 +7,7 @@
 // Names the game gives an event are official names → tGame at display.
 
 import { api } from '../lib/api.js';
+import { eventPersonHtml } from '../lib/event-people.js';
 import {
   esc, memberLink, formatDate, formatDateShort, formatRelativeTime, buildHash, parseHashRoute, localDateKey,
 } from '../lib/ui.js';
@@ -120,7 +121,7 @@ function journalTableHtml(rows, page, run) {
     const sub = [place ? esc(place) : '', change].filter(Boolean).join(' · ');
     return `<tr${youRowAttr({ memberId: r.memberId, playerId: r.playerId })}>
       <td data-label="${t('Rank')}" data-role="lead"><span class="rank rank-${r.rank}">#${r.rank}</span></td>
-      <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${whoCell(r)}</span>${sub ? `<span class="mrow-sub">${sub}</span>` : ''}</td>
+      <td data-label="${t('Member')}" data-role="primary">${eventPersonHtml(r.memberId, r.name, whoCell(r), sub)}</td>
       <td data-label="${t('Points')}" class="num" data-role="metric">${Number(r.points).toLocaleString()}</td>
       <td data-label="${t('Place')}" class="num" data-role="hidden">${place ? esc(place) : none}</td>
       <td data-label="${t('Change')}" class="num" data-role="hidden">${change || none}</td>
@@ -162,7 +163,7 @@ function standingsTableHtml(rows, page, run = null) {
   const none = '<span class="muted-copy">—</span>';
   const body = slice.map((r) => `<tr${youRowAttr({ memberId: r.memberId, playerId: r.playerId })}>
       <td data-label="${t('Rank')}" data-role="lead">${r.rank ? `<span class="rank rank-${r.rank}">#${r.rank}</span>` : none}</td>
-      <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${whoCell(r)}</span></td>
+      <td data-label="${t('Member')}" data-role="primary">${eventPersonHtml(r.memberId, r.name, whoCell(r))}</td>
       <td data-label="${t('Points')}" class="num" data-role="metric">${r.rank ? Number(r.points).toLocaleString() : none}</td>
       <td data-label="${t('Change')}" class="num" data-role="hidden">${r.rank ? changeCell(r) : none}</td>
     </tr>`).join('');
