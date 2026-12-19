@@ -167,7 +167,10 @@ export interface PerformanceConfig {
    * curve). 0.5: taking part at the expectation counts 100%, at twice it
    * 125%, a token hit 50%+, a run sat out 0. 0 = how much alone, where one
    * huge run makes up for several missed (SK7, Dec 19 2026: a member in 26 of
-   * 48 runs at 162% outscored one in 44 at 98%).
+   * 48 runs at 162% outscored one in 44 at 98%). Every clan since Dec 19
+   * 2026 (the user: "participating in almost double the amount I did, but
+   * less damage average per event, would be a lot better", and "a better way
+   * at doing it for all clans").
    */
   eventParticipationCredit: number;
   /**
@@ -178,9 +181,13 @@ export interface PerformanceConfig {
    * `minRuns` runs taken part in borrows the nearest level's that has them.
    * Null = the run median for everyone.
    *
-   * Why: a G9 out-damages a G7 by far more than effort explains. SK7, a
-   * month to Dec 18 2026, events: G7 0.85x the run median, G8 2.4x, G9 13x;
-   * a G9 at their level's typical read 2,383%.
+   * Why: a G9 out-damages a G7 by far more than effort explains ("a G8 or
+   * G9 will always do a lot more damage than G7", the user). A month to Dec
+   * 18 2026, events: SK7 G7 0.85x the run median, G8 2.4x, G9 13x (a G9 at
+   * their level's typical read 2,383%); CWB G5 0.20x, G6 0.57x, G7 1.5x, G8
+   * 8.6x, so its events scores mostly tracked guards level (G5 median 8%, G7
+   * 80%; after: 33% and 60%). Every clan since Dec 19 2026. A normal
+   * kingdom's Tin Man is measured against its tier targets, so this leaves it.
    */
   guardsBenchmark: { minPlayers: number; minRuns: number } | null;
   /** Guards level assumed when a member's is unknown — the Tin Man table's G7. */
@@ -249,8 +256,8 @@ export const DEFAULT_PERFORMANCE_CONFIG: PerformanceConfig = {
   ],
   participationGameEvents: [],
   eventAveraging: 'run',
-  eventParticipationCredit: 0,
-  guardsBenchmark: null,
+  eventParticipationCredit: 0.5,
+  guardsBenchmark: { minPlayers: 3, minRuns: 10 },
   assumedGuardsLevel: 7,
   tinmanBenchmark: 'target',
   tinmanMedianFallback: false,
@@ -259,7 +266,7 @@ export const DEFAULT_PERFORMANCE_CONFIG: PerformanceConfig = {
 
 /**
  * A Seasonal Kingdom clan's scoring (Dec 19 2026). Weights and thresholds are
- * the defaults; five things differ.
+ * the defaults; four things differ.
  *
  *  - Tin Man against the run's median player (`tinmanBenchmark: 'median'`).
  *    An SK sets no Tin Man targets: the clan's flat 100,000 for every tier
@@ -283,17 +290,8 @@ export const DEFAULT_PERFORMANCE_CONFIG: PerformanceConfig = {
  *    'event'`). Run by run, the eight season events (~24 runs a month each)
  *    would be ~80% of the signal, and Doomsday's 12 runs a month would count
  *    twice what Ragnarök's 6 do.
- *  - Taking part counts most, and each guards level is held to its own
- *    (Dec 19 2026, the clan: "participating in almost double the amount I
- *    did, but less damage average per event, would be a lot better", and "a
- *    G8 or G9 will always do a lot more damage than G7"). Taking part earns
- *    half of an event run (`eventParticipationCredit`), and every run
- *    measured against its median — events and Tin Man — holds a member to
- *    what their guards level typically scores (`guardsBenchmark`). On live
- *    SK7 data (a month to Dec 18): the member in 44 of 48 runs at 98% now
- *    outscores the one in 26 at 162% (93% to 65%, was 85% to 71%), and how
- *    much a member takes part ranks with their events score far more
- *    closely (Spearman 0.61 → 0.83).
+ *    Its Tin Man is measured against the median, so `guardsBenchmark` (every
+ *    clan's) holds it to each guards level's typical too.
  *  - Timeframes for a 90-day season. Three, six and twelve months and All
  *    time all showed the same window, the whole season; a fortnight is the
  *    short view instead (two clan weeks, two or three 5-day Tin Man
@@ -309,8 +307,6 @@ export const SEASONAL_KINGDOM_PERFORMANCE_CONFIG: PerformanceConfig = {
   ],
   participationGameEvents: SEASON_EVENT_CODES,
   eventAveraging: 'event',
-  eventParticipationCredit: 0.5,
-  guardsBenchmark: { minPlayers: 3, minRuns: 10 },
   timeframes: [
     { key: 'fortnight', days: 14, minCoverage: 0.75, minUnits: { tinman: 2 } },
     { key: 'month', days: 30, minCoverage: 0.75, minUnits: { tinman: 3 } },

@@ -293,7 +293,7 @@ describe('performance report', () => {
     expect(normal.scoring.eventAveraging).toBe('run');
   });
 
-  it('holds each guards level to what that level typically scores in a Seasonal Kingdom', async () => {
+  it('holds each guards level to what that level typically scores', async () => {
     const atLevel = (name: string, level: number) => {
       const id = member(name, '2026-09-01T18:00:00Z');
       getDb().prepare('UPDATE members SET game_player_id = ? WHERE id = ?').run(9000 + id, id);
@@ -329,9 +329,10 @@ describe('performance report', () => {
     expect(by(g7[0]).value).toBeCloseTo(1);
     expect(by(weakEight).shareWhenHit).toBeCloseTo(0.5);
     expect(by(weakEight).value).toBeCloseTo(0.5 + 0.5 * 0.5);
-    // A normal kingdom keeps the run median for everyone.
+    // A normal kingdom holds guards levels to their own too, but has no
+    // season events, and its Tin Man is measured against tier targets.
     const normal = await report('month', false);
-    expect(normal.guardsFactors).toBeNull();
+    expect(normal.guardsFactors).toEqual({ tinman: [], events: [] });
     expect(normal.members.find((m) => m.memberId === g7[0])!.signals.events.units).toBe(0); // no season events there
   });
 

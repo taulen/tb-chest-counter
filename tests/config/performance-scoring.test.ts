@@ -162,19 +162,19 @@ describe('resolvePerformanceConfig', () => {
     expect(DEFAULT_PERFORMANCE_CONFIG.participationEvents).toContain('ancients');
   });
 
-  it('counts a Seasonal Kingdom\'s own events, each event the same; a normal kingdom is unchanged', () => {
+  it('counts a Seasonal Kingdom\'s own events, each event the same', () => {
     const sk = SEASONAL_KINGDOM_PERFORMANCE_CONFIG;
     expect(sk.participationGameEvents).toEqual(SEASON_EVENT_CODES);
     expect(sk.participationEvents).toEqual(expect.arrayContaining(['armageddon', 'shadow-invasion', 'doomsday']));
     expect(sk.eventAveraging).toBe('event');
     expect(DEFAULT_PERFORMANCE_CONFIG.participationGameEvents).toEqual([]);
     expect(DEFAULT_PERFORMANCE_CONFIG.eventAveraging).toBe('run');
-    // Taking part counts most and each guards level is held to its own in an SK;
-    // a normal kingdom is unchanged.
-    expect(sk.eventParticipationCredit).toBe(0.5);
-    expect(sk.guardsBenchmark).not.toBeNull();
-    expect(DEFAULT_PERFORMANCE_CONFIG.eventParticipationCredit).toBe(0);
-    expect(DEFAULT_PERFORMANCE_CONFIG.guardsBenchmark).toBeNull();
+    // Taking part counts most and each guards level is held to its own, in
+    // every clan (Dec 19 2026).
+    for (const c of [DEFAULT_PERFORMANCE_CONFIG, sk]) {
+      expect(c.eventParticipationCredit).toBe(0.5);
+      expect(c.guardsBenchmark).not.toBeNull();
+    }
   });
 });
 

@@ -25,6 +25,8 @@ const config: PerformanceConfig = {
   underThreshold: 0.7,
   minPresentDays: 21,
   minPresentDaysMaxShare: 0.75,
+  // The plain curve: how much alone (taking part is tested on its own below).
+  eventParticipationCredit: 0,
 };
 
 const u = (ratio: number, hit = ratio >= 1): PerformanceUnit => ({ ratio, hit });
