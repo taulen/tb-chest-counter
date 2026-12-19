@@ -1,7 +1,8 @@
 // Performance (admins only): over- and underachievers.
 //
 // Every active member scored against what the clan expects of them — the
-// Leaderboard's weekly points goal, the Tin Man target for their guards level,
+// Leaderboard's weekly points goal, the Tin Man target for their guards level
+// (a Seasonal Kingdom's: the run's median player, as it sets no targets),
 // and taking part in events — over a timeframe. The server does all of the
 // scoring (src/data/performance.ts; the tunables are in
 // src/config/performance-scoring.ts) and sends back the weights and thresholds
@@ -24,12 +25,15 @@ const SPOTLIGHT_SIZE = 10;
 
 // Keyed by the server's timeframe keys. A key added there without a label
 // here still works; its button just reads the raw key until one is added.
+// A Seasonal Kingdom clan gets fortnight / month / season (its own config).
 const TIMEFRAME_LABELS = {
+  fortnight: t('2 weeks'),
   month: t('1 month'),
   quarter: t('3 months'),
   half: t('6 months'),
   year: t('12 months'),
   all: t('All time'),
+  season: t('Season'),
 };
 
 const SIGNAL_LABELS = {
@@ -38,6 +42,17 @@ const SIGNAL_LABELS = {
   tinman: t('{tinman} vs target', { tinman: tGame('Tin Man') }),
   events: t('Event participation'),
 };
+
+/**
+ * A Seasonal Kingdom sets no Tin Man targets, so its runs are measured against
+ * the run's median player instead (scoring.tinmanBenchmark, from the server).
+ */
+const byMedian = (r) => r.scoring?.tinmanBenchmark === 'median';
+
+function signalLabel(key, r) {
+  if (key === 'tinman' && byMedian(r)) return t('{tinman} vs the median player', { tinman: tGame('Tin Man') });
+  return SIGNAL_LABELS[key];
+}
 
 // Colour never carries the status alone: every status has a glyph and a word.
 const STATUS = {
@@ -240,8 +255,11 @@ function guardsCardHtml(r) {
       <td data-label="${t('Underachievers')}" class="num">${under.toLocaleString()}</td>
     </tr>`;
   }).join('');
+  const tiersNote = byMedian(r)
+    ? ''
+    : `<p class="ui-sub">${t('{tinman} targets follow each member\'s tier on the run\'s day: T9 (level 9 on G, S and M), else their guards level.', { tinman: esc(tGame('Tin Man')) })}</p>`;
   return tileHtml('perf-guards', t('By guards level'), `
-      <p class="ui-sub">${t('{tinman} targets follow each member\'s tier on the run\'s day: T9 (level 9 on G, S and M), else their guards level.', { tinman: esc(tGame('Tin Man')) })}</p>
+      ${tiersNote}
       <div class="perf-bleed">
       <table class="table-responsive perf-guards-table ui-table"><colgroup>
         <col class="col-guards"><col><col><col><col>
@@ -295,10 +313,12 @@ function goalCellHtml(m, r) {
   return `<span class="perf-cell${h.counted ? '' : ' is-thin'}" title="${esc(title)}">${h.hits}/${h.units}${near} <span class="perf-cell-sub">${pct(p.share)}</span></span>`;
 }
 
-function tinmanCellHtml(m) {
+function tinmanCellHtml(m, r) {
   const s = m.signals.tinman;
   if (!s.units) return `<span class="perf-dim" title="${esc(t('No finished {tinman} run in this timeframe', { tinman: tGame('Tin Man') }))}">—</span>`;
-  let title = tn(s.units, '{pct} of their target on average, over {n} run', '{pct} of their target on average, over {n} runs', { pct: pct(s.share), n: s.units });
+  let title = byMedian(r)
+    ? tn(s.units, '{pct} of the median player on average, over {n} run', '{pct} of the median player on average, over {n} runs', { pct: pct(s.share), n: s.units })
+    : tn(s.units, '{pct} of their target on average, over {n} run', '{pct} of their target on average, over {n} runs', { pct: pct(s.share), n: s.units });
   if (m.tinmanMedianRuns) {
     title += ` · ${tn(m.tinmanMedianRuns, '{n} run had no targets pasted, so it is measured against the median player', '{n} runs had no targets pasted, so they are measured against the median player', { n: m.tinmanMedianRuns })}`;
   }
@@ -370,7 +390,7 @@ function tableCardHtml(r) {
         <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${nameHtml(m)}</span></td>
         <td data-label="${t('Score')}" data-role="metric" class="num">${statusHtml(m)}</td>
         <td data-label="${esc(SIGNAL_LABELS.goalHits)}" class="num">${goalCellHtml(m, r)}</td>
-        <td data-label="${esc(SIGNAL_LABELS.tinman)}" class="num">${tinmanCellHtml(m)}</td>
+        <td data-label="${esc(signalLabel('tinman', r))}" class="num">${tinmanCellHtml(m, r)}</td>
         <td data-label="${esc(SIGNAL_LABELS.events)}" class="num">${eventsCellHtml(m)}</td>
         <td data-label="${t('Guards')}" class="num">${guardsHtml(m)}</td>
         <td data-label="${t('Joined')}" title="${esc(tn(m.presentDays, '{n} day in the clan in this timeframe', '{n} days in the clan in this timeframe', { n: m.presentDays }))}">${esc(m.tenureStart)}</td>
@@ -401,7 +421,7 @@ function tableCardHtml(r) {
       </colgroup><thead><tr>
         ${th('rank', t('Rank'))}${th('name', t('Member'))}${th('score', t('Score'), 'num')}
         ${th('goal', t('Goal'), 'num', SIGNAL_LABELS.goalHits)}
-        ${th('tinman', esc(tGame('Tin Man')), 'num', SIGNAL_LABELS.tinman)}
+        ${th('tinman', esc(tGame('Tin Man')), 'num', signalLabel('tinman', r))}
         ${th('events', t('Events'), 'num', SIGNAL_LABELS.events)}
         ${th('guards', t('Guards'), 'num')}
         ${th('since', t('Joined'))}
@@ -432,7 +452,20 @@ function howCardHtml(r) {
   const weight = (key) => t('weight {pct}', { pct: pct(s.weights[key] / total) });
   const events = r.events.map((e) => esc(tGame(e.name))).join(', ');
   const goal = r.weeklyGoal ? r.weeklyGoal.toLocaleString() : '—';
-  const item = (key, text) => `<li><strong>${esc(SIGNAL_LABELS[key])}</strong> <span class="perf-dim">(${weight(key)})</span> — ${text}</li>`;
+  const item = (key, text) => `<li><strong>${esc(signalLabel(key, r))}</strong> <span class="perf-dim">(${weight(key)})</span> — ${text}</li>`;
+  const tinman = esc(tGame('Tin Man'));
+  const tinmanText = byMedian(r)
+    ? [
+      t('points in each finished {tinman} run against the median player in that run. A Seasonal Kingdom sets no {tinman} targets, and the median grows with the season.', { tinman }),
+      tn(s.minUnits.tinman, 'It counts toward the score once there is {n} run in this timeframe.', 'It counts toward the score once there are {n} runs in this timeframe.', { n: s.minUnits.tinman }),
+    ]
+    : [
+      t('points in each finished {tinman} run against the target for their guards level, from the targets pasted on Events → Ancients.', { tinman }),
+      s.tinmanMedianFallback
+        ? t('A run with no targets is measured against the median player.')
+        : t('A run with no targets pasted doesn’t count.'),
+      tn(s.minUnits.tinman, 'It counts toward the score once there is {n} run with targets in this timeframe.', 'It counts toward the score once there are {n} runs with targets in this timeframe.', { n: s.minUnits.tinman }),
+    ];
   return `<details class="ui-tile span-12 ui-fold" data-section-key="performance-how">
     <summary class="ui-tile-head"><h2 class="ui-tile-title">${t('How the score works')}</h2></summary>
     <div class="perf-how">
@@ -440,14 +473,10 @@ function howCardHtml(r) {
         ${item('goalHits', t('the share of closed weeks at or above the weekly points goal that applied that week (the Leaderboard goal, now {goal} points).', { goal })
           + goalStepsHtml(r)
           + (s.goalNearMiss ? ` ${t('A week that misses it but reaches {near} of it counts as {credit} of a hit.', { near: pct(s.goalNearMiss.from), credit: pct(s.goalNearMiss.credit) })}` : ''))}
-        ${item('goalPoints', t('points each week as a share of that goal, so going over it counts: a week at 150% of the goal lifts the score as much as a {tinman} run at 150% of its target.', { tinman: esc(tGame('Tin Man')) }))}
-        ${item('tinman', [
-          t('points in each finished {tinman} run against the target for their guards level, from the targets pasted on Events → Ancients.', { tinman: esc(tGame('Tin Man')) }),
-          s.tinmanMedianFallback
-            ? t('A run with no targets is measured against the median player.')
-            : t('A run with no targets pasted doesn’t count.'),
-          tn(s.minUnits.tinman, 'It counts toward the score once there is {n} run with targets in this timeframe.', 'It counts toward the score once there are {n} runs with targets in this timeframe.', { n: s.minUnits.tinman }),
-        ].join(' '))}
+        ${item('goalPoints', byMedian(r)
+          ? t('points each week as a share of that goal, so going over it counts: a week at 150% of the goal lifts the score as much as a {tinman} run at 150% of the median player.', { tinman })
+          : t('points each week as a share of that goal, so going over it counts: a week at 150% of the goal lifts the score as much as a {tinman} run at 150% of its target.', { tinman }))}
+        ${item('tinman', tinmanText.join(' '))}
         ${item('events', t('points in each finished run of {events} against the median participant. A run sat out counts as 0.', { events }))}
       </ul>
       <p>${s.overCurve

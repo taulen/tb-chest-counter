@@ -7,6 +7,9 @@ exports.createPerformanceRouter = createPerformanceRouter;
  * timeframe. See data/performance.ts; the scoring tunables are in
  * config/performance-scoring.ts.
  *
+ * A Seasonal Kingdom clan is scored by its own config (Tin Man against the
+ * median player, season-sized timeframes): resolvePerformanceConfig.
+ *
  * Mounted at /api/performance behind requireAuth + requireClanContext, so
  * `req.clanId` is the caller's active clan — and admin of THAT clan is what
  * requireAdmin checks, since req.user.role is the active clan's role.
@@ -28,7 +31,7 @@ function createPerformanceRouter() {
                 res.status(404).json({ error: 'Clan not found' });
                 return;
             }
-            const config = (0, performance_scoring_js_1.resolvePerformanceConfig)(clanId);
+            const config = (0, performance_scoring_js_1.resolvePerformanceConfig)(clan);
             const raw = typeof req.query.timeframe === 'string' ? req.query.timeframe : '';
             const timeframe = config.timeframes.some((t) => t.key === raw) ? raw : config.defaultTimeframe;
             const report = await (0, performance_js_1.getPerformanceReport)({
@@ -36,6 +39,7 @@ function createPerformanceRouter() {
                 timeframe,
                 weeklyGoal: (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)(clan),
                 weekStart: clan.weekStart,
+                seasonalKingdom: clan.seasonalKingdom,
                 rolloverUtcHour: (0, index_js_1.loadConfig)().gameDayRolloverUtcHour,
             });
             res.json(report);

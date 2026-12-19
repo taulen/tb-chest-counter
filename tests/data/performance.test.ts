@@ -40,10 +40,24 @@ function chest(memberId: number, day: string, points: number): void {
   ).run(CLAN, sessionId, memberId, chestId, points, Date.parse(`${day}T18:00:00Z`) + tick++);
 }
 
-function report(timeframe = 'month') {
+function report(timeframe = 'month', seasonalKingdom = false) {
   return getPerformanceReport({
-    clanId: CLAN, timeframe, weeklyGoal: 12_000, weekStart: 'sunday', rolloverUtcHour: ROLLOVER, nowMs: NOW,
+    clanId: CLAN, timeframe, weeklyGoal: 12_000, weekStart: 'sunday', seasonalKingdom, rolloverUtcHour: ROLLOVER, nowMs: NOW,
   });
+}
+
+/** One finished Tin Man run, pasted: member id → points. */
+function tinmanRun(date: string, points: Array<[number, number]>): void {
+  const db = getDb();
+  const upload = (db.prepare(
+    `INSERT INTO tinman_uploads (clan_id, event_key, tinman_date, summon, uploaded_by, uploaded_at)
+     VALUES (?, 'ancients', ?, 1, 'admin', ?) RETURNING id`,
+  ).get(CLAN, date, `${date}T20:00:00Z`) as { id: number }).id;
+  const score = db.prepare(
+    `INSERT INTO tinman_scores (upload_id, clan_id, rank, raw_name, member_id, match_kind, points)
+     VALUES (?, ?, ?, ?, ?, 'exact', ?)`,
+  );
+  points.forEach(([memberId, p], i) => score.run(upload, CLAN, i + 1, `M${memberId}`, memberId, p));
 }
 
 beforeEach(() => {
@@ -167,6 +181,53 @@ describe('performance report', () => {
     // One run is shown but doesn't count yet: a month needs two.
     expect(r.scoring.minUnits.tinman).toBe(2);
     expect(by(steady).counted).toBe(false);
+  });
+
+  it('measures a Seasonal Kingdom’s Tin Man against the run’s median player, never its placeholder targets', async () => {
+    const top = member('Top', '2026-09-01T18:00:00Z');
+    const mid = member('Mid', '2026-09-01T18:00:00Z');
+    const low = member('Low', '2026-09-01T18:00:00Z');
+    const absent = member('Absent', '2026-09-01T18:00:00Z');
+    chest(top, '2026-09-02', 1);
+    // Medians of the scorers: 4,000 and 1,000.
+    tinmanRun('2026-10-23', [[top, 16_000], [mid, 4_000], [low, 1_000]]);
+    tinmanRun('2026-10-29', [[top, 4_000], [mid, 1_000], [low, 500]]);
+    // A flat 100k for every tier, as the SK clan pasted for want of real ones:
+    // against it Top would read 16% and 4%, and an SK run is never judged by it.
+    getDb().prepare(
+      `INSERT INTO tinman_targets (clan_id, tinman_date, tiers, saved_by, saved_at)
+       VALUES (?, '2026-10-29', '{"g7":100000,"g8":100000}', 'admin', '2026-10-29T20:00:00Z')`,
+    ).run(CLAN);
+
+    const sk = await report('month', true);
+    expect(sk.scoring.tinmanBenchmark).toBe('median');
+    expect(sk.timeframes.map((t) => t.key)).toEqual(['fortnight', 'month', 'season']);
+    expect(sk.units).toMatchObject({ tinmanRuns: 2, tinmanRunsWithTargets: 0 });
+    const by = (id: number) => sk.members.find((m) => m.memberId === id)!;
+    // 400% and 400% of the median.
+    expect(by(top).signals.tinman).toMatchObject({ units: 2, hits: 2, share: 4 });
+    expect(by(mid).signals.tinman).toMatchObject({ units: 2, hits: 2, share: 1 });
+    expect(by(low).signals.tinman.share).toBeCloseTo((0.25 + 0.5) / 2);
+    expect(by(low).signals.tinman.hits).toBe(0);
+    expect(by(absent).signals.tinman).toMatchObject({ units: 2, value: 0 });
+    // Every SK run is a median run; that's no exception to point out per member.
+    expect(by(top).tinmanMedianRuns).toBe(0);
+    // Ancients would score the same median twice, so SK events leave it out.
+    expect(sk.events.map((e) => e.key)).not.toContain('ancients');
+
+    // The same clan in a normal kingdom judges the targeted run only, against 100k.
+    const normal = await report('month', false);
+    expect(normal.units).toMatchObject({ tinmanRuns: 1, tinmanRunsWithTargets: 1 });
+    expect(normal.members.find((m) => m.memberId === top)!.signals.tinman.share).toBeCloseTo(0.04);
+  });
+
+  it('gives a Seasonal Kingdom season-sized timeframes, falling back to its month', async () => {
+    member('Steady', '2026-09-01T18:00:00Z');
+    expect((await report('fortnight', true)).timeframe).toBe('fortnight');
+    expect((await report('season', true)).timeframe).toBe('season');
+    // A normal kingdom's key isn't one of the SK's.
+    expect((await report('year', true)).timeframe).toBe('month');
+    expect((await report('season', false)).timeframe).toBe('month');
   });
 
   it('asks a longer timeframe for more Tin Man runs', async () => {

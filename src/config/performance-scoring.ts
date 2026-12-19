@@ -22,6 +22,11 @@
  *  - The SCORE is the weighted mean of the signals the member has, the weights
  *    re-normalised over those. 1.0 (shown as 100%) = meeting every expectation.
  *
+ * A Seasonal Kingdom clan is scored by SEASONAL_KINGDOM_PERFORMANCE_CONFIG:
+ * the same signals and weights, but Tin Man against each run's median player
+ * (an SK sets no targets) and timeframes that fit a 90-day season. See its
+ * comment for why.
+ *
  * Later, admins may get to set weights per clan. `resolvePerformanceConfig` is
  * the one place that would merge such an override over these defaults (e.g. a
  * JSON column on `clans`, as `ancient_planner_defaults` does); every caller
@@ -138,8 +143,18 @@ export interface PerformanceConfig {
   /** Guards level assumed when a member's is unknown — the Tin Man table's G7. */
   assumedGuardsLevel: number;
   /**
+   * What a Tin Man run is measured against:
+   *
+   *  - 'target': the target for the member's tier, pasted on Events → Ancients
+   *    (a run without targets: see `tinmanMedianFallback`).
+   *  - 'median': the run's median scoring player, whatever targets say. For a
+   *    Seasonal Kingdom, which sets none (see SEASONAL_KINGDOM_PERFORMANCE_CONFIG).
+   */
+  tinmanBenchmark: 'target' | 'median';
+  /**
    * A Tin Man run with no targets pasted is measured against the median
-   * scoring player instead, rather than dropped. False drops it.
+   * scoring player instead, rather than dropped. False drops it. Only read
+   * with `tinmanBenchmark: 'target'`.
    *
    * Off since 2026-11-05: Tin Man points are so skewed that the median is far
    * below what the clans' targets ask (CWB: median ~200k against a 1.11M G7
@@ -190,14 +205,50 @@ export const DEFAULT_PERFORMANCE_CONFIG: PerformanceConfig = {
     'doomsday', 'arachnes-swarm', 'hell-forge', 'sands-of-eternity',
   ],
   assumedGuardsLevel: 7,
+  tinmanBenchmark: 'target',
   tinmanMedianFallback: false,
   weeklyGoalScaleByGuards: {},
 };
 
 /**
- * The scoring config for one clan. Defaults only, for now — the hook for a
- * per-clan override (see the file header).
+ * A Seasonal Kingdom clan's scoring (Dec 19 2026). Weights and thresholds are
+ * the defaults; three things differ.
+ *
+ *  - Tin Man against the run's median player (`tinmanBenchmark: 'median'`).
+ *    An SK sets no Tin Man targets: the clan's flat 100,000 for every tier
+ *    was only a placeholder, and against it a real run read as 22,119%, so
+ *    nearly everyone sat at the 200% cap and 33 of SK7's 76 scored members
+ *    were overachievers. How much a member hits the Tin Man is still the point
+ *    ("it shows how seriously you take SK", the clan's words), so the run is
+ *    measured, against its median. A fixed number would go stale anyway: SK7's
+ *    median went from 75k to 905k in its first three weeks. It is no more
+ *    skewed than a normal kingdom's (Dec 3 backup: per run about a tenth of
+ *    SK7 at 400%+ of the median and a fifth under half, as in SIK), so the
+ *    reason the median fallback is off for targeted clans doesn't apply.
+ *  - No Ancients among the events: it is scored by its Tin Man totals against
+ *    the same median, so it would count the same number a second time.
+ *  - Timeframes for a 90-day season. Three, six and twelve months and All
+ *    time all showed the same window, the whole season; a fortnight is the
+ *    short view instead (two clan weeks, two or three 5-day Tin Man
+ *    cycles). A clan's data in a SK starts with its season, so Season is
+ *    everything the clan has.
  */
-export function resolvePerformanceConfig(_clanId: number): PerformanceConfig {
-  return DEFAULT_PERFORMANCE_CONFIG;
+export const SEASONAL_KINGDOM_PERFORMANCE_CONFIG: PerformanceConfig = {
+  ...DEFAULT_PERFORMANCE_CONFIG,
+  tinmanBenchmark: 'median',
+  participationEvents: DEFAULT_PERFORMANCE_CONFIG.participationEvents.filter((key) => key !== 'ancients'),
+  timeframes: [
+    { key: 'fortnight', days: 14, minCoverage: 0.75, minUnits: { tinman: 2 } },
+    { key: 'month', days: 30, minCoverage: 0.75, minUnits: { tinman: 3 } },
+    { key: 'season', days: null, minCoverage: 0, minUnits: { tinman: 4 } },
+  ],
+  defaultTimeframe: 'month',
+};
+
+/**
+ * The scoring config for one clan: the Seasonal Kingdom one for an SK clan,
+ * else the defaults. Still the hook for a per-clan override (see the file header).
+ */
+export function resolvePerformanceConfig(clan: { seasonalKingdom: boolean }): PerformanceConfig {
+  return clan.seasonalKingdom ? SEASONAL_KINGDOM_PERFORMANCE_CONFIG : DEFAULT_PERFORMANCE_CONFIG;
 }

@@ -13,7 +13,9 @@
  *    points, clan rewards out.
  *  - Tin Man runs: the run total against the run's target for the member's
  *    tier on that run's day (ancientTierOn: T9, else their guards level, from
- *    their research); never-read research = the configured assumed level.
+ *    their research); never-read research = the configured assumed level. A
+ *    Seasonal Kingdom clan has no targets: its runs are measured against the
+ *    run's median scoring player (tinmanBenchmark, performance-scoring.ts).
  *  - Event runs: each finished run of the configured events, on the event's
  *    own result when there is one (member-events.ts eventRunRanking: the
  *    scores of Olympus, Ragnarok and Dark Omens, the game's standings of the
@@ -128,7 +130,7 @@ export interface PerformanceReport {
   events: Array<{ key: string; name: string; runs: number }>;
   /** As used for THIS timeframe: `minUnits` already carries its overrides. */
   scoring: Pick<PerformanceConfig, 'weights' | 'minUnits' | 'overCurve' | 'ratioCap' | 'overThreshold' | 'underThreshold'
-    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanMedianFallback'>;
+    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanBenchmark' | 'tinmanMedianFallback'>;
   members: PerformanceMemberRow[];
   tooNew: PerformanceTooNewRow[];
 }
@@ -138,6 +140,8 @@ export interface PerformanceInput {
   timeframe: string;
   weeklyGoal: number | null;
   weekStart: WeekStart;
+  /** The clan plays a Seasonal Kingdom: scored by its own config (resolvePerformanceConfig). */
+  seasonalKingdom: boolean;
   rolloverUtcHour: number;
   nowMs?: number;
 }
@@ -308,11 +312,13 @@ function tinmanUnits(
     const totals = new Map<number, number>();
     for (const p of standings.players) if (p.memberId !== null) totals.set(p.memberId, p.total);
 
-    const tiers = tinmanRepo.getTinmanTargets(clanId, date)?.tiers ?? {};
+    // Measured against the median, a run's targets (if any were pasted) are not read.
+    const byMedian = config.tinmanBenchmark === 'median';
+    const tiers = byMedian ? {} : tinmanRepo.getTinmanTargets(clanId, date)?.tiers ?? {};
     const hasTargets = Object.keys(tiers).length > 0;
     let fallback: number | null = null;
     if (!hasTargets) {
-      if (!config.tinmanMedianFallback) continue;
+      if (!byMedian && !config.tinmanMedianFallback) continue;
       fallback = median([...totals.values()].filter((v) => v > 0));
       if (!fallback) continue;
     }
@@ -332,7 +338,8 @@ function tinmanUnits(
       if (!expected || !(expected > 0)) continue;
       const actual = totals.get(m.id) ?? 0;
       units.get(m.id)!.push({ ratio: unitRatio(actual, expected), hit: actual >= expected });
-      if (!hasTargets) medianRuns.set(m.id, (medianRuns.get(m.id) ?? 0) + 1);
+      // Only a targeted clan's run is an exception worth naming on the page.
+      if (!hasTargets && !byMedian) medianRuns.set(m.id, (medianRuns.get(m.id) ?? 0) + 1);
     }
   }
   return { units, medianRuns, runs, runsWithTargets };
@@ -385,7 +392,7 @@ async function eventUnits(
 }
 
 async function buildReport(input: PerformanceInput, nowMs: number): Promise<PerformanceReport> {
-  const clanConfig = resolvePerformanceConfig(input.clanId);
+  const clanConfig = resolvePerformanceConfig(input);
   const tf = clanConfig.timeframes.find((t) => t.key === input.timeframe)
     ?? clanConfig.timeframes.find((t) => t.key === clanConfig.defaultTimeframe)!;
   // The timeframe's own minimums win: a year needs more Tin Man runs than a month.
@@ -416,6 +423,7 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
       underThreshold: config.underThreshold,
       assumedGuardsLevel: config.assumedGuardsLevel,
       goalNearMiss: config.goalNearMiss,
+      tinmanBenchmark: config.tinmanBenchmark,
       tinmanMedianFallback: config.tinmanMedianFallback,
     },
     members: [],
@@ -493,7 +501,7 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
 export function getPerformanceReport(input: PerformanceInput): Promise<PerformanceReport> {
   const nowMs = input.nowMs ?? Date.now();
   const today = gameDateFor(nowMs, input.rolloverUtcHour);
-  const key = `${CACHE_PREFIX}${input.clanId}:${input.timeframe}:${today}:${input.weeklyGoal ?? 0}:${input.weekStart}`;
+  const key = `${CACHE_PREFIX}${input.clanId}:${input.timeframe}:${today}:${input.weeklyGoal ?? 0}:${input.weekStart}:${input.seasonalKingdom ? 'sk' : 'n'}`;
   if (input.nowMs !== undefined) return buildReport(input, nowMs);
   const pending = cached(key, CACHE_TTL_MS, () => buildReport(input, nowMs));
   // A failed build must not be served from the cache for the next five minutes.

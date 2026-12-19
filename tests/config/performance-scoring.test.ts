@@ -5,14 +5,16 @@
  * is meant to be retuned by hand as the clans use the page. Every mistake below
  * is silent at runtime: an event key with a typo just scores no runs, a negative
  * weight quietly inverts a signal, a timeframe with no label reads as its raw key.
+ * Both configs are held to it: the default and the Seasonal Kingdom one.
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PERFORMANCE_CONFIG as C,
+  DEFAULT_PERFORMANCE_CONFIG,
   PERFORMANCE_SIGNALS,
+  SEASONAL_KINGDOM_PERFORMANCE_CONFIG,
   resolvePerformanceConfig,
 } from '../../src/config/performance-scoring.js';
 import { EVENT_CATALOG } from '../../src/config/event-catalog.js';
@@ -23,7 +25,10 @@ const PAGE = fs.readFileSync(
   'utf8',
 );
 
-describe('performance scoring config', () => {
+describe.each([
+  ['default', DEFAULT_PERFORMANCE_CONFIG],
+  ['Seasonal Kingdom', SEASONAL_KINGDOM_PERFORMANCE_CONFIG],
+])('performance scoring config (%s)', (_name, C) => {
   it('weighs every signal with a finite, non-negative weight, and something counts', () => {
     for (const s of PERFORMANCE_SIGNALS) {
       expect(Number.isFinite(C.weights[s]), s).toBe(true);
@@ -113,8 +118,26 @@ describe('performance scoring config', () => {
       expect(factor, level).toBeGreaterThan(0);
     }
   });
+});
 
-  it('resolves to the defaults until per-clan overrides exist', () => {
-    expect(resolvePerformanceConfig(1)).toBe(C);
+describe('resolvePerformanceConfig', () => {
+  it('scores a normal kingdom by the defaults and a Seasonal Kingdom by its own config', () => {
+    expect(resolvePerformanceConfig({ seasonalKingdom: false })).toBe(DEFAULT_PERFORMANCE_CONFIG);
+    expect(resolvePerformanceConfig({ seasonalKingdom: true })).toBe(SEASONAL_KINGDOM_PERFORMANCE_CONFIG);
+  });
+
+  it('measures Tin Man by targets in a normal kingdom and by the median player in a Seasonal Kingdom', () => {
+    expect(DEFAULT_PERFORMANCE_CONFIG.tinmanBenchmark).toBe('target');
+    expect(SEASONAL_KINGDOM_PERFORMANCE_CONFIG.tinmanBenchmark).toBe('median');
+  });
+
+  it('never counts Ancients twice: against the median it is already the Tin Man signal', () => {
+    // Ancients' event units are its Tin Man totals against the run's median,
+    // exactly what a median-benchmarked Tin Man signal measures.
+    for (const c of [DEFAULT_PERFORMANCE_CONFIG, SEASONAL_KINGDOM_PERFORMANCE_CONFIG]) {
+      if (c.tinmanBenchmark === 'median') expect(c.participationEvents).not.toContain('ancients');
+    }
+    // Against targets it measures something else, so a normal kingdom keeps it.
+    expect(DEFAULT_PERFORMANCE_CONFIG.participationEvents).toContain('ancients');
   });
 });
