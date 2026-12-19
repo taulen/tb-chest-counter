@@ -217,6 +217,17 @@ export function getAllMembers(activeOnly: boolean, clanId: number): ClanMember[]
 }
 
 /**
+ * When a member who is off the roster was marked gone (members.left_at: the
+ * scan that saw them leave, the same date Joins & leaves shows), or null while
+ * they are active or no date was kept.
+ */
+export function getMemberLeftAt(id: number, clanId: number): string | null {
+  const row = getDb().prepare('SELECT left_at FROM members WHERE id = ? AND clan_id = ? AND is_active = 0')
+    .get(id, clanId) as { left_at: string | null } | undefined;
+  return row?.left_at ?? null;
+}
+
+/**
  * Look up a member by primary key, scoped to the given clan. Returns null
  * for both "id not found" and "id belongs to another clan" — callers can
  * treat the response uniformly without leaking which case occurred.

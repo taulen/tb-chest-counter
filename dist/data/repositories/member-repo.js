@@ -5,6 +5,7 @@ exports.createMemberForPlayer = createMemberForPlayer;
 exports.markMembersSeen = markMembersSeen;
 exports.findMemberByName = findMemberByName;
 exports.getAllMembers = getAllMembers;
+exports.getMemberLeftAt = getMemberLeftAt;
 exports.getMemberById = getMemberById;
 exports.getMemberClanId = getMemberClanId;
 exports.addAlias = addAlias;
@@ -189,6 +190,16 @@ function getAllMembers(activeOnly, clanId) {
         : 'SELECT * FROM members WHERE clan_id = ? ORDER BY name';
     const rows = db.prepare(query).all(clanId);
     return rows.map(rowToMember);
+}
+/**
+ * When a member who is off the roster was marked gone (members.left_at: the
+ * scan that saw them leave, the same date Joins & leaves shows), or null while
+ * they are active or no date was kept.
+ */
+function getMemberLeftAt(id, clanId) {
+    const row = (0, database_js_1.getDb)().prepare('SELECT left_at FROM members WHERE id = ? AND clan_id = ? AND is_active = 0')
+        .get(id, clanId);
+    return row?.left_at ?? null;
 }
 /**
  * Look up a member by primary key, scoped to the given clan. Returns null

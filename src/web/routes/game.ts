@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { getDb } from '../../data/database.js';
 import { gamePlayerNames } from '../../data/game-player-names.js';
-import { getMemberById } from '../../data/repositories/member-repo.js';
+import { getMemberById, getMemberLeftAt } from '../../data/repositories/member-repo.js';
 import {
   gamePlayerIdForMember,
   getGamePlayer,
@@ -191,6 +191,8 @@ export function createGameRouter(): Router {
     res.json({
       linked: true,
       player: getGamePlayer(clanId, playerId),
+      // When they left, for a member off the roster (the header says "Left the clan …"), else null.
+      leftAt: getMemberLeftAt(memberId, clanId),
       // The photo the player's own account uploaded (the profile shows it before the hero portrait), or null.
       photoUrl: photoUrlForPlayer(playerId),
       city: getLatestCity(clanId, playerId),

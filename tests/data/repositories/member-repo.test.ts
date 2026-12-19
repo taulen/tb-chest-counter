@@ -8,6 +8,7 @@ import {
   getMemberById,
   getMemberClanId,
   getMemberCount,
+  getMemberLeftAt,
   removeMember,
   renameMember,
   restoreMember,
@@ -232,6 +233,19 @@ describe('member-repo: multi-clan scoping', () => {
       removeMember(m.id, clanA);
       restoreMember(m.id, clanA);
       expect(getMemberById(m.id, clanA)!.isActive).toBe(true);
+    });
+
+    it('getMemberLeftAt: the leave date while gone, null while active, after a return, or in another clan', () => {
+      const m = upsertMember('Tess', clanA);
+      expect(getMemberLeftAt(m.id, clanA)).toBeNull();
+      const before = new Date().toISOString();
+      removeMember(m.id, clanA);
+      const leftAt = getMemberLeftAt(m.id, clanA);
+      expect(leftAt).not.toBeNull();
+      expect(leftAt! >= before).toBe(true);
+      expect(getMemberLeftAt(m.id, clanB)).toBeNull();
+      restoreMember(m.id, clanA);
+      expect(getMemberLeftAt(m.id, clanA)).toBeNull();
     });
   });
 

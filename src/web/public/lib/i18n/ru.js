@@ -2250,6 +2250,7 @@ export const ui = {
   "Burning city": "Горящий город",
   "Titles": "Титулы",
   "In the clan since {date}": "В клане с {date}",
+  "Left the clan {date}": "Покинул клан {date}",
   "City burning on the map": "Город горит на карте",
   "What the game reports": "Что сообщает игра",
   "About {name}": "О игроке {name}",

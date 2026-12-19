@@ -155,6 +155,8 @@ function createGameRouter() {
         res.json({
             linked: true,
             player: (0, game_profile_repo_js_1.getGamePlayer)(clanId, playerId),
+            // When they left, for a member off the roster (the header says "Left the clan …"), else null.
+            leftAt: (0, member_repo_js_1.getMemberLeftAt)(memberId, clanId),
             // The photo the player's own account uploaded (the profile shows it before the hero portrait), or null.
             photoUrl: (0, avatar_repo_js_1.photoUrlForPlayer)(playerId),
             city: (0, game_profile_repo_js_1.getLatestCity)(clanId, playerId),

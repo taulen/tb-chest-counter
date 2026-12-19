@@ -85,17 +85,30 @@ function avatarHtml(name, game) {
   return `<span class="mp-initial" aria-hidden="true">${esc(letter)}</span>`;
 }
 
-/** The game's facts as one quiet list: rank, joined, levels, VIP, ingots, Gold Pass, the map. */
-function identityFactsHtml(player) {
+/**
+ * The game's facts as one quiet list: rank, joined, levels, VIP, ingots, Gold
+ * Pass, the map. `leftAt` (ISO) is when a member off the roster was seen
+ * leaving: they "Left the clan" that day and "Joined" before it, never "In the
+ * clan since". A leave from before the current join belongs to an earlier stint.
+ */
+function identityFactsHtml(player, leftAt) {
   const p = player;
   if (!p) return '';
   const facts = [];
   const rank = gameRankName(p.role);
   if (rank) facts.push(`<li class="mp-fact is-rank">${termHtml('rank', esc(rank))}</li>`);
-  if (p.inClan === false) facts.push(`<li class="mp-fact is-left">${t('Not in the clan')}</li>`);
-  if (p.joinedAt) {
-    const iso = new Date(p.joinedAt * 1000).toISOString();
-    facts.push(`<li class="mp-fact" title="${esc(formatDate(iso))}">${t('In the clan since {date}', { date: esc(formatDateShort(iso)) })}</li>`);
+  const joinedIso = p.joinedAt ? new Date(p.joinedAt * 1000).toISOString() : null;
+  const left = p.inClan === false;
+  const leftMs = left && leftAt ? Date.parse(leftAt) : NaN;
+  if (Number.isFinite(leftMs) && (!p.joinedAt || leftMs > p.joinedAt * 1000)) {
+    facts.push(`<li class="mp-fact is-left" title="${esc(formatDate(leftAt))}">${t('Left the clan {date}', { date: esc(formatDateShort(leftAt)) })}</li>`);
+  } else if (left) {
+    facts.push(`<li class="mp-fact is-left">${t('Not in the clan')}</li>`);
+  }
+  if (joinedIso) {
+    facts.push(`<li class="mp-fact" title="${esc(formatDate(joinedIso))}">${left
+      ? t('Joined {date}', { date: esc(formatDateShort(joinedIso)) })
+      : t('In the clan since {date}', { date: esc(formatDateShort(joinedIso)) })}</li>`);
   }
   if (p.heroLevel) facts.push(`<li class="mp-fact">${t('Hero level {n}', { n: p.heroLevel })}</li>`);
   if (p.cityLevel) facts.push(`<li class="mp-fact">${t('City level {n}', { n: p.cityLevel })}</li>`);
@@ -114,7 +127,7 @@ export function identityHtml({ name, game, titlesHtml }) {
   return `<section class="mp-card mp-identity" aria-label="${esc(t('About {name}', { name }))}">
       <div class="mp-avatar">${avatarHtml(name, game)}</div>
       <h1 class="mp-name">${esc(name)}</h1>
-      ${identityFactsHtml(p)}
+      ${identityFactsHtml(p, game?.leftAt)}
       ${titlesHtml ? `<div class="mp-titles">${titlesHtml}</div>` : ''}
       ${read ? `<p class="mp-read">${t('Read from the game {when}', { when: esc(formatDate(read)) })}</p>` : ''}
     </section>`;
