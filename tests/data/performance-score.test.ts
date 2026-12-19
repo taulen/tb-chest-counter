@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyGuardsFactors,
   compositeScore,
+  eventScore,
+  guardsFactors,
   guardsLevelOn,
   median,
   requiredPresentDays,
@@ -142,6 +145,61 @@ describe('summarizeSignals + compositeScore', () => {
     // Curved per run, then averaged: 400% scores 200% in its event's mean.
     const curved = summarizeSignals({ weeks: [], tinman: [], events: [ev('a', 4), ev('a', 0), ev('b', 1)] }, { ...config, eventAveraging: 'event' }).events;
     expect(curved.value).toBeCloseTo(((2 + 0) / 2 + 1) / 2);
+  });
+});
+
+describe('taking part (eventParticipationCredit)', () => {
+  it('earns its share of a run whatever the points, the rest by how much', () => {
+    const score = eventScore({ ...config, eventParticipationCredit: 0.5 });
+    expect(score(u(1))).toBeCloseTo(1);
+    expect(score(u(2))).toBeCloseTo(0.5 + 0.5 * 1.5);
+    expect(score({ ratio: 0.1, hit: true })).toBeCloseTo(0.55);
+    expect(score({ ratio: 0, hit: false })).toBe(0);
+    // No credit: how much alone, as before.
+    expect(eventScore({ ...config, eventParticipationCredit: 0 })(u(2))).toBeCloseTo(1.5);
+  });
+
+  it('ranks many runs at less above few runs at more', () => {
+    const c = { ...config, eventParticipationCredit: 0.5 };
+    const many = [...Array.from({ length: 9 }, () => ({ ratio: 0.8, hit: true })), { ratio: 0, hit: false }];
+    const few = [...Array.from({ length: 5 }, () => ({ ratio: 2, hit: true })), ...Array.from({ length: 5 }, () => ({ ratio: 0, hit: false }))];
+    const v = (units: PerformanceUnit[], cfg: PerformanceConfig) => summarizeSignals({ weeks: [], tinman: [], events: units }, cfg).events.value!;
+    expect(v(many, c)).toBeGreaterThan(v(few, c));
+    // Without it the few big runs won.
+    expect(v(few, config)).toBeGreaterThan(v(many, config));
+  });
+});
+
+describe('guardsFactors', () => {
+  const unit = (tier: number, ratio: number, hit = true): PerformanceUnit => ({ ratio, hit, tier });
+  const opts = { minPlayers: 2, minRuns: 3 };
+
+  it('is each level\'s median share among runs taken part in; a thin level borrows the nearest, a tie the lower', () => {
+    const units = new Map<number, PerformanceUnit[]>([
+      [1, [unit(7, 1), unit(7, 0.8), unit(7, 0, false)]],
+      [2, [unit(7, 0.6)]],
+      [3, [unit(9, 5), unit(9, 7)]],
+      [4, [unit(9, 6)]],
+      [5, [unit(8, 3)]], // one G8 alone
+    ]);
+    const f = new Map(guardsFactors(units, opts).map((x) => [x.level, x]));
+    expect(f.get(7)).toMatchObject({ factor: 0.8, players: 2, runs: 3, borrowed: false });
+    expect(f.get(9)).toMatchObject({ factor: 6, players: 2, runs: 3, borrowed: false });
+    // G8 sits between G7 and G9: the tie goes to the lower level.
+    expect(f.get(8)).toMatchObject({ factor: 0.8, borrowed: true });
+  });
+
+  it('rescales nobody when no level has enough', () => {
+    expect(guardsFactors(new Map([[1, [unit(7, 1)]]]), opts)).toEqual([]);
+  });
+
+  it('turns a ratio to the run median into one to the level\'s typical; Tin Man\'s hit follows it', () => {
+    const units = new Map<number, PerformanceUnit[]>([[1, [unit(9, 3)]], [2, [{ ratio: 3, hit: true, tier: 9 }]]]);
+    const factors = [{ level: 9, factor: 6, players: 2, runs: 3, borrowed: false }];
+    applyGuardsFactors(new Map([[1, units.get(1)!]]), factors, { hitIsMet: true });
+    expect(units.get(1)![0]).toMatchObject({ ratio: 0.5, hit: false });
+    applyGuardsFactors(new Map([[2, units.get(2)!]]), factors, { hitIsMet: false });
+    expect(units.get(2)![0]).toMatchObject({ ratio: 0.5, hit: true }); // an event's hit is taking part
   });
 });
 

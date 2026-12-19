@@ -48,9 +48,20 @@ const SIGNAL_LABELS = {
  * the run's median player instead (scoring.tinmanBenchmark, from the server).
  */
 const byMedian = (r) => r.scoring?.tinmanBenchmark === 'median';
+/**
+ * Runs measured against their median player hold each guards level to what
+ * that level typically scores (scoring.guardsBenchmark; a Seasonal Kingdom).
+ */
+const byGuards = (r) => !!r?.scoring?.guardsBenchmark;
+/** Taking part earns part of an event run (scoring.eventParticipationCredit). */
+const partCredit = (r) => r?.scoring?.eventParticipationCredit || 0;
 
 function signalLabel(key, r) {
-  if (key === 'tinman' && byMedian(r)) return t('{tinman} vs the median player', { tinman: tGame('Tin Man') });
+  if (key === 'tinman' && byMedian(r)) {
+    return byGuards(r)
+      ? t('{tinman} vs their guards level', { tinman: tGame('Tin Man') })
+      : t('{tinman} vs the median player', { tinman: tGame('Tin Man') });
+  }
   return SIGNAL_LABELS[key];
 }
 
@@ -284,7 +295,8 @@ function sortValue(m, key, rankOf) {
     // which ×1e6 dwarfs any share a week can reach.
     case 'goal': return m.signals.goalHits.units ? m.signals.goalHits.value * 1e6 + (m.signals.goalPoints.share ?? 0) : null;
     case 'tinman': return m.signals.tinman.units ? m.signals.tinman.share : null;
-    case 'events': return m.signals.events.units ? m.signals.events.share : null;
+    // Taking part earns part of a run: its score (value) reads both how often and how much.
+    case 'events': return m.signals.events.units ? (partCredit(report) ? m.signals.events.value : m.signals.events.share) : null;
     case 'guards': return m.guardsLevel;
     case 'since': return m.tenureStart;
     default: return null;
@@ -316,9 +328,11 @@ function goalCellHtml(m, r) {
 function tinmanCellHtml(m, r) {
   const s = m.signals.tinman;
   if (!s.units) return `<span class="perf-dim" title="${esc(t('No finished {tinman} run in this timeframe', { tinman: tGame('Tin Man') }))}">—</span>`;
-  let title = byMedian(r)
-    ? tn(s.units, '{pct} of the median player on average, over {n} run', '{pct} of the median player on average, over {n} runs', { pct: pct(s.share), n: s.units })
-    : tn(s.units, '{pct} of their target on average, over {n} run', '{pct} of their target on average, over {n} runs', { pct: pct(s.share), n: s.units });
+  let title = !byMedian(r)
+    ? tn(s.units, '{pct} of their target on average, over {n} run', '{pct} of their target on average, over {n} runs', { pct: pct(s.share), n: s.units })
+    : byGuards(r)
+      ? tn(s.units, '{pct} of what their guards level typically scores, on average over {n} run', '{pct} of what their guards level typically scores, on average over {n} runs', { pct: pct(s.share), n: s.units })
+      : tn(s.units, '{pct} of the median player on average, over {n} run', '{pct} of the median player on average, over {n} runs', { pct: pct(s.share), n: s.units });
   if (m.tinmanMedianRuns) {
     title += ` · ${tn(m.tinmanMedianRuns, '{n} run had no targets pasted, so it is measured against the median player', '{n} runs had no targets pasted, so they are measured against the median player', { n: m.tinmanMedianRuns })}`;
   }
@@ -326,9 +340,17 @@ function tinmanCellHtml(m, r) {
   return `<span class="perf-cell${s.counted ? '' : ' is-thin'}" title="${esc(title)}">${pct(s.share)} <span class="perf-cell-sub">${tn(s.units, '{n} run', '{n} runs', { n: s.units })}</span></span>`;
 }
 
-function eventsCellHtml(m) {
+function eventsCellHtml(m, r) {
   const s = m.signals.events;
   if (!s.units) return `<span class="perf-dim" title="${esc(t('No finished event run in this timeframe'))}">—</span>`;
+  // Taking part counts on its own: the runs taken part in, and how much in those.
+  if (partCredit(r)) {
+    const vars = { hits: s.hits, n: s.units, pct: s.shareWhenHit === null ? '—' : pct(s.shareWhenHit) };
+    const title = (byGuards(r)
+      ? tn(s.units, 'Took part in {hits} of {n} event run; in those, {pct} of what their guards level typically scores', 'Took part in {hits} of {n} event runs; in those, {pct} of what their guards level typically scores', vars)
+      : tn(s.units, 'Took part in {hits} of {n} event run; in those, {pct} of the median participant', 'Took part in {hits} of {n} event runs; in those, {pct} of the median participant', vars)) + thinNote(s);
+    return `<span class="perf-cell${s.counted ? '' : ' is-thin'}" title="${esc(title)}">${s.hits}/${s.units} <span class="perf-cell-sub">${vars.pct}</span></span>`;
+  }
   const title = tn(s.units, 'Took part in {hits} of {n} event run; {pct} of the median participant on average', 'Took part in {hits} of {n} event runs; {pct} of the median participant on average', { hits: s.hits, n: s.units, pct: pct(s.share) }) + thinNote(s);
   return `<span class="perf-cell${s.counted ? '' : ' is-thin'}" title="${esc(title)}">${s.hits}/${s.units} <span class="perf-cell-sub">${pct(s.share)}</span></span>`;
 }
@@ -391,7 +413,7 @@ function tableCardHtml(r) {
         <td data-label="${t('Score')}" data-role="metric" class="num">${statusHtml(m)}</td>
         <td data-label="${esc(SIGNAL_LABELS.goalHits)}" class="num">${goalCellHtml(m, r)}</td>
         <td data-label="${esc(signalLabel('tinman', r))}" class="num">${tinmanCellHtml(m, r)}</td>
-        <td data-label="${esc(SIGNAL_LABELS.events)}" class="num">${eventsCellHtml(m)}</td>
+        <td data-label="${esc(SIGNAL_LABELS.events)}" class="num">${eventsCellHtml(m, r)}</td>
         <td data-label="${t('Guards')}" class="num">${guardsHtml(m)}</td>
         <td data-label="${t('Joined')}" title="${esc(tn(m.presentDays, '{n} day in the clan in this timeframe', '{n} days in the clan in this timeframe', { n: m.presentDays }))}">${esc(m.tenureStart)}</td>
       </tr>`;
@@ -446,6 +468,23 @@ function goalStepsHtml(r) {
   return ` ${t('The goal changed in this timeframe: {steps}.', { steps: list })}`;
 }
 
+/**
+ * "Each guards level is held to what that level typically scores …: G7 0.85×,
+ * G8 2.4×, G9 13× the run's median." A level with too few of its own borrows
+ * the nearest level's (marked).
+ */
+function guardsLevelsText(factors) {
+  if (!factors?.length) return t('Each guards level is held to what that level typically scores; this timeframe has too few runs to tell the levels apart yet.');
+  const x = (f) => (f >= 10 ? Math.round(f) : Number(f.toFixed(f >= 1 ? 1 : 2))).toLocaleString();
+  const list = factors
+    .map((f) => `${esc(t('G{level}', { level: f.level }))} ${x(f.factor)}×${f.borrowed ? '*' : ''}`)
+    .join(', ');
+  const borrowed = factors.some((f) => f.borrowed)
+    ? ` ${t('* Too few of that level to tell: the nearest level’s.')}`
+    : '';
+  return t('Each guards level is held to what that level typically scores in this timeframe, as a share of the run’s median: {levels}.', { levels: list }) + borrowed;
+}
+
 function howCardHtml(r) {
   const s = r.scoring;
   const total = Object.values(s.weights).reduce((a, b) => a + b, 0) || 1;
@@ -455,7 +494,11 @@ function howCardHtml(r) {
   const events = ran.length
     ? ran.map((e) => tn(e.runs, '{name} ({n} run)', '{name} ({n} runs)', { name: esc(tGame(e.name)), n: e.runs })).join(', ')
     : r.events.map((e) => esc(tGame(e.name))).join(', ');
-  const eventsText = [t('points in each finished run of {events} against the median participant. A run sat out counts as 0.', { events })];
+  const credit = partCredit(r);
+  const eventsText = [credit
+    ? t('each finished run of {events}: taking part earns {credit} of it, the rest is how many points against the median participant. A run sat out counts as 0.', { events, credit: pct(credit) })
+    : t('points in each finished run of {events} against the median participant. A run sat out counts as 0.', { events })];
+  if (byGuards(r)) eventsText.push(guardsLevelsText(r.guardsFactors?.events));
   if (s.eventAveraging === 'event') eventsText.push(t('Each event counts the same, however often it runs.'));
   if (r.events.some((e) => e.game)) {
     eventsText.push(t('A run of the Seasonal Kingdom’s own events counts once it was read in its last minutes, when its points are final.'));
@@ -466,6 +509,7 @@ function howCardHtml(r) {
   const tinmanText = byMedian(r)
     ? [
       t('points in each finished {tinman} run against the median player in that run. A Seasonal Kingdom sets no {tinman} targets, and the median grows with the season.', { tinman }),
+      ...(byGuards(r) ? [guardsLevelsText(r.guardsFactors?.tinman)] : []),
       tn(s.minUnits.tinman, 'It counts toward the score once there is {n} run in this timeframe.', 'It counts toward the score once there are {n} runs in this timeframe.', { n: s.minUnits.tinman }),
     ]
     : [

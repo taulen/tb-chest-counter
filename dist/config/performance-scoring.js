@@ -77,6 +77,8 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
     ],
     participationGameEvents: [],
     eventAveraging: 'run',
+    eventParticipationCredit: 0,
+    guardsBenchmark: null,
     assumedGuardsLevel: 7,
     tinmanBenchmark: 'target',
     tinmanMedianFallback: false,
@@ -84,7 +86,7 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
 };
 /**
  * A Seasonal Kingdom clan's scoring (Dec 19 2026). Weights and thresholds are
- * the defaults; four things differ.
+ * the defaults; five things differ.
  *
  *  - Tin Man against the run's median player (`tinmanBenchmark: 'median'`).
  *    An SK sets no Tin Man targets: the clan's flat 100,000 for every tier
@@ -108,6 +110,17 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
  *    'event'`). Run by run, the eight season events (~24 runs a month each)
  *    would be ~80% of the signal, and Doomsday's 12 runs a month would count
  *    twice what Ragnarök's 6 do.
+ *  - Taking part counts most, and each guards level is held to its own
+ *    (Dec 19 2026, the clan: "participating in almost double the amount I
+ *    did, but less damage average per event, would be a lot better", and "a
+ *    G8 or G9 will always do a lot more damage than G7"). Taking part earns
+ *    half of an event run (`eventParticipationCredit`), and every run
+ *    measured against its median — events and Tin Man — holds a member to
+ *    what their guards level typically scores (`guardsBenchmark`). On live
+ *    SK7 data (a month to Dec 18): the member in 44 of 48 runs at 98% now
+ *    outscores the one in 26 at 162% (93% to 65%, was 85% to 71%), and how
+ *    much a member takes part ranks with their events score far more
+ *    closely (Spearman 0.61 → 0.83).
  *  - Timeframes for a 90-day season. Three, six and twelve months and All
  *    time all showed the same window, the whole season; a fortnight is the
  *    short view instead (two clan weeks, two or three 5-day Tin Man
@@ -123,6 +136,8 @@ exports.SEASONAL_KINGDOM_PERFORMANCE_CONFIG = {
     ],
     participationGameEvents: season_events_js_1.SEASON_EVENT_CODES,
     eventAveraging: 'event',
+    eventParticipationCredit: 0.5,
+    guardsBenchmark: { minPlayers: 3, minRuns: 10 },
     timeframes: [
         { key: 'fortnight', days: 14, minCoverage: 0.75, minUnits: { tinman: 2 } },
         { key: 'month', days: 30, minCoverage: 0.75, minUnits: { tinman: 3 } },

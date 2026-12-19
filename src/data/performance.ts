@@ -25,6 +25,11 @@
  *    code: each of their runs is the game's run, on its Clan members tab,
  *    counted only when read in its last minutes (config/season-events.ts).
  *
+ * With `guardsBenchmark` (a Seasonal Kingdom) every run measured against its
+ * median player is rescaled to what the member's guards level typically
+ * scores over the timeframe (guardsFactors in performance-score.ts), and an
+ * event run's score is part taking part (`eventParticipationCredit`).
+ *
  * A unit is "in" a timeframe when it ENDED inside it, and counts for a member
  * only if they were in the clan for the whole of it — so a member who joined
  * mid-week is never held to that week, and the windows need no pro-rating.
@@ -60,13 +65,16 @@ import { weeklyGoalForDays, type WeeklyGoalStep } from '../utils/weekly-goal.js'
 import { readGoalHistory } from './goal-history.js';
 import { targetForTier, type TargetTier } from './tinman-parse.js';
 import {
+  applyGuardsFactors,
   compositeScore,
+  guardsFactors,
   guardsLevelOn,
   median,
   requiredPresentDays,
   statusFor,
   summarizeSignals,
   unitRatio,
+  type GuardsFactor,
   type PerformanceStatus,
   type PerformanceUnit,
   type SignalSummary,
@@ -139,7 +147,14 @@ export interface PerformanceReport {
   events: Array<{ key: string; name: string; runs: number; game?: boolean }>;
   /** As used for THIS timeframe: `minUnits` already carries its overrides. */
   scoring: Pick<PerformanceConfig, 'weights' | 'minUnits' | 'overCurve' | 'ratioCap' | 'overThreshold' | 'underThreshold'
-    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanBenchmark' | 'tinmanMedianFallback' | 'eventAveraging'>;
+    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanBenchmark' | 'tinmanMedianFallback' | 'eventAveraging'
+    | 'eventParticipationCredit' | 'guardsBenchmark'>;
+  /**
+   * With `guardsBenchmark`: each guards level's typical share of the run
+   * median in this timeframe, per signal measured that way (Tin Man only when
+   * it is measured against the median). Empty when no level had enough runs.
+   */
+  guardsFactors: { tinman: GuardsFactor[]; events: GuardsFactor[] } | null;
   members: PerformanceMemberRow[];
   tooNew: PerformanceTooNewRow[];
 }
@@ -346,7 +361,8 @@ function tinmanUnits(
       }
       if (!expected || !(expected > 0)) continue;
       const actual = totals.get(m.id) ?? 0;
-      units.get(m.id)!.push({ ratio: unitRatio(actual, expected), hit: actual >= expected });
+      const tier = levelOn(guards.get(m.id), runFirstDay) ?? config.assumedGuardsLevel;
+      units.get(m.id)!.push({ ratio: unitRatio(actual, expected), hit: actual >= expected, tier });
       // Only a targeted clan's run is an exception worth naming on the page.
       if (!hasTargets && !byMedian) medianRuns.set(m.id, (medianRuns.get(m.id) ?? 0) + 1);
     }
@@ -366,6 +382,7 @@ async function eventUnits(
   windowFrom: string,
   dataStart: string,
   members: MemberBase[],
+  guards: Map<number, MemberGuards>,
 ): Promise<EventResult> {
   const units = new Map<number, PerformanceUnit[]>(members.map((m) => [m.id, []]));
   const perEvent: EventResult['perEvent'] = [];
@@ -392,7 +409,8 @@ async function eventUnits(
       for (const m of members) {
         if (m.tenureStart > firstDay) continue;
         const actual = ranked.byMember.get(m.id)?.points ?? 0;
-        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: key });
+        const tier = levelOn(guards.get(m.id), firstDay) ?? config.assumedGuardsLevel;
+        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: key, tier });
       }
     }
     perEvent.push({ key, name: def.name, runs });
@@ -419,7 +437,8 @@ async function eventUnits(
       for (const m of members) {
         if (m.tenureStart > firstDay) continue;
         const actual = ranked.byMember.get(m.id)?.points ?? 0;
-        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: `game:${code}` });
+        const tier = levelOn(guards.get(m.id), firstDay) ?? config.assumedGuardsLevel;
+        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: `game:${code}`, tier });
       }
     }
     // The game's title, from the clan's newest run of it.
@@ -463,7 +482,10 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
       tinmanBenchmark: config.tinmanBenchmark,
       tinmanMedianFallback: config.tinmanMedianFallback,
       eventAveraging: config.eventAveraging,
+      eventParticipationCredit: config.eventParticipationCredit,
+      guardsBenchmark: config.guardsBenchmark,
     },
+    guardsFactors: null,
     members: [],
     tooNew: [],
   };
@@ -489,7 +511,17 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
   const weekGoals = goalsForWeeks(input, weeks);
   const weekly = weekUnits(input, config, weeks, weekGoals, eligible, guards);
   const tinman = tinmanUnits(input.clanId, config, today, windowFrom, eligible, guards);
-  const events = await eventUnits(input, config, today, windowFrom, dataStart, eligible);
+  const events = await eventUnits(input, config, today, windowFrom, dataStart, eligible, guards);
+  // Each guards level held to what that level typically scores, wherever a
+  // run is measured against its median player (performance-scoring.ts).
+  let guardsFactorsOut: PerformanceReport['guardsFactors'] = null;
+  if (config.guardsBenchmark) {
+    const tinmanFactors = config.tinmanBenchmark === 'median' ? guardsFactors(tinman.units, config.guardsBenchmark) : [];
+    const eventFactors = guardsFactors(events.units, config.guardsBenchmark);
+    applyGuardsFactors(tinman.units, tinmanFactors, { hitIsMet: true });
+    applyGuardsFactors(events.units, eventFactors, { hitIsMet: false });
+    guardsFactorsOut = { tinman: tinmanFactors, events: eventFactors };
+  }
 
   const members: PerformanceMemberRow[] = eligible.map((m) => {
     const signals = summarizeSignals({
@@ -520,6 +552,7 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
     windowDays,
     requiredDays,
     goalSteps: goalStepsOf(weeks, weekGoals),
+    guardsFactors: guardsFactorsOut,
     units: {
       weeks: weeks.length,
       tinmanRuns: tinman.runs,

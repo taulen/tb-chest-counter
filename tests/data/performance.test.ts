@@ -7,6 +7,13 @@ vi.mock('../../src/external/event-calendar.js', async (importOriginal) => ({
   getEventOccurrences: vi.fn(async () => []),
 }));
 
+// Guards levels come from research reads; a test sets them here.
+const { guardsMap } = vi.hoisted(() => ({ guardsMap: new Map<number, unknown>() }));
+vi.mock('../../src/data/repositories/guards-repo.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/data/repositories/guards-repo.js')>()),
+  getGuardsLevels: vi.fn(() => guardsMap),
+}));
+
 import { getDb } from '../../src/data/database.js';
 import { getPerformanceReport } from '../../src/data/performance.js';
 import { writeGoalStep } from '../../src/data/goal-history.js';
@@ -73,7 +80,10 @@ beforeEach(() => {
   ).get() as { id: number }).id;
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  guardsMap.clear();
+});
 
 describe('performance report', () => {
   it('scores closed weeks against the goal and names the over- and underachievers', async () => {
@@ -261,20 +271,68 @@ describe('performance report', () => {
     expect(sk.units.eventRuns).toBe(4);
     const by = (id: number) => sk.members.find((m) => m.memberId === id)!.signals.events;
     // Each event counts the same: Forest Fury's three runs are one half, Doomtree's one run the other.
-    // Top: Forest Fury 200% (scores 150%), Doomtree 0 → share (2 + 0) / 2, value (1.5 + 0) / 2.
+    // Taking part earns half a run, how much the other half (everyone is the
+    // assumed G7, whose typical share is the run median here: no rescaling).
+    // Top: Forest Fury 200% → 0.5 + 0.5 × 150% = 125%; Doomtree sat out 0.
     expect(by(top)).toMatchObject({ units: 4, hits: 3 });
     expect(by(top).share).toBeCloseTo(1);
-    expect(by(top).value).toBeCloseTo(0.75);
+    expect(by(top).value).toBeCloseTo((1.25 + 0) / 2);
+    expect(by(top).shareWhenHit).toBeCloseTo(2);
+    expect(sk.scoring.eventParticipationCredit).toBe(0.5);
+    expect(sk.guardsFactors?.events.map((f) => [f.level, f.factor])).toEqual([[7, 1]]);
     // Mid: 100% of the median in both.
     expect(by(mid)).toMatchObject({ units: 4, hits: 4, share: 1, value: 1 });
     // Low: half the median in Forest Fury's three runs, Doomtree sat out.
     expect(by(low).share).toBeCloseTo(0.25);
+    expect(by(low).value).toBeCloseTo((0.5 + 0.5 * 0.5 + 0) / 2);
     expect(by(away)).toMatchObject({ units: 4, hits: 0, value: 0 });
 
     // A normal kingdom has no season events, and its runs count one by one.
     const normal = await report('month', false);
     expect(normal.events.some((e) => e.game)).toBe(false);
     expect(normal.scoring.eventAveraging).toBe('run');
+  });
+
+  it('holds each guards level to what that level typically scores in a Seasonal Kingdom', async () => {
+    const atLevel = (name: string, level: number) => {
+      const id = member(name, '2026-09-01T18:00:00Z');
+      getDb().prepare('UPDATE members SET game_player_id = ? WHERE id = ?').run(9000 + id, id);
+      guardsMap.set(id, { level, asOf: '2026-11-01', firstSeen: '2026-09-01', levelUps: [], t9: false, t9By: null });
+      return id;
+    };
+    const g7 = [atLevel('Seven A', 7), atLevel('Seven B', 7), atLevel('Seven C', 7)];
+    const g8 = [atLevel('Eight A', 8), atLevel('Eight B', 8)];
+    const weakEight = atLevel('Eight C', 8);
+    const nine = atLevel('Nine', 9);
+    chest(g7[0], '2026-09-02', 1);
+    const s = (iso: string) => Date.parse(iso) / 1000;
+    for (const [i, day] of ['2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23'].entries()) {
+      const key = { eventType: 1022, run: 41, occurrence: 500 + i };
+      const at = `${day}T03:58:00Z`;
+      saveEventRun(CLAN, { type: 1022, run: 41, occurrence: 500 + i, state: 1, startsAt: s(`${day}T02:00:00Z`), endsAt: s(`${day}T04:00:00Z`) },
+        { code: 'forest_raid_tournament', title: 'Forest Fury' }, at);
+      const points = new Map<number, number>([...g7.map((id) => [id, 1000] as [number, number]), ...g8.map((id) => [id, 3000] as [number, number]), [weakEight, 1500], [nine, 10_000]]);
+      saveEventStandings(CLAN, key, [...points].map(([id, p]) => ({ playerId: 9000 + id, points: p, rank: 0 })), at);
+      saveEventRead(CLAN, key, { readAt: at, source: 'poll', members: points.size, totalPoints: 0, changed: 0, summonsLeft: null, summonsMax: null, summonsUsed: null, bossId: null });
+    }
+    // Each run's median is 1,500: a G7's 1,000 is 0.67 of it, a G8's 3,000 is 2.
+    const r = await report('month', true);
+    const f = new Map(r.guardsFactors!.events.map((x) => [x.level, x]));
+    expect(f.get(7)!.factor).toBeCloseTo(2 / 3);
+    expect(f.get(8)).toMatchObject({ factor: 2, players: 3, runs: 12, borrowed: false });
+    // One G9 alone can't say what a G9 scores: it borrows the nearest level's.
+    expect(f.get(9)).toMatchObject({ factor: 2, players: 1, borrowed: true });
+    const by = (id: number) => r.members.find((m) => m.memberId === id)!.signals.events;
+    // A G7 at their level's typical scores 100%; the G8 with half a G8's points
+    // scores less, though they have more points than the G7.
+    expect(by(g7[0]).shareWhenHit).toBeCloseTo(1);
+    expect(by(g7[0]).value).toBeCloseTo(1);
+    expect(by(weakEight).shareWhenHit).toBeCloseTo(0.5);
+    expect(by(weakEight).value).toBeCloseTo(0.5 + 0.5 * 0.5);
+    // A normal kingdom keeps the run median for everyone.
+    const normal = await report('month', false);
+    expect(normal.guardsFactors).toBeNull();
+    expect(normal.members.find((m) => m.memberId === g7[0])!.signals.events.units).toBe(0); // no season events there
   });
 
   it('gives a Seasonal Kingdom season-sized timeframes, falling back to its month', async () => {

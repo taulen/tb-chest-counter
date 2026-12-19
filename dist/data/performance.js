@@ -61,6 +61,11 @@ exports.getPerformanceReport = getPerformanceReport;
  *    code: each of their runs is the game's run, on its Clan members tab,
  *    counted only when read in its last minutes (config/season-events.ts).
  *
+ * With `guardsBenchmark` (a Seasonal Kingdom) every run measured against its
+ * median player is rescaled to what the member's guards level typically
+ * scores over the timeframe (guardsFactors in performance-score.ts), and an
+ * event run's score is part taking part (`eventParticipationCredit`).
+ *
  * A unit is "in" a timeframe when it ENDED inside it, and counts for a member
  * only if they were in the clan for the whole of it — so a member who joined
  * mid-week is never held to that week, and the windows need no pro-rating.
@@ -252,7 +257,8 @@ function tinmanUnits(clanId, config, today, windowFrom, members, guards) {
             if (!expected || !(expected > 0))
                 continue;
             const actual = totals.get(m.id) ?? 0;
-            units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, expected), hit: actual >= expected });
+            const tier = levelOn(guards.get(m.id), runFirstDay) ?? config.assumedGuardsLevel;
+            units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, expected), hit: actual >= expected, tier });
             // Only a targeted clan's run is an exception worth naming on the page.
             if (!hasTargets && !byMedian)
                 medianRuns.set(m.id, (medianRuns.get(m.id) ?? 0) + 1);
@@ -260,7 +266,7 @@ function tinmanUnits(clanId, config, today, windowFrom, members, guards) {
     }
     return { units, medianRuns, runs, runsWithTargets };
 }
-async function eventUnits(input, config, today, windowFrom, dataStart, members) {
+async function eventUnits(input, config, today, windowFrom, dataStart, members, guards) {
     const units = new Map(members.map((m) => [m.id, []]));
     const perEvent = [];
     const rollover = input.rolloverUtcHour;
@@ -290,7 +296,8 @@ async function eventUnits(input, config, today, windowFrom, dataStart, members) 
                 if (m.tenureStart > firstDay)
                     continue;
                 const actual = ranked.byMember.get(m.id)?.points ?? 0;
-                units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, typical), hit: actual > 0, group: key });
+                const tier = levelOn(guards.get(m.id), firstDay) ?? config.assumedGuardsLevel;
+                units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, typical), hit: actual > 0, group: key, tier });
             }
         }
         perEvent.push({ key, name: def.name, runs });
@@ -321,7 +328,8 @@ async function eventUnits(input, config, today, windowFrom, dataStart, members) 
                 if (m.tenureStart > firstDay)
                     continue;
                 const actual = ranked.byMember.get(m.id)?.points ?? 0;
-                units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, typical), hit: actual > 0, group: `game:${code}` });
+                const tier = levelOn(guards.get(m.id), firstDay) ?? config.assumedGuardsLevel;
+                units.get(m.id).push({ ratio: (0, performance_score_js_1.unitRatio)(actual, typical), hit: actual > 0, group: `game:${code}`, tier });
             }
         }
         // The game's title, from the clan's newest run of it.
@@ -363,7 +371,10 @@ async function buildReport(input, nowMs) {
             tinmanBenchmark: config.tinmanBenchmark,
             tinmanMedianFallback: config.tinmanMedianFallback,
             eventAveraging: config.eventAveraging,
+            eventParticipationCredit: config.eventParticipationCredit,
+            guardsBenchmark: config.guardsBenchmark,
         },
+        guardsFactors: null,
         members: [],
         tooNew: [],
     };
@@ -389,7 +400,17 @@ async function buildReport(input, nowMs) {
     const weekGoals = goalsForWeeks(input, weeks);
     const weekly = weekUnits(input, config, weeks, weekGoals, eligible, guards);
     const tinman = tinmanUnits(input.clanId, config, today, windowFrom, eligible, guards);
-    const events = await eventUnits(input, config, today, windowFrom, dataStart, eligible);
+    const events = await eventUnits(input, config, today, windowFrom, dataStart, eligible, guards);
+    // Each guards level held to what that level typically scores, wherever a
+    // run is measured against its median player (performance-scoring.ts).
+    let guardsFactorsOut = null;
+    if (config.guardsBenchmark) {
+        const tinmanFactors = config.tinmanBenchmark === 'median' ? (0, performance_score_js_1.guardsFactors)(tinman.units, config.guardsBenchmark) : [];
+        const eventFactors = (0, performance_score_js_1.guardsFactors)(events.units, config.guardsBenchmark);
+        (0, performance_score_js_1.applyGuardsFactors)(tinman.units, tinmanFactors, { hitIsMet: true });
+        (0, performance_score_js_1.applyGuardsFactors)(events.units, eventFactors, { hitIsMet: false });
+        guardsFactorsOut = { tinman: tinmanFactors, events: eventFactors };
+    }
     const members = eligible.map((m) => {
         const signals = (0, performance_score_js_1.summarizeSignals)({
             weeks: weekly.get(m.id) ?? [],
@@ -418,6 +439,7 @@ async function buildReport(input, nowMs) {
         windowDays,
         requiredDays,
         goalSteps: goalStepsOf(weeks, weekGoals),
+        guardsFactors: guardsFactorsOut,
         units: {
             weeks: weeks.length,
             tinmanRuns: tinman.runs,

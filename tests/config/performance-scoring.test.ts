@@ -119,6 +119,17 @@ describe.each([
     expect(['run', 'event']).toContain(C.eventAveraging);
   });
 
+  it('credits taking part with less than a whole run, and asks a guards level for real evidence', () => {
+    // 1 would score every run taken part in the same, however little was done.
+    expect(C.eventParticipationCredit).toBeGreaterThanOrEqual(0);
+    expect(C.eventParticipationCredit).toBeLessThan(1);
+    if (C.guardsBenchmark) {
+      // One player is no level: they'd only ever be compared with themselves.
+      expect(Number.isInteger(C.guardsBenchmark.minPlayers) && C.guardsBenchmark.minPlayers >= 2).toBe(true);
+      expect(Number.isInteger(C.guardsBenchmark.minRuns) && C.guardsBenchmark.minRuns >= C.guardsBenchmark.minPlayers).toBe(true);
+    }
+  });
+
   it('assumes and scales real guards levels only', () => {
     expect(C.assumedGuardsLevel).toBeGreaterThanOrEqual(GUARDS_MIN_LEVEL);
     expect(C.assumedGuardsLevel).toBeLessThanOrEqual(GUARDS_MAX_LEVEL);
@@ -158,6 +169,12 @@ describe('resolvePerformanceConfig', () => {
     expect(sk.eventAveraging).toBe('event');
     expect(DEFAULT_PERFORMANCE_CONFIG.participationGameEvents).toEqual([]);
     expect(DEFAULT_PERFORMANCE_CONFIG.eventAveraging).toBe('run');
+    // Taking part counts most and each guards level is held to its own in an SK;
+    // a normal kingdom is unchanged.
+    expect(sk.eventParticipationCredit).toBe(0.5);
+    expect(sk.guardsBenchmark).not.toBeNull();
+    expect(DEFAULT_PERFORMANCE_CONFIG.eventParticipationCredit).toBe(0);
+    expect(DEFAULT_PERFORMANCE_CONFIG.guardsBenchmark).toBeNull();
   });
 });
 

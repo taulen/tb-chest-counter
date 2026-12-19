@@ -23,6 +23,8 @@ export interface PerformanceUnit {
   credit?: number;
   /** Which event an event run is of, for `eventAveraging: 'event'`. */
   group?: string;
+  /** The member's guards level on the unit's day, for `guardsBenchmark`. */
+  tier?: number;
 }
 
 export interface SignalSummary {
@@ -40,6 +42,11 @@ export interface SignalSummary {
    * as "% of the goal / target / median". Null with no units.
    */
   share: number | null;
+  /**
+   * `share` over the units hit only — for events, how much they scored in the
+   * runs they took part in. Null with none hit.
+   */
+  shareWhenHit: number | null;
   /** Has enough units (config.minUnits) to count toward the score. */
   counted: boolean;
 }
@@ -99,12 +106,14 @@ function summarize(
 ): SignalSummary {
   const any = units.length > 0;
   const avg = byGroup ? meanOfGroups : mean;
+  const hit = units.filter((u) => u.hit);
   return {
     units: units.length,
-    hits: units.filter((u) => u.hit).length,
+    hits: hit.length,
     near: units.filter((u) => !u.hit && creditOf(u) > 0).length,
     value: any ? avg(units, value) : null,
     share: any ? avg(units, (u) => u.ratio) : null,
+    shareWhenHit: hit.length ? avg(hit, (u) => u.ratio) : null,
     counted: units.length >= minUnits && any,
   };
 }
@@ -112,7 +121,8 @@ function summarize(
 /**
  * Every signal for one member from their units. Weeks feed two signals: how
  * often the goal was reached (goalHits) and by how much (goalPoints). Event
- * runs are averaged per event first under `eventAveraging: 'event'`.
+ * runs are averaged per event first under `eventAveraging: 'event'`, and
+ * taking part earns `eventParticipationCredit` of a run, how much the rest.
  */
 export function summarizeSignals(
   units: { weeks: PerformanceUnit[]; tinman: PerformanceUnit[]; events: PerformanceUnit[] },
@@ -123,8 +133,91 @@ export function summarizeSignals(
     goalHits: summarize(units.weeks, creditOf, config.minUnits.goalHits),
     goalPoints: summarize(units.weeks, scored, config.minUnits.goalPoints),
     tinman: summarize(units.tinman, scored, config.minUnits.tinman),
-    events: summarize(units.events, scored, config.minUnits.events, config.eventAveraging === 'event'),
+    events: summarize(units.events, eventScore(config), config.minUnits.events, config.eventAveraging === 'event'),
   };
+}
+
+/**
+ * One event run's score: 0 sat out; taken part, `eventParticipationCredit`
+ * for being there and the rest for how much (its share on the curve).
+ */
+export function eventScore(
+  config: Pick<PerformanceConfig, 'overCurve' | 'ratioCap' | 'eventParticipationCredit'>,
+): (u: PerformanceUnit) => number {
+  const c = config.eventParticipationCredit;
+  return (u) => (u.hit ? c + (1 - c) * scoredRatio(u.ratio, config) : 0);
+}
+
+/** A guards level's typical share of the run median over a timeframe's runs (guardsBenchmark). */
+export interface GuardsFactor {
+  level: number;
+  factor: number;
+  /** Members at the level, and their runs taken part in, the factor is from. */
+  players: number;
+  runs: number;
+  /** Too few of its own: the nearest level's factor. */
+  borrowed: boolean;
+}
+
+/**
+ * Each guards level's typical share of the run median: the median of its
+ * members' ratios in the runs they took part in (`tier` on each unit). A
+ * level with fewer than `minPlayers` members or `minRuns` such runs borrows
+ * the nearest level's that has them (a tie: the lower). Empty when no level
+ * has enough: then nobody is rescaled.
+ */
+export function guardsFactors(
+  units: ReadonlyMap<number, readonly PerformanceUnit[]>,
+  opts: { minPlayers: number; minRuns: number },
+): GuardsFactor[] {
+  const byLevel = new Map<number, { ratios: number[]; players: Set<number> }>();
+  for (const [memberId, list] of units) {
+    for (const u of list) {
+      if (!u.hit || u.tier === undefined) continue;
+      let l = byLevel.get(u.tier);
+      if (!l) byLevel.set(u.tier, (l = { ratios: [], players: new Set() }));
+      l.ratios.push(u.ratio);
+      l.players.add(memberId);
+    }
+  }
+  const own = new Map<number, number>();
+  for (const [level, l] of byLevel) {
+    if (l.players.size >= opts.minPlayers && l.ratios.length >= opts.minRuns) own.set(level, median(l.ratios)!);
+  }
+  if (!own.size) return [];
+  const qualified = [...own.keys()].sort((a, b) => a - b);
+  const levels = [...new Set([...byLevel.keys(), ...[...units.values()].flatMap((l) => l.flatMap((u) => (u.tier === undefined ? [] : [u.tier])))])]
+    .sort((a, b) => a - b);
+  return levels.map((level) => {
+    const l = byLevel.get(level);
+    const from = own.has(level)
+      ? level
+      : qualified.reduce((best, q) => (Math.abs(q - level) < Math.abs(best - level) ? q : best), qualified[0]);
+    return { level, factor: own.get(from)!, players: l?.players.size ?? 0, runs: l?.ratios.length ?? 0, borrowed: from !== level };
+  });
+}
+
+/**
+ * Rescale every unit to its guards level's factor: a ratio to the run median
+ * becomes a ratio to what the level typically scores. `hitIsMet`: the unit's
+ * hit means "met its expectation" (Tin Man), so it follows the new ratio; an
+ * event's hit is taking part and stays.
+ */
+export function applyGuardsFactors(
+  units: ReadonlyMap<number, PerformanceUnit[]>,
+  factors: readonly GuardsFactor[],
+  opts: { hitIsMet: boolean },
+): void {
+  if (!factors.length) return;
+  const byLevel = new Map(factors.map((f) => [f.level, f.factor]));
+  for (const list of units.values()) {
+    for (const u of list) {
+      const f = u.tier === undefined ? undefined : byLevel.get(u.tier);
+      if (!f || !(f > 0)) continue;
+      u.ratio /= f;
+      if (opts.hitIsMet) u.hit = u.ratio >= 1;
+    }
+  }
 }
 
 /**
