@@ -666,6 +666,15 @@ export function* rawSnapshotsOldestFirst(clanId: number, kind: string): Generato
   }
 }
 
+/** The newest archived raw reply of one kind and ref for the clan, or null. Body as archived. */
+export function latestRawSnapshot(clanId: number, kind: string, refId: number): { capturedAt: string; body: unknown } | null {
+  const row = getDb().prepare(
+    `SELECT captured_at AS capturedAt, payload FROM game_raw_snapshots
+      WHERE clan_id = ? AND kind = ? AND ref_id = ? ORDER BY captured_at DESC LIMIT 1`,
+  ).get(clanId, kind, refId) as { capturedAt: string; payload: Buffer } | undefined;
+  return row ? { capturedAt: row.capturedAt, body: JSON.parse(gunzipSync(row.payload).toString('utf8')) } : null;
+}
+
 /** Players of this clan with any captain stored (v108) — the rest are read once more to backfill. */
 export function playersWithCaptains(clanId: number): Set<number> {
   return new Set(

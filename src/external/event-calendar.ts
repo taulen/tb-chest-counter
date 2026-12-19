@@ -67,7 +67,11 @@ import { EVENT_CATALOG, getEventDef, isRollingEvent } from '../config/event-cata
 import { getFirstCompletedAtOrAfter } from '../data/repositories/session-repo.js';
 import { getEventDataStart } from '../data/repositories/event-repo.js';
 import { clanCalendarRealm, listClans, type CalendarRealm } from '../data/repositories/clan-repo.js';
-import { listRunSpansByCode } from '../data/repositories/game-event-repo.js';
+import { listRunSpansByCode, listRunsByCode } from '../data/repositories/game-event-repo.js';
+import { latestRawSnapshot } from '../data/repositories/game-protocol-repo.js';
+import { parseEventList } from '../game-protocol/messages.js';
+import type { Frame } from '../game-protocol/codec.js';
+import { cached } from '../utils/ttl-cache.js';
 import {
   listArchivedRuns,
   listCorrections,
@@ -720,6 +724,48 @@ function dataFloorMs(eventKey: string, clanId?: number): number {
   return Number.isFinite(ms) ? ms : Date.now();
 }
 
+/** The game's event list's "open until" for a run that isn't on: it is the next run's start. */
+const OPEN_ENDED = 4294967295;
+
+/**
+ * The next run of an event timed by the game (not a battle pass), from the
+ * newest event list a scan stored (24001, every scan, game_raw_snapshots
+ * `event_list`): between two runs the game lists the event as not running
+ * (state 2) until the instant the next one opens — its end is the next
+ * start. Checked on SK7's stored lists, Dec 8–17 2026: 72 of 76 matched the
+ * next run's start to the second; the other 4 were runs no scan saw. Null
+ * when no list says (no scan yet, or the run is on).
+ */
+function nextGameRun(code: string, clanId: number | undefined, nowMs: number): EventOccurrence | null {
+  if (clanId == null) return null;
+  const runs = listRunsByCode(clanId, code);
+  if (!runs.length) return null;
+  const keys = new Set(runs.map((r) => `${r.eventType},${r.run}`));
+  const list = cached(`gameEventList:${clanId}`, 60_000, () => {
+    const snap = latestRawSnapshot(clanId, 'event_list', 0);
+    return snap ? parseEventList({ body: snap.body } as Frame) : [];
+  });
+  const nowSec = nowMs / 1000;
+  const startSec = list
+    .filter((e) => e.state !== 1 && keys.has(`${e.type},${e.run}`) && e.endsAt !== null && e.endsAt < OPEN_ENDED && e.endsAt > nowSec)
+    .map((e) => e.endsAt!)
+    .sort((a, b) => a - b)[0];
+  if (startSec === undefined) return null;
+  // As long as its last run (2 hours for the Seasonal Kingdom's events).
+  const last = runs[0];
+  const length = last.startsAt !== null && last.endsAt !== null ? (last.endsAt - last.startsAt) : 7200;
+  const start = startSec * 1000;
+  const end = start + Math.max(Math.round(length / 3600), 1) * 3600_000;
+  return {
+    from: new Date(start).toISOString(),
+    to: new Date(end).toISOString(),
+    resetAt: new Date(end).toISOString(),
+    label: labelFor(start, end),
+    isCurrent: false,
+    estimated: false,
+  };
+}
+
 /**
  * Schedule tag for an event: its next UPCOMING occurrence (earliest run that
  * hasn't started yet) and whether one is running right now. Feed-driven — for
@@ -752,7 +798,10 @@ export async function getEventSchedule(
   if (def?.gameEventCode) {
     const now = Date.now();
     const current = gameRunGroups(def.gameEventCode, clanId).find((g) => g.start <= now && now < g.end);
-    if (!def.battlePass) return { next: null, live: !!current, cycleEndsAt: null };
+    if (!def.battlePass) {
+      const next = current ? null : nextGameRun(def.gameEventCode, clanId, now);
+      return { next, live: !!current, cycleEndsAt: null };
+    }
     return { next: null, live: false, cycleEndsAt: current ? new Date(current.end).toISOString() : null };
   }
   const groups = await groupsFor(eventKey, realmFor(clanId));

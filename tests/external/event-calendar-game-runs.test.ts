@@ -25,6 +25,11 @@ vi.mock('../../src/data/repositories/clan-repo.js', () => ({
 }));
 vi.mock('../../src/data/repositories/game-event-repo.js', () => ({
   listRunSpansByCode: vi.fn(() => []),
+  listRunsByCode: vi.fn(() => []),
+}));
+// The newest event list a scan stored (24001): `[[[[type, run], occurrence, state, endsAt, …, startsAt]]]`.
+vi.mock('../../src/data/repositories/game-protocol-repo.js', () => ({
+  latestRawSnapshot: vi.fn(() => null),
 }));
 
 const sec = (iso: string) => Date.parse(iso) / 1000;
@@ -43,6 +48,14 @@ const DOOMTREE = [
   { startsAt: sec('2026-12-19T10:00:02Z'), endsAt: sec('2026-12-19T12:00:00Z') },
 ];
 
+// SK7's stored list after the Dec 19 10:00 run: Doomtree waits (state 2) from
+// that run's end until the next opens, Dec 20 14:00; Forest Blade (1025, 13) is on.
+const EVENT_LIST = [[[
+  [[1025, 5], 362, 2, sec('2026-12-20T14:00:00Z'), 0, 0, 0, sec('2026-12-19T12:00:00Z')],
+  [[1025, 13], 221, 1, sec('2026-12-19T16:00:00Z'), 0, 0, 0, sec('2026-12-19T14:00:04Z')],
+  [[1016, 6], 0, 2, 4294967295, 0, 0, 0, sec('2024-11-13T10:11:13Z')],
+]]];
+
 async function load(now: string) {
   vi.resetModules();
   vi.useFakeTimers();
@@ -51,6 +64,12 @@ async function load(now: string) {
   const runs = await import('../../src/data/repositories/game-event-repo.js');
   vi.mocked(runs.listRunSpansByCode).mockImplementation((clanId: number, code: string) =>
     (clanId !== 5 ? [] : code === 'battle_pass_forest' ? RUNS : code === 'sk3_raid_epic' ? DOOMTREE : []));
+  vi.mocked(runs.listRunsByCode).mockImplementation((clanId: number, code: string) =>
+    (clanId === 5 && code === 'sk3_raid_epic'
+      ? [...DOOMTREE].reverse().map((r, i) => ({ eventType: 1025, run: 5, occurrence: 362 - i, code, title: 'Doomtree Invasion', ...r, firstSeen: '', lastRead: '' }))
+      : []));
+  const raw = await import('../../src/data/repositories/game-protocol-repo.js');
+  vi.mocked(raw.latestRawSnapshot).mockImplementation((clanId: number) => (clanId === 5 ? { capturedAt: now, body: EVENT_LIST } : null));
   return import('../../src/external/event-calendar.js');
 }
 
@@ -113,9 +132,22 @@ describe("a Seasonal Kingdom's 2-hour events (Doomtree Invasion)", () => {
     expect(await cal.getEventSchedule('doomtree-invasion', 5)).toEqual({ next: null, live: true, cycleEndsAt: null });
   });
 
-  it('are not live between runs, and nothing says when the next one is', async () => {
+  it('between runs, say when the next opens: the game lists the event as waiting until then', async () => {
     const cal = await load('2026-12-19T13:00:00Z');
-    expect(await cal.getEventSchedule('doomtree-invasion', 5)).toEqual({ next: null, live: false, cycleEndsAt: null });
+    expect(await cal.getEventSchedule('doomtree-invasion', 5)).toEqual({
+      next: {
+        from: '2026-12-20T14:00:00.000Z', to: '2026-12-20T16:00:00.000Z', resetAt: '2026-12-20T16:00:00.000Z',
+        label: 'Dec 20 14:00 UTC', isCurrent: false, estimated: false,
+      },
+      live: false,
+      cycleEndsAt: null,
+    });
     expect((await cal.getEventOccurrences('doomtree-invasion', 5)).every((o) => !o.isCurrent)).toBe(true);
+  });
+
+  it('know no next run once the listed start has passed, nor for a clan with no list', async () => {
+    const cal = await load('2026-12-20T15:00:00Z');
+    expect((await cal.getEventSchedule('doomtree-invasion', 5)).next).toBeNull();
+    expect((await cal.getEventSchedule('doomtree-invasion', 2)).next).toBeNull();
   });
 });

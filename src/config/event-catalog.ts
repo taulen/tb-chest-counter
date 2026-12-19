@@ -186,9 +186,11 @@ export interface EventDefinition {
    * back, so the feed's touching "Day i/7" rows fuse into one season-long
    * run, and a `cycle` anchor would have to move every season; the Seasonal
    * Kingdom's 2-hour hunts and tournaments (Doomtree Invasion, Forest Fury …)
-   * aren't in the feed at all. A run the game hasn't opened yet isn't known,
-   * so the tab never says when the next one is. Set at most one of `cycle`,
-   * `gameEventCode` and `calendarNames`.
+   * aren't in the feed at all (nor on tbclanportal's SK calendar page). The
+   * next run comes from the game's own event list instead: between runs it
+   * lists the event as waiting until the next one opens (event-calendar.ts
+   * nextGameRun). Set at most one of `cycle`, `gameEventCode` and
+   * `calendarNames`.
    */
   gameEventCode?: string;
   /**

@@ -26,6 +26,7 @@ exports.saveCaptainEquipment = saveCaptainEquipment;
 exports.getParseMarker = getParseMarker;
 exports.setParseMarker = setParseMarker;
 exports.rawSnapshotsOldestFirst = rawSnapshotsOldestFirst;
+exports.latestRawSnapshot = latestRawSnapshot;
 exports.playersWithCaptains = playersWithCaptains;
 exports.citySnapshotPlayers = citySnapshotPlayers;
 exports.cityChangedSinceRead = cityChangedSinceRead;
@@ -581,6 +582,12 @@ function* rawSnapshotsOldestFirst(clanId, kind) {
         if (row)
             yield { refId: k.refId, gameDate: k.gameDate, capturedAt: k.capturedAt, body: JSON.parse((0, zlib_1.gunzipSync)(row.payload).toString('utf8')) };
     }
+}
+/** The newest archived raw reply of one kind and ref for the clan, or null. Body as archived. */
+function latestRawSnapshot(clanId, kind, refId) {
+    const row = (0, database_js_1.getDb)().prepare(`SELECT captured_at AS capturedAt, payload FROM game_raw_snapshots
+      WHERE clan_id = ? AND kind = ? AND ref_id = ? ORDER BY captured_at DESC LIMIT 1`).get(clanId, kind, refId);
+    return row ? { capturedAt: row.capturedAt, body: JSON.parse((0, zlib_1.gunzipSync)(row.payload).toString('utf8')) } : null;
 }
 /** Players of this clan with any captain stored (v108) — the rest are read once more to backfill. */
 function playersWithCaptains(clanId) {
