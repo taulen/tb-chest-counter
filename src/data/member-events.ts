@@ -21,11 +21,13 @@
  * event-scores.ts); every other event by the game's standings for the run
  * (game-event-ranking.ts: its Clan members tab, or the epic events' result
  * from the journal, Dec 2026). A run without one falls back to the chest
- * ranking. Ancients' scores have their own card (Tin Man scores), so its row
- * stays on chests.
+ * ranking. Ancients is ranked by its Tin Man scores too (Dec 19 2026, the
+ * user: the game's numbers everywhere) — filed under the run's Tinman day,
+ * which may be the second day of its window (Ancients' Treasure comes first).
  */
 import { getEventCatalogSummary, getEventDef } from '../config/event-catalog.js';
 import * as eventRepo from './repositories/event-repo.js';
+import { loadConfig } from '../config/index.js';
 import * as tinmanRepo from './repositories/tinman-repo.js';
 import { eventScoreDates, getEventScores, type ScoreEventKey } from './event-scores.js';
 import { gameRunRanking } from './game-event-ranking.js';
@@ -132,8 +134,8 @@ export function rankedRun(key: string, clanId: number, from: string, to: string)
 
 type RunWindow = Omit<MemberEventRun, 'points' | 'chests' | 'source' | 'rank' | 'participants' | 'chestPoints'>;
 
-/** Events ranked by their own scores on the profile (see the file header). */
-const SCORE_RANKING_EVENTS: ReadonlySet<string> = new Set<ScoreEventKey>(['olympus', 'ragnarok', 'dark-omens']);
+/** Events ranked by their own scores (see the file header). */
+const SCORE_RANKING_EVENTS: ReadonlySet<string> = new Set<ScoreEventKey>(['ancients', 'olympus', 'ragnarok', 'dark-omens']);
 /** Scored runs looked up per event: far more than the recent runs shown. */
 const SCORE_DATES_LOOKUP = 30;
 
@@ -155,21 +157,30 @@ export interface EventRunRanking {
  * profile's Events card and the Performance page's event runs.
  */
 export function eventRunRanking(key: string, clanId: number, w: { from: string; to: string; runDay: string }): EventRunRanking {
-  if (isScoreRankingEvent(key) && eventScoreDates(clanId, key, SCORE_DATES_LOOKUP).includes(w.runDay)) {
+  // The scored day in the window: its first day, or (Ancients) its Tinman day.
+  const scoredDay = isScoreRankingEvent(key) ? scoredDayIn(clanId, key, w) : null;
+  if (scoredDay && isScoreRankingEvent(key)) {
     // The game's table, or pasted before it was read; players in ranking order.
-    const players = getEventScores(clanId, key, w.runDay).players;
+    const players = getEventScores(clanId, key, scoredDay).players;
     const byMember = new Map<number, { rank: number; points: number }>();
     players.forEach((p, i) => {
       if (p.memberId !== null && !byMember.has(p.memberId)) byMember.set(p.memberId, { rank: i + 1, points: p.total });
     });
     return { byMember, participants: players.length, source: 'scores' };
   }
-  if (key !== 'ancients') {
+  // The other events: the game's standings for the run (no scores of their own).
+  if (!isScoreRankingEvent(key)) {
     const game = gameRunRanking(clanId, key, w.from, w.to);
     if (game) return { ...game, source: 'scores' };
   }
   const chests = rankedRun(key, clanId, w.from, w.to);
   return { byMember: chests.byMember, participants: chests.participants, source: 'chests' };
+}
+
+/** The newest game day with scores inside the run window [runDay, its last day], or null. */
+function scoredDayIn(clanId: number, key: ScoreEventKey, w: { to: string; runDay: string }): string | null {
+  const lastDay = gameDateFor(Date.parse(w.to) - 1, loadConfig().gameDayRolloverUtcHour);
+  return eventScoreDates(clanId, key, SCORE_DATES_LOOKUP).find((d) => d >= w.runDay && d <= lastDay) ?? null;
 }
 
 async function runWindows(

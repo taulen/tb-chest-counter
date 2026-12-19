@@ -27,6 +27,8 @@ An event's own scores, from the game: Rise of the Ancients per summon, and Trial
 
 [tinman-scores.js](../src/web/public/pages/tinman-scores.js). Every event's sentences are shared per kind: Ancients has its own, `dayEvent()` builds Olympus, Ragnarok and Dark Omens', so only the name and the API differ. Dark Omens' card holds its three rankings (below); the Essence column under *Participants* is the Omen Essence the scans saw donated (resource tracking). All of it feeds Tools → Rewards ([rewards-tool.md](rewards-tool.md)). Adding another scored event means a builder, its key in `SCORE_EVENTS` (tinman-repo.ts), `SCORES_EVENT_KEYS` (events.js), the occurrences route in api.ts and the mount loop in server.ts.
 
+Since Dec 19 2026 the card is the event tab's one table (user: chests were only ever the proof of taking part): events.js hands it the run's chests (`opts.chests`) and the roster (`opts.members`), and it shows one **Chests** column (every chest of the run, Vault and Golden Guardian included; the split per chest in the tooltip), the members with chests but no score after the ranked rows, and **Did not participate** under it (`opts.idleEl`). The page's Participants and Total Points tiles come from it (`opts.onSummary`), never the site's chest points. A run without scores (All time, or older than the reads) shows the chest table instead; there is no separate Participants view any more (Ancients keeps Vaults and Hits).
+
 ## Olympus from the game
 
 Since Nov 24 2026 the Olympus card fills itself for every run ([olympus-game.ts](../src/data/olympus-game.ts), protocol in [game-protocol.md](game-protocol.md#trials-of-olympus-v136)), marked **From the game**. The card shows:

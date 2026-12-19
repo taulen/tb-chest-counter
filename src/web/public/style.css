@@ -10251,6 +10251,8 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 
 .tinman-table { table-layout: fixed; }
 .tinman-table .col-played { width: 80px; }
+/* The run's chests beside the scores (events.js passes them): one column. */
+.tinman-table .col-chests { width: 80px; }
 .tinman-table th.num, .tinman-table td.num { text-align: right; }
 .tinman-col-sub { display: block; font-size: 9.5px; font-weight: 500; letter-spacing: 0.02em; text-transform: none; color: var(--text-muted); }
 .tinman-missing-col { background: var(--subtle-bg); }

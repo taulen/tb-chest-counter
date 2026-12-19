@@ -133,8 +133,17 @@ describe('a run the game ranked (Dec 2026)', () => {
     const r = eventRunRanking('doomsday', CLAN, { from: '2026-12-17T17:00:00Z', to: '2026-12-18T17:00:00Z', runDay: '2026-12-17' });
     expect(r.source).toBe('scores');
     expect(r.byMember.get(dragonfly)).toEqual({ rank: 1, points: 13_134_975 });
-    // Ancients keeps its chests here: its scores have the Tin Man card and signal.
-    expect(eventRunRanking('ancients', CLAN, { from: '2026-12-17T17:00:00Z', to: '2026-12-18T17:00:00Z', runDay: '2026-12-17' }).source).toBe('chests');
+  });
+
+  it('ranks an Ancients run by its Tin Man scores, filed under its second day (Ancients\' Treasure comes first)', () => {
+    const ace = member('Ace');
+    insertPastedRound({ clanId: CLAN, date: '2026-12-01', summon: 1, eventKey: 'ancients', rows: [['Bolt', 900_000], ['Ace', 1_200_000]] });
+    const window = { from: '2026-11-30T17:00:00Z', to: '2026-12-02T17:00:00Z', runDay: '2026-11-30' };
+    const r = eventRunRanking('ancients', CLAN, window);
+    expect(r.source).toBe('scores');
+    expect(r.byMember.get(ace)).toEqual({ rank: 1, points: 1_200_000 });
+    // A window holding no scored day stays on chests.
+    expect(eventRunRanking('ancients', CLAN, { from: '2026-12-05T17:00:00Z', to: '2026-12-07T17:00:00Z', runDay: '2026-12-05' }).source).toBe('chests');
   });
 
   it('keeps chests for a run whose game list was cut at its top 1,000 (a normal kingdom): a missing member may have played', () => {

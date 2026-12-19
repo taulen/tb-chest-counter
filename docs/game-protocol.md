@@ -1529,12 +1529,14 @@ its type); Olympus's overall ranking keeps the code `multistage` and each stage
 is its own event by title (`multistage.trial-of-the-chimera`), since they share
 it.
 
-Shown: on an event's tab without a scores card (Ancients, Olympus, Ragnarok
-and Dark Omens show their per-summon / per-day table instead,
-[tinman-scores.md](tinman-scores.md); pasting was removed Nov 25 2026), **the
-participants table is the game's ranking** when one run is on screen and the
-game has points for it (Dec 19 2026, user: chests were only ever the proof of
-taking part): Rank, Player, the event's Points, Place (a run read from the
+Shown: **an event's tab is one table, the game's ranking with each member's
+chests beside it** (Dec 19 2026, user: chests were only ever the proof of
+taking part). Ancients, Olympus, Ragnarok and Dark Omens: their per-summon /
+per-day scores card with a Chests column (every chest of the run, the split
+per chest in its tooltip), members with chests but no score after, "Did not
+participate" under it, the tiles' participants and points from the scores
+([tinman-scores.md](tinman-scores.md#the-card)). Every other event, when one
+run is on screen and the game has points for it: Rank, Player, the event's Points, Place (a run read from the
 journal, [below](#tournament-results)), the change against the event's run
 before (once the run is over; `previousRunPoints`), then the chest columns and
 their count — none of the site's chest points; members with chests but no
@@ -1787,8 +1789,11 @@ whether an account that never plays gets them is still open.
 Used site-wide since Dec 19 2026: the profile's Events card and the
 Performance page rank a run by the event's own result
 (member-events.ts `eventRunRanking`: scores for Olympus, Ragnarok, Dark
-Omens; the game's standings for the others but Ancients; else chests), and
-the event tab's run-over-run chart counts chests, not the site's points.
+Omens and Ancients — its Tinman day; the game's standings for the others;
+else chests), and the event tab's run-over-run chart and By-level card count
+chests, not the site's points. Armageddon and Shadow Invasion got tabs
+(catalog entries without chest rules: their squads drop no chest of their
+own), the game's ranking alone.
 
 Shown on the event's tab (above) and Events → In-game rankings (`?run=`):
 the clan rank, points, **place of the division** ("#31 of 384"), the change

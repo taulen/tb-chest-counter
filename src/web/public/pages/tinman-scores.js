@@ -13,6 +13,13 @@
 // with the selected run; this module owns its card, state and repaints, and
 // keeps the run's data cached so a sort or page change on the events table
 // doesn't refetch it.
+//
+// It is the event tab's one table (Dec 19 2026, the user: chests were only the
+// proof of taking part): the game's ranking with each member's chest counts
+// beside it (opts.chests), members with chests but no score after the ranked
+// ones, and the members with neither in a "Did not participate" fold
+// (opts.idleEl). The page's tiles take their participants and points from here
+// (opts.onSummary) — never the site's chest points.
 
 import { api, apiPut, apiDelete } from '../lib/api.js';
 import { esc, memberLink, notify, confirmDialog, formatDate, formatRelativeTime } from '../lib/ui.js';
@@ -117,6 +124,15 @@ let belowEl = null;
 let belowOpen = false;
 /** Olympus from the game: which points the day columns show — 'olympus' (the event's ranking) or 'stage' (each day's stage ranking). */
 let measure = 'olympus';
+/** The run's chests from the page: { columns: [{ key, label }], byMember: Map<memberId, { name, counts, total }> }, or null. */
+let chestsInfo = null;
+/** The clan's active members (the page's), for "Did not participate". */
+let roster = [];
+/** Where "Did not participate" goes, and whether it is open. */
+let idleEl = null;
+let idleOpen = false;
+/** Told the run's participants and points on every paint (the page's tiles). */
+let onSummary = null;
 
 /** Olympus from the game with both measures: the one shown. */
 function stageMeasure() {
@@ -162,6 +178,10 @@ export async function mountTinmanScores(el, opts) {
   if (!el) return;
   mountEl = el;
   belowEl = opts.belowEl || null;
+  chestsInfo = opts.chests || null;
+  roster = Array.isArray(opts.members) ? opts.members : [];
+  idleEl = opts.idleEl || null;
+  onSummary = typeof opts.onSummary === 'function' ? opts.onSummary : null;
   const event = EVENTS[opts.event] ? opts.event : 'ancients';
   if (event !== eventKey) {
     // Another event's card: nothing of the last one carries over.
@@ -183,6 +203,7 @@ export async function mountTinmanScores(el, opts) {
   }
   if (requested === 'all') {
     if (belowEl) belowEl.innerHTML = '';
+    if (idleEl) idleEl.innerHTML = '';
     el.innerHTML = cardHtml(`<p class="muted-copy tinman-note">${L.allNote()}</p>`, '');
     return;
   }
@@ -286,11 +307,66 @@ function summonColumns() {
   return cols;
 }
 
+// ─── Chests beside the ranking ───────────────────────────────────
+
+function chestColumns() {
+  return Array.isArray(chestsInfo?.columns) ? chestsInfo.columns : [];
+}
+
+/** A row's chests in the run (none for a player not on the roster). */
+function chestsOf(p) {
+  return (p.memberId && chestsInfo?.byMember?.get(p.memberId)) || null;
+}
+
+/** Members with chests in the run but no line in the ranking: after the ranked rows, unranked. */
+function chestOnlyRows() {
+  if (!chestsInfo?.byMember) return [];
+  const ranked = new Set((data?.players || []).map((p) => p.memberId).filter(Boolean));
+  const rows = [];
+  for (const [memberId, c] of chestsInfo.byMember) {
+    if (ranked.has(memberId) || !(c.total > 0)) continue;
+    rows.push({ memberId, name: c.name, rawName: c.name, total: 0, perSummon: {}, played: 0, chestOnly: true });
+  }
+  return rows;
+}
+
+/** Who took part (points in the ranking shown, or chests) and the run's points, for the page's tiles. */
+function summary() {
+  const players = data?.players || [];
+  const scored = players.filter((p) => measured(p).total > 0);
+  const ids = new Set([...scored.map((p) => p.memberId).filter(Boolean), ...chestOnlyRows().map((p) => p.memberId)]);
+  const unlinked = scored.filter((p) => !p.memberId).length;
+  return { participants: ids.size + unlinked, points: scored.reduce((sum, p) => sum + measured(p).total, 0) };
+}
+
+/** "Did not participate": active members with neither points in the ranking shown nor chests. */
+function paintIdle() {
+  if (!idleEl) return;
+  if (!roster.length) { idleEl.innerHTML = ''; return; }
+  const took = new Set([
+    ...(data?.players || []).filter((p) => measured(p).total > 0).map((p) => p.memberId).filter(Boolean),
+    ...chestOnlyRows().map((p) => p.memberId),
+  ]);
+  const idle = roster.filter((m) => !took.has(m.id));
+  const body = idle.length
+    ? `<div class="events-np-list">${idle.map((m) => `<span class="events-np-item">${memberLink(m.id, m.name)}</span>`).join('')}</div>`
+    : `<p class="empty-state">${t('Every active member participated.')}</p>`;
+  idleEl.innerHTML = `
+    <details class="card card-collapsible" data-section-key="events-nonparticipants"${idleOpen ? ' open' : ''}>
+      <summary class="card-header"><h2>${t('Did not participate ({count})', { count: idle.length })}</h2></summary>
+      <div class="card-body">${body}</div>
+    </details>`;
+  const d = idleEl.querySelector('details');
+  if (d) d.addEventListener('toggle', () => { idleOpen = d.open; });
+}
+
 function sortedPlayers(cols) {
   const players = [...(data?.players || [])];
   // Server order: total desc — Olympus points; the stage points rank on their own.
   if ((stageMeasure() && data.game.olympusPoints) || dayMeasureKey()) players.sort((a, b) => measured(b).total - measured(a).total || a.name.localeCompare(b.name));
   players.forEach((p, i) => { p._rank = i + 1; });
+  // Members with chests but no score: no rank, after everyone ranked.
+  for (const r of chestOnlyRows()) { r._rank = null; players.push(r); }
   // A summon column that no longer exists (another run) sorts by total instead.
   const key = sort.key.startsWith('s:') && !cols.some((c) => c.uploaded && `s:${c.summon}` === sort.key)
     ? 'total'
@@ -299,7 +375,8 @@ function sortedPlayers(cols) {
   const val = (p) => {
     const m = measured(p);
     if (key === 'name') return p.name.toLowerCase();
-    if (key === 'rank') return p._rank;
+    if (key === 'rank') return p._rank ?? Number.MAX_SAFE_INTEGER;
+    if (key === 'chests') return chestsOf(p)?.total || 0;
     if (key === 'played') return m.played;
     if (key === 'tier') return Number(tierOf(p).key.slice(1)) - (tierOf(p).assumed ? 0.5 : 0);
     if (key === 'pct') {
@@ -313,12 +390,13 @@ function sortedPlayers(cols) {
     }
     return m.total;
   };
+  const order = (p) => p._rank ?? Number.MAX_SAFE_INTEGER;
   players.sort((a, b) => {
     const av = val(a);
     const bv = val(b);
     if (av < bv) return -1 * mul;
     if (av > bv) return 1 * mul;
-    return a._rank - b._rank;
+    return order(a) - order(b);
   });
   return players;
 }
@@ -344,10 +422,12 @@ function paint() {
     ${targetsOpen && admin && L.hasTargets ? targetsPanelHtml() : ''}
     ${data.game ? gameStripHtml() : summonsStripHtml()}
     ${L.hasTargets ? targetsStripHtml(admin) : ''}
-    ${data.players.length ? tableHtml(cols) : `<p class="muted-copy tinman-note">${L.empty()}</p>`}`;
+    ${data.players.length || chestOnlyRows().length ? tableHtml(cols) : `<p class="muted-copy tinman-note">${L.empty()}</p>`}`;
   mountEl.innerHTML = cardHtml(body, actions);
   wire();
   paintBelow();
+  paintIdle();
+  if (onSummary) onSummary(summary());
 }
 
 // ─── Targets ─────────────────────────────────────────────────────
@@ -655,7 +735,20 @@ function tableHtml(cols) {
     return th(`s:${c.summon}`, `${sLabel(c.summon)}${covers}`, 'num', title);
   }).join('');
 
+  // One Chests column — every chest of the run — with the split per chest in
+  // its tooltip: a column per chest crowded the per-summon columns out.
+  const chestCols = chestColumns();
+  const chestCells = (p) => {
+    if (!chestCols.length) return '';
+    const c = chestsOf(p);
+    const total = c?.total || 0;
+    if (!total) return `<td class="num" data-label="${t('Chests')}"><span class="events-zero">—</span></td>`;
+    const split = chestCols.filter((col) => (c.counts?.[col.key] || 0) > 0)
+      .map((col) => `${tGame(col.label)}: ${c.counts[col.key].toLocaleString()}`).join(' · ');
+    return `<td class="num" data-label="${t('Chests')}" title="${esc(split)}">${total.toLocaleString()}</td>`;
+  };
   const body = rows.map((p) => {
+    if (p.chestOnly) return chestOnlyRowHtml(p, cols, chestCells(p));
     // A game player with no member yet is still a real player, not an unread paste.
     const nameHtml = p.memberId
       ? memberLink(p.memberId, p.name)
@@ -707,6 +800,7 @@ function tableHtml(cols) {
       <td class="num ${expected !== null ? goalStatusClassFor(p.total, expected) : ''}" data-role="metric" data-label="${t('Total')}" title="${esc(totalTitle)}">${expected !== null ? goalCellContentHtml(p.total, expected, `<strong>${formatCompact(p.total)}</strong>`) : `<strong>${formatCompact(m.total)}</strong>`}</td>
       ${L.hasTargets ? targetCell : ''}
       <td class="num" data-role="hidden">${m.played}</td>
+      ${chestCells(p)}
     </tr>`;
   }).join('');
 
@@ -722,7 +816,7 @@ function tableHtml(cols) {
     <div class="card-body">
       <div class="events-scroll">
         <table class="table-responsive tinman-table">
-          <colgroup><col class="col-rank"><col class="col-member">${L.hasTargets ? '<col class="col-tier">' : ''}${cols.map(() => '<col class="col-num">').join('')}<col class="col-num">${L.hasTargets ? '<col class="col-num">' : ''}<col class="col-played"></colgroup>
+          <colgroup><col class="col-rank"><col class="col-member">${L.hasTargets ? '<col class="col-tier">' : ''}${cols.map(() => '<col class="col-num">').join('')}<col class="col-num">${L.hasTargets ? '<col class="col-num">' : ''}<col class="col-played">${chestCols.length ? '<col class="col-chests">' : ''}</colgroup>
           <thead><tr>
             ${th('rank', t('Rank'))}
             ${th('name', t('Player'))}
@@ -731,12 +825,31 @@ function tableHtml(cols) {
             ${th('total', t('Total'), 'num', t('Points over the whole run so far'))}
             ${L.hasTargets ? th('pct', t('Target'), 'num', t('What this tier should have by now — sorts by how far along each player is')) : ''}
             ${th('played', t('Played'), 'num', L.playedTitle())}
+            ${chestCols.length ? th('chests', t('Chests'), 'num', t('Chests collected in the run')) : ''}
           </tr></thead>
           <tbody>${body}</tbody>
         </table>
       </div>
       ${pagination}
     </div>`;
+}
+
+/** A member with chests in the run but no line in the ranking: no rank, no points, their chests. */
+function chestOnlyRowHtml(p, cols, chestCellsHtml) {
+  const none = '<span class="events-zero">—</span>';
+  const label = (c) => (c.game && c.last > c.summon ? t('S{first}–{last}', { first: c.summon, last: c.last }) : L.short(c.summon));
+  const cells = cols.map((c) => `<td class="num" data-label="${label(c)}"><span class="events-zero" title="${L.notInRanking()}">–</span></td>`).join('');
+  const chests = chestsOf(p)?.total || 0;
+  return `<tr class="tinman-chest-only${youRowClass({ memberId: p.memberId })}">
+      <td data-role="lead">${none}</td>
+      <td data-role="primary"><span class="mrow-name">${memberLink(p.memberId, p.name)}</span><span class="mrow-sub">${esc(t('Not in the ranking'))} · ${esc(tn(chests, '{n} chest', '{n} chests'))}</span></td>
+      ${L.hasTargets ? `<td data-label="${t('Tier')}">${none}</td>` : ''}
+      ${cells}
+      <td class="num" data-role="metric" data-label="${t('Total')}">${none}</td>
+      ${L.hasTargets ? `<td class="num" data-label="${t('Target')}">${none}</td>` : ''}
+      <td class="num" data-role="hidden">${none}</td>
+      ${chestCellsHtml}
+    </tr>`;
 }
 
 // ─── Actions ─────────────────────────────────────────────────────

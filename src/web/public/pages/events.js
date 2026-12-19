@@ -109,6 +109,8 @@ let loadRefusal = '';    // the server's words when it refused the breakdown
 // and the pasted-standings card folds away (it stays for runs the game
 // didn't give us).
 let gameStandings = null;
+/** A scored event's run has scores (the prefetch said so, or couldn't tell): its card is the tab's table. */
+let scoresAvailable = true;
 // The pseudo-tab listing every event the game reported (Events → In-game rankings).
 const IN_GAME_KEY = 'in-game';
 // Separate breakdown for the info-card (Finish Reward) recipients. Finish
@@ -364,6 +366,7 @@ async function reload() {
   }
   // null (couldn't tell) keeps the pick: the card shows its own load error.
   const hasScores = await scoresPending;
+  scoresAvailable = hasScores !== false;
   gameStandings = await gamePending;
   vaultsData = await vaultsPending;
   hitsData = await hitsPending;
@@ -730,11 +733,18 @@ function paint() {
   const gameRun = !hasScores && win.from && win.to && gameStandings?.run && gameRows.some((r) => r.points > 0)
     ? gameStandings.run : null;
   const merged = gameRun ? combinedRows(ranked, gameRows) : null;
+  // A scored event (Ancients, Olympus, Ragnarok, Dark Omens) with scores for
+  // the run on screen: its scores card is the tab's one table, the run's
+  // chests beside each member (tinman-scores.js); it tells the tiles its
+  // participants and points. All time, or a run without scores: the chests.
+  const scoresMerged = hasScores && scoresAvailable && occSel !== 'all' && scoresDateForSelection() !== 'all';
   const th = (key, labelHtml, className = '', title = '') => sortableThHtml({
     key, labelHtml, sortState: sort, title,
     className: [className, sort.key === key ? 'is-sorted' : ''].filter(Boolean).join(' '),
   });
   const countableCols = matrixColumns.filter((c) => c.countInTotal !== false);
+  /** The event has chests of its own to count (Armageddon and Shadow Invasion have none). */
+  const hasChests = matrixColumns.length > 0;
   const totalTitle = t('Sum of: {columns}', { columns: countableCols.map((c) => tGame(c.label)).join(', ') || '—' });
 
   const all = merged ? sortedCombined(merged, matrixColumns) : sortedForDisplay(ranked, matrixColumns);
@@ -761,7 +771,7 @@ function paint() {
     : 0;
   // A stat tile (kit: .ui-tile + .ui-stat-label / .ui-big / .ui-sub). `label`
   // and `sub` are HTML; `lead` marks the event's own headline (gold edge).
-  const stat = (label, value, { sub = '', lead = false, title = '' } = {}) => `<div class="ui-tile ev-stat${lead ? ' is-lead' : ''}"${title ? ` title="${esc(title)}"` : ''}>
+  const stat = (label, value, { sub = '', lead = false, title = '', key = '' } = {}) => `<div class="ui-tile ev-stat${lead ? ' is-lead' : ''}"${title ? ` title="${esc(title)}"` : ''}${key ? ` data-ev-stat="${key}"` : ''}>
       <span class="ui-stat-label">${label}</span>
       <span class="ui-big">${value}</span>
       ${sub ? `<span class="ui-sub">${sub}</span>` : ''}
@@ -850,10 +860,10 @@ function paint() {
       ${finishCards}
       ${vaultsCard}
       ${goldPassCard}
-      ${stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString())}
-      ${stat(t('Participants'), (merged ? merged.length : (cache.uniqueParticipants || 0)).toLocaleString())}
-      ${stat(t('Total Points'), (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString())}
-      ${stat(t('Avg / Participant'), avgPer.toLocaleString())}
+      ${hasChests ? stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString()) : ''}
+      ${stat(t('Participants'), scoresMerged ? '—' : (merged ? merged.length : (cache.uniqueParticipants || 0)).toLocaleString(), { key: 'participants' })}
+      ${stat(t('Total Points'), scoresMerged ? '—' : (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString(), { key: 'points' })}
+      ${hasChests ? stat(t('Avg / Participant'), avgPer.toLocaleString()) : ''}
     </div>`;
 
   // ── optional level-distribution card (vaults) ──
@@ -865,8 +875,7 @@ function paint() {
         (r) => `<tr>
           <td data-label="${esc(levelHeader)}" data-role="primary"><span class="mrow-name">${esc(tGame(r.label))}</span><span class="mrow-sub">${tn(r.participants || 0, '{n} player', '{n} players')}</span></td>
           <td data-label="${t('Players')}" class="col-num" data-role="hidden">${(r.participants || 0).toLocaleString()}</td>
-          <td data-label="${t('Chests')}" class="col-num">${(r.chests || 0).toLocaleString()}</td>
-          <td data-label="${t('Points')}" class="col-num" data-role="metric">${(r.points || 0).toLocaleString()}</td>
+          <td data-label="${t('Chests')}" class="col-num" data-role="metric">${(r.chests || 0).toLocaleString()}</td>
         </tr>`,
       )
       .join('');
@@ -875,8 +884,8 @@ function paint() {
         <h2 class="ev-section-title" id="ev-levels-title">${t('By level')}</h2>
         <div class="ui-table-card">
           <table class="table-responsive ui-table events-level-table">
-            <colgroup><col class="col-level"><col class="col-num"><col class="col-num"><col class="col-num"></colgroup>
-            <thead><tr><th>${esc(levelHeader)}</th><th class="num">${t('Players')}</th><th class="num">${t('Chests')}</th><th class="num">${t('Points')}</th></tr></thead>
+            <colgroup><col class="col-level"><col class="col-num"><col class="col-num"></colgroup>
+            <thead><tr><th>${esc(levelHeader)}</th><th class="num">${t('Players')}</th><th class="num">${t('Chests')}</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -888,13 +897,15 @@ function paint() {
   // the journal), the change against the run before (once the run is over),
   // then the chests and their total.
   const showPlace = !!gameRun?.fromJournal;
+  // An event without a chest of its own (Armageddon, Shadow Invasion): the
+  // game's ranking alone — no chest columns, no drill-down into chests.
   const showChange = !!gameRun && showsRunChange(gameRun);
   const colGroup = merged
     ? `<colgroup>
     <col class="col-caret"><col class="col-rank"><col class="col-member">
     <col class="col-gpoints">${showPlace ? '<col class="col-place">' : ''}${showChange ? '<col class="col-change">' : ''}
     ${matrixColumns.map(() => '<col class="col-num">').join('')}
-    <col class="col-num">
+    ${hasChests ? '<col class="col-num">' : ''}
   </colgroup>`
     : `<colgroup>
     <col class="col-caret"><col class="col-rank"><col class="col-member">
@@ -924,7 +935,7 @@ function paint() {
     : '';
 
   const colspan = merged
-    ? matrixColumns.length + 5 + (showPlace ? 1 : 0) + (showChange ? 1 : 0)
+    ? matrixColumns.length + 4 + (hasChests ? 1 : 0) + (showPlace ? 1 : 0) + (showChange ? 1 : 0)
     : matrixColumns.length + 5 + (showEssence ? 1 : 0);
   // One member's chest cells, a column each.
   const cellsFor = (row) => matrixColumns
@@ -962,9 +973,9 @@ function paint() {
     const scored = (g?.points || 0) > 0;
     const place = scored ? placeText(g) : '';
     const change = scored && showChange ? runChangeHtml(g, gameRun) : '';
-    const sub = [place ? esc(place) : '', change, esc(tn(row._ctotal || 0, '{n} chest', '{n} chests'))].filter(Boolean).join(' · ');
-    // Only a member on the roster opens the chest drill-down.
-    const drill = row.memberId != null;
+    const sub = [place ? esc(place) : '', change, hasChests ? esc(tn(row._ctotal || 0, '{n} chest', '{n} chests')) : ''].filter(Boolean).join(' · ');
+    // Only a member on the roster opens the chest drill-down, and only where there are chests.
+    const drill = row.memberId != null && hasChests;
     return `<tr class="${drill ? 'events-row' : ''}${youRowClass({ memberId: row.memberId })}"${drill ? ` data-member-id="${row.memberId}" data-member-name="${esc(row.memberName)}"` : ''}>
             <td class="caret-col" data-role="hidden">${drill ? '<span class="caret">▸</span>' : ''}</td>
             <td data-label="${t('Rank')}" data-role="lead">${scored && g.rank ? `<span class="rank rank-${g.rank}">#${g.rank}</span>` : none}</td>
@@ -973,7 +984,7 @@ function paint() {
             ${showPlace ? `<td data-label="${t('Place')}" class="col-num" data-role="hidden">${place ? esc(place) : none}</td>` : ''}
             ${showChange ? `<td data-label="${t('Change')}" class="col-num" data-role="hidden">${change || none}</td>` : ''}
             ${cellsFor(row)}
-            <td data-label="${t('Chests')}" class="col-num">${row._ctotal ? row._ctotal.toLocaleString() : none}</td>
+            ${hasChests ? `<td data-label="${t('Chests')}" class="col-num">${row._ctotal ? row._ctotal.toLocaleString() : none}</td>` : ''}
           </tr>`;
   };
   const classicRowHtml = (row) => {
@@ -1023,7 +1034,11 @@ function paint() {
       <div class="card-body">${npBody}</div>
     </details>`;
 
-  const participantsHtml = `
+  // An event without chests (Armageddon, Shadow Invasion) and no ranking from
+  // the game for the window: nothing to list — say why, in one sentence.
+  const participantsHtml = !hasChests && !merged
+    ? emptyHtml(t("No ranking from the game for this run: an epic event's ranking is read from the game when it ends."))
+    : `
     ${eventSeriesCardHtml()}
     ${levelCardHtml}
     <section class="ev-section" aria-labelledby="ev-players-title">
@@ -1039,7 +1054,7 @@ function paint() {
             ${th('name', t('Player'))}
             ${merged ? `${th('points', t('Points'), 'num')}${showPlace ? `<th scope="col" class="num">${t('Place')}</th>` : ''}${showChange ? `<th scope="col" class="num">${t('Change')}</th>` : ''}` : ''}
             ${headCols}
-            ${merged ? th('total', t('Chests'), 'num', totalTitle) : `${essenceHead}
+            ${merged ? (hasChests ? th('total', t('Chests'), 'num', totalTitle) : '') : `${essenceHead}
             ${th('total', t('Total'), 'num', totalTitle)}
             ${th('points', t('Points'), 'num')}`}
           </tr></thead>
@@ -1056,23 +1071,25 @@ function paint() {
   // The scores card is the game's per-summon / per-day view of the run
   // (data/event-scores.ts), so a scores event has no separate game card.
   const hasVaults = currentEventKey === VAULTS_EVENT_KEY;
-  const scoresPanel = '<div class="tinman-mount"></div><div class="tinman-below-mount"></div>';
+  // The run chart and (Ancients) the By-level card stay above the scores
+  // table; "Below target" and "Did not participate" fold under it.
+  const scoresPanel = `${eventSeriesCardHtml()}${levelCardHtml}<div class="tinman-mount"></div><div class="tinman-below-mount"></div><div class="tinman-idle-mount"></div>`;
+  // One table for the run — the scores with chests, else the chests — and
+  // Ancients' Vaults and Hits beside it.
+  const mainView = scoresMerged ? 'scores' : 'participants';
+  eventsView = hasVaults && (eventsView === 'vaults' || eventsView === 'hits') ? eventsView : mainView;
+  const viewItems = [
+    // Dark Omens' scores card holds all three of its rankings (Essence,
+    // Damage, Restoration of Balance) since Dec 2026.
+    scoresMerged
+      ? { value: 'scores', label: t('Scores') }
+      : { value: 'participants', label: t('Participants ({count})', { count: cache.uniqueParticipants || 0 }) },
+    ...(hasVaults ? [{ value: 'vaults', label: t('Vaults ({count})', { count: vaultsCount(vaultsData) }) }] : []),
+    ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitsCount(hitsData) }) }] : []),
+  ];
   const viewsHtml = hasScores
-    ? `<div class="ev-views">${segHtml({
-        label: t('Show'),
-        items: [
-          // Dark Omens' scores card holds all three of its rankings (Essence,
-          // Damage, Restoration of Balance) since Dec 2026.
-          { value: 'scores', label: t('Scores') },
-          { value: 'participants', label: t('Participants ({count})', { count: cache.uniqueParticipants || 0 }) },
-          ...(hasVaults ? [{ value: 'vaults', label: t('Vaults ({count})', { count: vaultsCount(vaultsData) }) }] : []),
-          ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitsCount(hitsData) }) }] : []),
-        ],
-        current: eventsView,
-        attr: 'ev-view',
-      })}</div>
-      <div class="ev-panel" data-ev-panel="scores"${eventsView === 'scores' ? '' : ' hidden'}>${scoresPanel}</div>
-      <div class="ev-panel" data-ev-panel="participants"${eventsView === 'participants' ? '' : ' hidden'}>${participantsHtml}</div>
+    ? `${viewItems.length > 1 ? `<div class="ev-views">${segHtml({ label: t('Show'), items: viewItems, current: eventsView, attr: 'ev-view' })}</div>` : ''}
+      <div class="ev-panel" data-ev-panel="${mainView}"${eventsView === mainView ? '' : ' hidden'}>${scoresMerged ? scoresPanel : participantsHtml}</div>
       ${hasVaults ? `<div class="ev-panel ev-vaults" data-ev-panel="vaults"${eventsView === 'vaults' ? '' : ' hidden'}></div>` : ''}
       ${hasVaults ? `<div class="ev-panel ev-hits" data-ev-panel="hits"${eventsView === 'hits' ? '' : ' hidden'}></div>` : ''}`
     : `${merged ? '' : '<div class="game-standings-mount"></div>'}${participantsHtml}`;
@@ -1101,11 +1118,32 @@ function paint() {
   if (!hasScores && !merged && gameRows.some((r) => r.points > 0)) mountGameStandings(el.querySelector('.game-standings-mount'), gameStandings);
   if (hasVaults) mountVaults(el.querySelector('.ev-vaults'), { data: vaultsData, members: activeMembers, to: periodWindow().to });
   if (hasVaults) mountHits(el.querySelector('.ev-hits'), { data: hitsData, members: activeMembers, to: periodWindow().to });
-  if (hasScores) {
+  if (scoresMerged) {
+    // The tiles take the run's participants and points from the scores.
+    const setStat = (key, value) => {
+      const big = el.querySelector(`[data-ev-stat="${key}"] .ui-big`);
+      if (big) big.textContent = value.toLocaleString();
+    };
     mountTinmanScores(el.querySelector('.tinman-mount'), {
       event: currentEventKey,
       date: scoresDateForSelection(),
       belowEl: el.querySelector('.tinman-below-mount'),
+      idleEl: el.querySelector('.tinman-idle-mount'),
+      members: activeMembers,
+      chests: {
+        columns: matrixColumns.map((c) => ({ key: c.key, label: c.label })),
+        // Every chest of the run, Vault and Golden Guardian included: what the
+        // member collected, not the participation count of the chest table.
+        byMember: new Map(players.filter((pl) => pl.memberId != null).map((pl) => [pl.memberId, {
+          name: pl.memberName,
+          counts: pl.counts || {},
+          total: matrixColumns.reduce((n, c) => n + ((pl.counts || {})[c.key] || 0), 0),
+        }])),
+      },
+      onSummary: (sum) => {
+        setStat('participants', sum.participants);
+        setStat('points', sum.points);
+      },
     })
       .catch(() => { /* the card reports its own load failure */ });
   }

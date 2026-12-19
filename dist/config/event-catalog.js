@@ -145,7 +145,7 @@ exports.EVENT_CATALOG = [
     {
         key: 'triumphal',
         name: 'Triumphal',
-        order: 12,
+        order: 14,
         description: 'Union Chest — Gold Pass rewards and store purchases, in rolling 30-day cycles.',
         columnMode: 'chest',
         showLevelCard: false,
@@ -163,7 +163,7 @@ exports.EVENT_CATALOG = [
     {
         key: 'citadels',
         name: 'Citadels',
-        order: 10,
+        order: 12,
         description: 'Citadel participation, broken down by citadel level (Elven + Cursed).',
         columnMode: 'level',
         showLevelCard: false,
@@ -178,7 +178,7 @@ exports.EVENT_CATALOG = [
     {
         key: 'runics',
         name: 'Runics',
-        order: 9,
+        order: 11,
         description: 'Runic Chests gathered by members raiding runic squads, broken down by level.',
         // One chest ("Runic Chest") that drops at several raid tiers. Level mode
         // gives each tier its own per-player column (Lvl 20-24/25-29/…), and the
@@ -197,7 +197,7 @@ exports.EVENT_CATALOG = [
     {
         key: 'heroics',
         name: 'Heroics',
-        order: 11,
+        order: 13,
         description: 'Heroic Monster kills, grouped by monster level tier (16-45).',
         // Matched on the SOURCE only, with no chest name at all — and that is the
         // whole point of the rule. The game drops five different chests off heroic
@@ -281,10 +281,36 @@ exports.EVENT_CATALOG = [
         calendarNames: ['Hell Forge'],
         rules: [{ chestName: "Hell's Blacksmith's chest", label: "Hell's Blacksmith" }],
     },
+    // ── Epic events without a chest of their own ───────────────────────────
+    // Their epic squads drop no chest that marks them: no chest source falls
+    // only on their days (prod, Dec 19 2026 — the crypt and Golden Guardian
+    // chests of those days come on other days too). The tab is the game's own
+    // ranking alone: each member's points from the event's result in the
+    // journal (event-result-repo.ts), no chest columns.
+    {
+        key: 'armageddon',
+        name: 'Armageddon',
+        order: 8,
+        description: "Armageddon — the game's own ranking of the event.",
+        columnMode: 'chest',
+        showLevelCard: false,
+        calendarNames: ['Armageddon'],
+        rules: [],
+    },
+    {
+        key: 'shadow-invasion',
+        name: 'Shadow Invasion',
+        order: 9,
+        description: "Shadow Invasion — the game's own ranking of the event.",
+        columnMode: 'chest',
+        showLevelCard: false,
+        calendarNames: ['Shadow Invasion'],
+        rules: [],
+    },
     {
         key: 'sands-of-eternity',
         name: 'Sands of Eternity',
-        order: 8,
+        order: 10,
         description: 'Sands of Eternity — Ascendant and Legendary Ashen Chests from Epic Ashen squads.',
         columnMode: 'chest',
         showLevelCard: false,
