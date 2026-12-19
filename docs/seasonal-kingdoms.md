@@ -23,7 +23,7 @@ The season opened on 2026-11-11 at 09:00 UTC and runs to 2027-02-08 09:00. Its f
 - **Ragnarök:** Nov 12, Nov 15, then every 5 days from Nov 19. The last run, Feb 5–8, is 3 days long.
 - **Pursuit of Experience (Runics):** every 5 days from Nov 20.
 - **Not listed at all:** Trials of Olympus, Dark Omens. An SK clan gets no runs for those; the Events page falls back to its fixed Weekly/Monthly selector.
-- **SK-only events in the feed** (Forest Mysteries, Lucky Bazaar, Summon Mastery, Pinnacle of Warfare, Path of Legend) aren't in the event catalog. Their chests are still counted like any other gift. Gifts of the Forest has a tab of its own (below), timed by the game, not the feed.
+- **SK-only events in the feed** (Forest Mysteries, Lucky Bazaar, Summon Mastery, Pinnacle of Warfare, Path of Legend) aren't in the event catalog. Their chests are still counted like any other gift. Gifts of the Forest has a tab of its own (below), timed by the game, not the feed; so do the season's 2-hour events ([below](#the-seasons-own-events-events-tabs-dec-19-2026)).
 
 ## Gifts of the Forest (Events tab, Dec 19 2026)
 
@@ -42,6 +42,28 @@ The SK's weekly battle pass: event 1016, code `battle_pass_forest`, Tuesday 17:0
 - **What the Forest Pass adds** is 12,000,000 Forest Coins at milestone 14 (the free column gives 2,000,000), which is what pays for all 10 Forest Chests, plus Haste Tokens, Camp Supplies, Rare Tar, Sacred Potions, Mercenary Selection Chests and a +10% Valor/Experience bonus. **No Magic Seeds**: the paid column's items wear the Magic Seeds picture and name (T8 74634–74641), but hold those other rewards. No member of SK7 ever sent more than three chests' worth in a week. The game's own tooltip says seeds come "from the Forest Pass", meaning the event as a whole.
 
 **Not readable: who holds the Forest Pass.** Nothing the scan reads carries it. The pass's rewards go to the player, not the clan; the Clan members tab has no points; city replies don't list another player's inventory; and the player record's field 22, which holds the Gold Pass, isn't archived raw, so whether it also says Forest Pass is untested. The one fixture of an SK player's record (Nov 2026) has `[1]` there, the Gold Pass alone.
+
+## The season's own events (Events tabs, Dec 19 2026)
+
+The SK's 2-hour hunts and tournaments, each several times a week at rotating hours (about six runs a day between them), are a big part of playing an SK (the user: "they are a huge part of SK"). None is in the calendar feed. Each has its own tab (`seasonalKingdomOnly`, timed by the game: `gameEventCode`, one window per run of the clan's `game_event_runs`), ranked by the game's Clan members tab like the other events, and the profile's Event runs card follows:
+
+| Tab | Code | Chests |
+|---|---|---|
+| Doomtree Invasion | `sk3_raid_epic` | Doomtree Chest (source "Doomtree Invasion") |
+| Forest Blade | `sk3_hero_epic` | Forest Hermit's Chest (source "Forest Hermit") |
+| Bloomfang's Rage | `sk3_solo_epic` | Bloomfang Chest (source "Bloomfang's Rage") |
+| Vineweaver's Wrath | `forest_bjg_epic_tournament` | Vineweaver Chest (source "Vineweaver") |
+| Forest Fury | `forest_raid_tournament` | none |
+| Forest Renegades | `forest_pvp_city_tournament` | none |
+| Echo of Corruption | `forest_bonus_mobs_tournament` | none |
+| Verdant Rebirth | `forest_mine_tournament` | none |
+
+The chests were found as for the epic events: each epic's T44 `monster.atomId` (4300, 4201, 4200, 4202) is named Doomtree, Forest Hermit, Bloomfang and Vineweaver, and SK7's chests from those sources (or from the event by name) are the ones above; the tournaments have no monster and SK7 has no chest from them. A tab with no chests has no run-over-run chart.
+
+- **Runs, not weeks.** Unlike Gifts of the Forest (`battlePass`: back-to-back weeks, a countdown, no ranking), these have gaps between runs: a tab is "live" while a run is on, and says nothing about the next one, which the game only shows once it opens. A run is labelled by its start ("Dec 19 10:00 UTC"), since one event can run twice on a game day; a profile link opens it by its start too (`?run=<ISO>`).
+- **Final points.** They write no result to the journal, so a run's ranking is its Clan members tab as last read. The poller reads every running one in its last 3 minutes since Dec 19 2026 ([game-protocol.md](game-protocol.md), closing reads); before that the scans caught them 35–54 minutes before the end on average. A finished run last read more than 5 minutes before its end says so on its tab ("Last read 67 minutes before this run ended").
+- **Performance** counts them too, only runs read in their last minutes ([performance-page.md](performance-page.md#season-events)).
+- **A new season** brings new events: a catalog entry each, and the code in `config/season-events.ts` (the catalog test holds the two together).
 
 ## SK resources: Forest Essence and Magic Seeds (v100)
 

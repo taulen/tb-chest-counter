@@ -57,8 +57,8 @@ function gameRunRanking(clanId, key, from, to) {
 }
 /**
  * One stored run's standings as a ranking: members with points, best first.
- * Null when nobody has points in it. Also read for the events the site has no
- * tab for (the Performance page's season events, data/performance.ts).
+ * Null when nobody has points in it. Also read run by run for the
+ * Performance page's season events (data/performance.ts).
  */
 function rankGameRun(clanId, run) {
     const scored = (0, game_event_repo_js_1.getEventStandings)(clanId, run).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);

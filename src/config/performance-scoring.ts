@@ -146,9 +146,9 @@ export interface PerformanceConfig {
   participationEvents: string[];
   /**
    * Game events (by the game's code, game_event_runs.code) whose runs count
-   * toward `events` too: events the site has no tab for, measured on the
-   * game's Clan members tab — a Seasonal Kingdom's own events
-   * (config/season-events.ts). A run counts only when it was read within
+   * toward `events` too, run by run on the game's Clan members tab — a
+   * Seasonal Kingdom's own events (config/season-events.ts; each also has an
+   * Events tab). A run counts only when it was read within
    * FINAL_READ_WITHIN_S of its end: earlier, its points are partway.
    */
   participationGameEvents: readonly string[];

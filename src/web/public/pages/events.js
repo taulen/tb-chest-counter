@@ -218,6 +218,15 @@ export async function renderEvents(el, navigate, eventKey) {
 // back to it.
 function applyRunFromHash() {
   const run = parseHashRoute().params.get('run');
+  // A run's start (ISO): the one run that starts then — the Seasonal Kingdom's
+  // 2-hour events can run twice on one game day.
+  const at = run && /^\d{4}-\d{2}-\d{2}T/.test(run) ? Date.parse(run) : NaN;
+  if (Number.isFinite(at)) {
+    const i = occurrences.findIndex((o) => Date.parse(o.from) <= at && at < Date.parse(o.resetAt || o.to));
+    if (i >= 0) occSel = i;
+    window.history.replaceState(null, '', `#events/${encodeURIComponent(currentEventKey)}`);
+    return;
+  }
   if (!run || !/^\d{4}-\d{2}-\d{2}$/.test(run)) return;
   if (occurrences.length) {
     const i = occurrences.findIndex((o) => gameDayKeyFor(Date.parse(o.from)) <= run
@@ -228,6 +237,20 @@ function applyRunFromHash() {
     periodOffset = periodOffsetFromAnchor('weekly', new URLSearchParams({ week: run }));
   }
   window.history.replaceState(null, '', `#events/${encodeURIComponent(currentEventKey)}`);
+}
+
+/**
+ * Minutes between a finished run's last read and its end, when that is more
+ * than the 5 minutes a read counts as final from (config/season-events.ts
+ * FINAL_READ_WITHIN_S); else 0. A run ranked by its Clan members tab is only
+ * as complete as its last read: the scans caught the Seasonal Kingdom's
+ * 2-hour events partway until they were read in their last minutes (Dec 19
+ * 2026). A result read from the journal is the final one.
+ */
+function readEarlyMinutes(run) {
+  if (!run || run.live || run.fromJournal || !run.endsAt || !run.readAt) return 0;
+  const early = Math.round((Date.parse(run.endsAt) - Date.parse(run.readAt)) / 60_000);
+  return Number.isFinite(early) && early > 5 ? early : 0;
 }
 
 // Keep the tab schedule tags live: every minute re-pull the (feed-cached, cheap)
@@ -1119,6 +1142,7 @@ function paint() {
         </div>
       </div>
       ${gameRun.partial ? `<p class="muted-copy tinman-note">${esc(t('In a normal kingdom the game lists only the top 1,000 of each group, so members below that show only their chests.'))}</p>` : ''}
+      ${readEarlyMinutes(gameRun) ? `<p class="muted-copy tinman-note">${esc(tn(readEarlyMinutes(gameRun), 'Last read {n} minute before this run ended: points scored after that are not in.', 'Last read {n} minutes before this run ended: points scored after that are not in.'))}</p>` : ''}
       <div class="card-body">
         <div class="events-scroll">
           <table class="table-responsive tinman-table ev-ranked-table">

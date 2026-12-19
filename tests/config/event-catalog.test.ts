@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { EVENT_CATALOG, getEventCatalogSummary, hasEventWindows, isRollingEvent } from '../../src/config/event-catalog.js';
 import { catalogKeyForEventTitle } from '../../src/game-protocol/event-mapping.js';
+import { SEASON_EVENT_CODES } from '../../src/config/season-events.js';
 
 function declaredNames(rule: { chestName?: string; chestNames?: string[] }): string[] {
   return [...(rule.chestName ? [rule.chestName] : []), ...(rule.chestNames || [])];
@@ -145,5 +146,24 @@ describe('EVENT_CATALOG', () => {
     expect(catalogKeyForEventTitle('Gifts of the Forest')).toBeNull();
     // The title index still maps the events that have a ranking.
     expect(catalogKeyForEventTitle('Ragnarök')).toBe('ragnarok');
+  });
+
+  it("gives every Seasonal Kingdom event a tab of its own, timed by the game's runs and live while one is on", () => {
+    for (const code of SEASON_EVENT_CODES) {
+      const def = EVENT_CATALOG.find((e) => e.gameEventCode === code);
+      expect(def, `no tab for season event ${code}`).toBeDefined();
+      expect(def!.seasonalKingdomOnly, code).toBe(true);
+      expect(hasEventWindows(def!), code).toBe(true);
+      // Runs with gaps between them, not a battle pass's back-to-back weeks.
+      expect(isRollingEvent(def!), code).toBe(false);
+      // Its runs are ranked by the game, found by the tab's name.
+      expect(catalogKeyForEventTitle(def!.name), code).toBe(def!.key);
+    }
+    // And every game-timed tab that isn't a battle pass is one the poller reads
+    // in its last minutes: without that its 2-hour runs read partway.
+    for (const def of EVENT_CATALOG.filter((e) => e.gameEventCode && !e.battlePass)) {
+      expect(SEASON_EVENT_CODES, def.key).toContain(def.gameEventCode);
+    }
+    expect(catalogKeyForEventTitle('Doomtree Invasion')).toBe('doomtree-invasion');
   });
 });

@@ -35,6 +35,14 @@ const RUNS = [
   { startsAt: sec('2026-12-15T17:00:44Z'), endsAt: sec('2026-12-22T17:00:00Z') },
 ];
 
+// Doomtree Invasion's 2-hour runs (SK7, Dec 2026), two of them on one game day.
+const DOOMTREE = [
+  { startsAt: sec('2026-12-17T10:00:02Z'), endsAt: sec('2026-12-17T12:00:00Z') },
+  { startsAt: sec('2026-12-18T02:00:03Z'), endsAt: sec('2026-12-18T04:00:00Z') },
+  { startsAt: sec('2026-12-18T14:00:02Z'), endsAt: sec('2026-12-18T16:00:00Z') },
+  { startsAt: sec('2026-12-19T10:00:02Z'), endsAt: sec('2026-12-19T12:00:00Z') },
+];
+
 async function load(now: string) {
   vi.resetModules();
   vi.useFakeTimers();
@@ -42,7 +50,7 @@ async function load(now: string) {
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('no feed for a game-timed event'); }));
   const runs = await import('../../src/data/repositories/game-event-repo.js');
   vi.mocked(runs.listRunSpansByCode).mockImplementation((clanId: number, code: string) =>
-    (clanId === 5 && code === 'battle_pass_forest' ? RUNS : []));
+    (clanId !== 5 ? [] : code === 'battle_pass_forest' ? RUNS : code === 'sk3_raid_epic' ? DOOMTREE : []));
   return import('../../src/external/event-calendar.js');
 }
 
@@ -86,5 +94,28 @@ describe('Gifts of the Forest windows', () => {
     expect(s.cycleEndsAt).toBeNull();
     const occ = await cal.getEventOccurrences('gifts-of-the-forest', 5);
     expect(occ.every((o) => !o.isCurrent)).toBe(true);
+  });
+});
+
+describe("a Seasonal Kingdom's 2-hour events (Doomtree Invasion)", () => {
+  it('are the clan\'s own runs, each labelled by its start, live while one is on', async () => {
+    const cal = await load('2026-12-19T11:00:00Z');
+    const occ = await cal.getEventOccurrences('doomtree-invasion', 5);
+    expect(occ.map((o) => [o.from, o.resetAt, o.isCurrent, o.label])).toEqual([
+      ['2026-12-19T10:00:00.000Z', '2026-12-19T12:00:00.000Z', true, 'Dec 19 10:00 UTC'],
+      ['2026-12-18T14:00:00.000Z', '2026-12-18T16:00:00.000Z', false, 'Dec 18 14:00 UTC'],
+      ['2026-12-18T02:00:00.000Z', '2026-12-18T04:00:00.000Z', false, 'Dec 18 02:00 UTC'],
+      ['2026-12-17T10:00:00.000Z', '2026-12-17T12:00:00.000Z', false, 'Dec 17 10:00 UTC'],
+    ]);
+    // Not back to back: a finished run takes in the scan after its end (the
+    // mock's is in 2030), never past the next run's start.
+    expect(occ[2].to).toBe(occ[1].from);
+    expect(await cal.getEventSchedule('doomtree-invasion', 5)).toEqual({ next: null, live: true, cycleEndsAt: null });
+  });
+
+  it('are not live between runs, and nothing says when the next one is', async () => {
+    const cal = await load('2026-12-19T13:00:00Z');
+    expect(await cal.getEventSchedule('doomtree-invasion', 5)).toEqual({ next: null, live: false, cycleEndsAt: null });
+    expect((await cal.getEventOccurrences('doomtree-invasion', 5)).every((o) => !o.isCurrent)).toBe(true);
   });
 });

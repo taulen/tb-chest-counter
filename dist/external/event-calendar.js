@@ -456,6 +456,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // so the last game-day is the day before it: a Jul-2→Jul-7 run reads "Jul 2–6".
 function labelFor(startMs, endMs) {
     const a = new Date(startMs);
+    // A run of hours (the Seasonal Kingdom's 2-hour events, two of one event
+    // can fall on the same day): its start, by the game's clock.
+    if (endMs - startMs < DAY_MS) {
+        const hhmm = `${String(a.getUTCHours()).padStart(2, '0')}:${String(a.getUTCMinutes()).padStart(2, '0')}`;
+        return `${MONTHS[a.getUTCMonth()]} ${a.getUTCDate()} ${hhmm} UTC`;
+    }
     const b = new Date(endMs - DAY_MS);
     const am = a.getUTCMonth();
     const ad = a.getUTCDate();
@@ -645,11 +651,14 @@ async function getEventSchedule(eventKey, clanId) {
             cycleEndsAt: current ? new Date(current.end).toISOString() : null,
         };
     }
-    // Timed by the game (Gifts of the Forest): like a cycle, the run on now
-    // resets; no run on, no countdown.
+    // Timed by the game. A battle pass's week (Gifts of the Forest): like a
+    // cycle, the run on now resets; no run on, no countdown. Any other run is
+    // live while it's on; the next one isn't known until the game opens it.
     if (def?.gameEventCode) {
         const now = Date.now();
         const current = gameRunGroups(def.gameEventCode, clanId).find((g) => g.start <= now && now < g.end);
+        if (!def.battlePass)
+            return { next: null, live: !!current, cycleEndsAt: null };
         return { next: null, live: false, cycleEndsAt: current ? new Date(current.end).toISOString() : null };
     }
     const groups = await groupsFor(eventKey, realmFor(clanId));
@@ -698,7 +707,7 @@ async function getEventOccurrences(eventKey, clanId) {
     const def = (0, event_catalog_js_1.getEventDef)(eventKey);
     const cycle = def?.cycle;
     // Back-to-back windows: no scan-tail extension (below).
-    const rolling = !!(cycle || def?.gameEventCode);
+    const rolling = !!def && (0, event_catalog_js_1.isRollingEvent)(def);
     const base = cycle
         ? cycleGroups(cycle, dataFloorMs(eventKey, clanId)).map((g) => ({ ...g, estimated: false }))
         : def?.gameEventCode

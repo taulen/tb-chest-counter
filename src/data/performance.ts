@@ -21,9 +21,9 @@
  *    scores of Olympus, Ragnarok and Dark Omens, the game's standings of the
  *    others — the epic events' from the journal), else on chests, against the
  *    run's median participant. Sitting a run out is 0. A Seasonal Kingdom's
- *    own events (its forest hunts and tournaments) have no tab: each of their
- *    runs is the game's run of that code, on its Clan members tab, counted
- *    only when read in its last minutes (config/season-events.ts).
+ *    own events (its forest hunts and tournaments) are counted by the game's
+ *    code: each of their runs is the game's run, on its Clan members tab,
+ *    counted only when read in its last minutes (config/season-events.ts).
  *
  * A unit is "in" a timeframe when it ENDED inside it, and counts for a member
  * only if they were in the clan for the whole of it — so a member who joined
@@ -133,8 +133,8 @@ export interface PerformanceReport {
     eventRuns: number;
   };
   /**
-   * Finished runs counted per event, in config order. `game`: an event the
-   * site has no tab for (participationGameEvents), keyed by the game's code.
+   * Finished runs counted per event, in config order. `game`: an event
+   * counted by the game's code (participationGameEvents), keyed by it.
    */
   events: Array<{ key: string; name: string; runs: number; game?: boolean }>;
   /** As used for THIS timeframe: `minUnits` already carries its overrides. */
@@ -398,8 +398,8 @@ async function eventUnits(
     perEvent.push({ key, name: def.name, runs });
   }
 
-  // Events the site has no tab for, by the game's code: a Seasonal Kingdom's
-  // own (config/season-events.ts). A run is the game's own run, on its Clan
+  // Events counted by the game's code: a Seasonal Kingdom's own
+  // (config/season-events.ts). A run is the game's own run, on its Clan
   // members tab, and counts only when read within FINAL_READ_WITHIN_S of its
   // end — a read further from it has only part of the run's points.
   for (const code of config.participationGameEvents) {

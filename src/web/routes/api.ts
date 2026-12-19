@@ -921,6 +921,9 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
       return res.json({ mode: 'fixed', runs: [] });
     }
     const mode = isRollingEvent(def) ? 'cycle' : 'occurrences';
+    // An event that gives no chests (the Seasonal Kingdom's tournaments) would
+    // only chart a row of empty bars: no series, so no card.
+    if (!def.rules.length) return res.json({ mode, runs: [] });
 
     let occurrences;
     try {

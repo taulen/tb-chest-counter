@@ -27,8 +27,9 @@ function titleIndex(): Map<string, string> {
   for (const e of EVENT_CATALOG) {
     // A battle pass (Gifts of the Forest) has no ranking: the game lists every
     // member at 0, which as the tab's "standings from the game" would only
-    // read like nobody played. Its tab is the store's chests.
-    if (e.gameEventCode) continue;
+    // read like nobody played. Its tab is the store's chests. The game's other
+    // runs by code (the Seasonal Kingdom's hunts and tournaments) are ranked.
+    if (e.battlePass) continue;
     for (const n of [...(e.calendarNames ?? []), e.name]) {
       const k = normalizeEventTitle(n);
       if (k && !index.has(k)) index.set(k, e.key);

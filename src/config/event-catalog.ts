@@ -184,12 +184,21 @@ export interface EventDefinition {
    * per run, exactly as the game timed it, for this clan. For an event the
    * calendar feed can't describe: Gifts of the Forest's weeks run back to
    * back, so the feed's touching "Day i/7" rows fuse into one season-long
-   * run, and a `cycle` anchor would have to move every season. Like `cycle`,
-   * a run is always going, so the tab counts down to its reset instead of
-   * flagging it live. Set at most one of `cycle`, `gameEventCode` and
-   * `calendarNames`.
+   * run, and a `cycle` anchor would have to move every season; the Seasonal
+   * Kingdom's 2-hour hunts and tournaments (Doomtree Invasion, Forest Fury …)
+   * aren't in the feed at all. A run the game hasn't opened yet isn't known,
+   * so the tab never says when the next one is. Set at most one of `cycle`,
+   * `gameEventCode` and `calendarNames`.
    */
   gameEventCode?: string;
+  /**
+   * With `gameEventCode`: the runs are a battle pass's weeks (Gifts of the
+   * Forest). They run back to back, so like a `cycle` one is always going and
+   * the tab counts down to its reset instead of flagging it live; and the
+   * game ranks nobody in them (its Clan members tab lists everyone at 0), so
+   * no game standings are shown for them (event-mapping.ts).
+   */
+  battlePass?: boolean;
   /**
    * Only a Seasonal Kingdom clan (`clans.seasonal_kingdom`) has this event:
    * the tab, the profile's card and the run list exist for no other clan.
@@ -315,7 +324,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
   {
     key: 'triumphal',
     name: 'Triumphal',
-    order: 14,
+    order: 23,
     description:
       'Union Chest — Gold Pass rewards and store purchases, in rolling 30-day cycles.',
     columnMode: 'chest',
@@ -341,18 +350,114 @@ export const EVENT_CATALOG: EventDefinition[] = [
     // sends to the clan (data/forest-week.ts).
     key: FOREST_EVENT_KEY,
     name: 'Gifts of the Forest',
-    order: 15,
+    order: 18,
     description: 'Forest Chests bought in the Seasonal store, and the Magic Seeds each member sent the clan, week by week.',
     columnMode: 'chest',
     showLevelCard: false,
     gameEventCode: 'battle_pass_forest',
+    battlePass: true,
     seasonalKingdomOnly: true,
     rules: [{ chestName: 'Forest Chest', label: 'Forest Chest' }],
+  },
+  // ── A Seasonal Kingdom's own events (SK 2026, the Forest season) ────────
+  // Each 2-hour run, several a week at rotating hours, timed by the game
+  // (gameEventCode) and ranked by its Clan members tab; the codes are also
+  // config/season-events.ts's, whose runs are read once more in their last
+  // minutes. The four epics have a chest of their own (Dec 19 2026, from SK7's
+  // data: the T44 monster's name is the chest's source, or the event's name);
+  // the four tournaments give none.
+  {
+    key: 'doomtree-invasion',
+    name: 'Doomtree Invasion',
+    order: 10,
+    description: 'Doomtree Invasion — Doomtree Chests from the Doomtree, a 2-hour Seasonal Kingdom epic.',
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'sk3_raid_epic',
+    seasonalKingdomOnly: true,
+    rules: [{ chestName: 'Doomtree Chest', label: 'Doomtree Chest' }],
+  },
+  {
+    key: 'forest-blade',
+    name: 'Forest Blade',
+    order: 11,
+    description: "Forest Blade — Forest Hermit's Chests from the Forest Hermit, a 2-hour Seasonal Kingdom epic.",
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'sk3_hero_epic',
+    seasonalKingdomOnly: true,
+    rules: [{ chestName: "Forest Hermit's Chest", label: "Forest Hermit's Chest" }],
+  },
+  {
+    key: 'bloomfangs-rage',
+    name: "Bloomfang's Rage",
+    order: 12,
+    description: "Bloomfang's Rage — Bloomfang Chests from Bloomfang, a 2-hour Seasonal Kingdom epic.",
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'sk3_solo_epic',
+    seasonalKingdomOnly: true,
+    rules: [{ chestName: 'Bloomfang Chest', label: 'Bloomfang Chest' }],
+  },
+  {
+    key: 'vineweavers-wrath',
+    name: "Vineweaver's Wrath",
+    order: 13,
+    description: "Vineweaver's Wrath — Vineweaver Chests from the Vineweaver, a 2-hour Seasonal Kingdom epic.",
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'forest_bjg_epic_tournament',
+    seasonalKingdomOnly: true,
+    rules: [{ chestName: 'Vineweaver Chest', label: 'Vineweaver Chest' }],
+  },
+  {
+    key: 'forest-fury',
+    name: 'Forest Fury',
+    order: 14,
+    description: 'Forest Fury — a 2-hour Seasonal Kingdom tournament, each run ranked by the game. No chests of its own.',
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'forest_raid_tournament',
+    seasonalKingdomOnly: true,
+    rules: [],
+  },
+  {
+    key: 'forest-renegades',
+    name: 'Forest Renegades',
+    order: 15,
+    description: 'Forest Renegades — a 2-hour Seasonal Kingdom tournament, each run ranked by the game. No chests of its own.',
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'forest_pvp_city_tournament',
+    seasonalKingdomOnly: true,
+    rules: [],
+  },
+  {
+    key: 'echo-of-corruption',
+    name: 'Echo of Corruption',
+    order: 16,
+    description: 'Echo of Corruption — a 2-hour Seasonal Kingdom tournament, each run ranked by the game. No chests of its own.',
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'forest_bonus_mobs_tournament',
+    seasonalKingdomOnly: true,
+    rules: [],
+  },
+  {
+    key: 'verdant-rebirth',
+    name: 'Verdant Rebirth',
+    order: 17,
+    description: 'Verdant Rebirth — a 2-hour Seasonal Kingdom tournament, each run ranked by the game. No chests of its own.',
+    columnMode: 'chest',
+    showLevelCard: false,
+    gameEventCode: 'forest_mine_tournament',
+    seasonalKingdomOnly: true,
+    rules: [],
   },
   {
     key: 'citadels',
     name: 'Citadels',
-    order: 12,
+    order: 21,
     description: 'Citadel participation, broken down by citadel level (Elven + Cursed).',
     columnMode: 'level',
     showLevelCard: false,
@@ -367,7 +472,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
   {
     key: 'runics',
     name: 'Runics',
-    order: 11,
+    order: 20,
     description: 'Runic Chests gathered by members raiding runic squads, broken down by level.',
     // One chest ("Runic Chest") that drops at several raid tiers. Level mode
     // gives each tier its own per-player column (Lvl 20-24/25-29/…), and the
@@ -386,7 +491,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
   {
     key: 'heroics',
     name: 'Heroics',
-    order: 13,
+    order: 22,
     description: 'Heroic Monster kills, grouped by monster level tier (16-45).',
     // Matched on the SOURCE only, with no chest name at all — and that is the
     // whole point of the rule. The game drops five different chests off heroic
@@ -499,7 +604,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
   {
     key: 'sands-of-eternity',
     name: 'Sands of Eternity',
-    order: 10,
+    order: 19,
     description: 'Sands of Eternity — Ascendant and Legendary Ashen Chests from Epic Ashen squads.',
     columnMode: 'chest',
     showLevelCard: false,
@@ -520,17 +625,19 @@ export function getEventDef(key: string): EventDefinition | undefined {
 }
 
 /**
- * Runs back to back, one always going: a rolling `cycle` (Triumphal) or the
- * game's own runs (`gameEventCode`, Gifts of the Forest). Such a tab counts
- * down to the reset; it is never "live" or "next".
+ * Runs back to back, one always going: a rolling `cycle` (Triumphal) or a
+ * battle pass's weeks (`gameEventCode` + `battlePass`, Gifts of the Forest).
+ * Such a tab counts down to the reset; it is never "live" or "next". The
+ * game's other runs (the Seasonal Kingdom's 2-hour events) have gaps between
+ * them and are live while they run.
  */
-export function isRollingEvent(def: Pick<EventDefinition, 'cycle' | 'gameEventCode'>): boolean {
-  return !!(def.cycle || def.gameEventCode);
+export function isRollingEvent(def: Pick<EventDefinition, 'cycle' | 'gameEventCode' | 'battlePass'>): boolean {
+  return !!(def.cycle || (def.gameEventCode && def.battlePass));
 }
 
 /** The event has windows of its own (else the fixed Weekly/Monthly selector). */
 export function hasEventWindows(def: Pick<EventDefinition, 'cycle' | 'gameEventCode' | 'calendarNames'>): boolean {
-  return isRollingEvent(def) || !!def.calendarNames?.length;
+  return !!(def.cycle || def.gameEventCode || def.calendarNames?.length);
 }
 
 /**

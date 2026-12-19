@@ -517,6 +517,15 @@ function eventRunHash(key, runDay) {
   return `#events/${encodeURIComponent(key)}${runDay ? `?run=${runDay}` : ''}`;
 }
 
+/**
+ * What `?run=` opens one of the event's runs by: its game day, or for a run of
+ * hours (the Seasonal Kingdom's 2-hour events, two of one event on a day) its start.
+ */
+function eventRunAnchor(run) {
+  const hours = Date.parse(run.to) - Date.parse(run.from);
+  return Number.isFinite(hours) && hours < 24 * 3600_000 ? run.from : run.runDay;
+}
+
 const LIVE_MARK = `<span class="events-occ-live">${t('· live')}</span>`;
 
 function memberRankHtml(rank, of) {
@@ -634,7 +643,7 @@ function eventRunsSparkHtml(event) {
     const mark = r.rank === null
       ? '<span class="member-events-spark-gap"></span>'
       : `<span class="member-events-spark-bar${r.isCurrent ? ' is-current' : ''}" style="height: ${Math.max(8, Math.round((r.points / peak) * 100))}%"></span>`;
-    return `<a class="member-events-spark-col" href="${eventRunHash(event.key, r.runDay)}" title="${tip}" aria-label="${tip}">${mark}</a>`;
+    return `<a class="member-events-spark-col" href="${eventRunHash(event.key, eventRunAnchor(r))}" title="${tip}" aria-label="${tip}">${mark}</a>`;
   }).join('')}</span>`;
 }
 
@@ -646,7 +655,7 @@ function memberEventRunsCardHtml(events) {
   const rows = active.map((e) => {
     const latest = e.runs[0];
     const live = latest.isCurrent && e.mode !== 'cycle' ? ` ${LIVE_MARK}` : '';
-    const runLink = `<a class="member-link" href="${eventRunHash(e.key, latest.runDay)}">${eventRunLabel(latest)}</a>`;
+    const runLink = `<a class="member-link" href="${eventRunHash(e.key, eventRunAnchor(latest))}">${eventRunLabel(latest)}</a>`;
     const played = e.runs.filter((r) => r.rank !== null).length;
     // An event with pasted scores in view counts runs on its ranking, not chests.
     const playedTitle = e.runs.some((r) => r.source === 'scores')

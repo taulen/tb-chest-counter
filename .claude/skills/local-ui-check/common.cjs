@@ -28,6 +28,8 @@ const PAGES = {
   doomsday: '/#events/doomsday',
   hellforge: '/#events/hell-forge',
   forest: '/#events/gifts-of-the-forest', // Seasonal Kingdom clans only: the session's clan must be one
+  doomtree: '/#events/doomtree-invasion', // a season epic: ranked by the game, its own chest (SK only)
+  forestfury: '/#events/forest-fury', // a season tournament: ranked by the game, no chests (SK only)
   ingame: '/#events/in-game',
   epics: '/#epics',
   epicshistory: '/#epics/history',
