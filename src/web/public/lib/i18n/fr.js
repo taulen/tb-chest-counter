@@ -1993,6 +1993,7 @@ export const ui = {
   "Newest": "Plus récents",
   "Ending soonest": "Finissent bientôt",
   "No epic stands in the kingdom right now.": "Aucun épique dans le royaume en ce moment.",
+  "No epic of this kind stands right now.": "Aucun épique de ce type sur la carte en ce moment.",
   "On the map": "Sur la carte",
   "Kingdom {k}": "Royaume {k}",
   "Every epic the game announces in the kingdom chat is listed the moment it appears, and read from the map every 30 seconds while the scanner account is signed in.": "Chaque épique que le jeu annonce dans le chat du royaume est listé dès son apparition, et lu sur la carte toutes les 30 secondes tant que le compte scanner est connecté.",

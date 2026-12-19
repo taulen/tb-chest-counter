@@ -1993,6 +1993,7 @@ export const ui = {
   "Newest": "Новые",
   "Ending soonest": "Скоро исчезнут",
   "No epic stands in the kingdom right now.": "Сейчас в королевстве нет эпиков.",
+  "No epic of this kind stands right now.": "Сейчас на карте нет эпиков этого вида.",
   "On the map": "На карте",
   "Kingdom {k}": "Королевство {k}",
   "Every epic the game announces in the kingdom chat is listed the moment it appears, and read from the map every 30 seconds while the scanner account is signed in.": "Каждый эпик, который игра объявляет в чате королевства, появляется здесь сразу и читается с карты каждые 30 секунд, пока аккаунт сканера в игре.",

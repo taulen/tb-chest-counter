@@ -13,7 +13,7 @@
 //   #epics/history   History      GET /api/kingdom/epics/history?offset=N
 
 import { api } from '../lib/api.js';
-import { esc, formatRelativeTime, formatDateShort } from '../lib/ui.js';
+import { esc, formatRelativeTime, formatDateShort, reapplyDetailsState } from '../lib/ui.js';
 import { t, tn, tGame } from '../lib/i18n.js';
 import { loadGameArt, epicIconUrl } from '../lib/game-art.js';
 import { compactNumber, formatSeconds } from '../lib/reward-format.js';
@@ -209,7 +209,10 @@ function kindChipsHtml(epics, kinds, current, attr) {
     const label = kindLabel(kinds, e.staticId);
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  if (counts.size < 2) return '';
+  // The chosen kind keeps its chip, at 0, once none of it is left (its last
+  // one killed while watching): a filter is never on without showing.
+  if (current !== 'all' && !counts.has(current)) counts.set(current, 0);
+  if (counts.size < 2 && current === 'all') return '';
   const chips = [['all', t('All'), epics.length], ...[...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => [l, l, n])];
   return `<div class="epic-chips" role="group" aria-label="${esc(t('Show'))}">
       ${chips.map(([key, label, n]) => `<button type="button" class="ui-chip${key === current ? ' is-active' : ''}" aria-pressed="${key === current}" data-${attr}="${esc(key)}">${esc(label)} <span class="ui-chip-n">${n}</span></button>`).join('')}
@@ -297,6 +300,8 @@ function mapHtml(data) {
       sub: fresh ? t('every 30 seconds') : t('again at the next scan'),
     }),
   ], 'epics-tiles');
+  // Nothing standing: no chips to show a filter, so none applies.
+  if (!epics.length) state.kind = 'all';
   const list = filtered(epics, kinds, state.kind);
   const tools = `<div class="ui-toolbar epic-tools">
       ${kindChipsHtml(epics, kinds, state.kind, 'epic-kind')}
@@ -308,16 +313,17 @@ function mapHtml(data) {
         { value: 'hit', label: t('Last hit') },
       ] })}
     </div>`;
-  const body = epics.length
-    ? mapTableHtml(list, kinds, now)
-    : emptyHtml(t('No epic stands in the kingdom right now.'));
+  const body = !epics.length
+    ? emptyHtml(t('No epic stands in the kingdom right now.'))
+    : list.length ? mapTableHtml(list, kinds, now) : emptyHtml(t('No epic of this kind stands right now.'));
   const card = tableCardHtml({
     title: esc(t('On the map')),
     hint: esc(t('Kingdom {k}', { k: data.realm })),
     before: epics.length ? tools : '',
     body,
   });
-  const seenGone = gone.filter((e) => e.goneReason !== 'unseen');
+  // The kind chips choose what is gone too (the user, Dec 19 2026).
+  const seenGone = filtered(gone.filter((e) => e.goneReason !== 'unseen'), kinds, state.kind);
   const goneFold = seenGone.length
     ? foldHtml({ key: 'epics-gone-today', title: `${esc(t('Gone since the reset'))} <span class="ui-chip-n">${seenGone.length}</span>`, body: historyTableHtml(seenGone, kinds, state.foldPage, 'epics-fpage') })
     : '';
@@ -449,6 +455,8 @@ export async function renderEpics(content, sub = '') {
       if (strip) strip.outerHTML = tabs(data.realm ? data.epics.length : null);
     }
     el.innerHTML = view === 'map' ? mapHtml(data) : historyHtml(data);
+    // A repaint (a chip, a sort, a page, the refresh) keeps the folds as the user left them.
+    reapplyDetailsState(el);
   };
 
   const load = async () => {
@@ -478,7 +486,7 @@ export async function renderEpics(content, sub = '') {
     }
     const b = target.closest('button');
     if (!b || b.disabled) return;
-    if (b.dataset.epicKind) { state.kind = b.dataset.epicKind; state.page = 1; paint(); return; }
+    if (b.dataset.epicKind) { state.kind = b.dataset.epicKind; state.page = 1; state.foldPage = 1; paint(); return; }
     if (b.dataset.epicHkind) { state.histKind = b.dataset.epicHkind; state.histPage = 1; paint(); return; }
     if (b.dataset.epicSort && SORTS.includes(b.dataset.epicSort)) { state.sort = b.dataset.epicSort; state.page = 1; paint(); return; }
     if (b.dataset.epicsPage) { state.page = Math.max(1, state.page + (b.dataset.epicsPage === 'next' ? 1 : -1)); paint(); return; }
