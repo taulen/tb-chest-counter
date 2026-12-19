@@ -13,8 +13,8 @@ import {
 import type { BattleData } from '../../src/game-protocol/battle-data.js';
 import { getClanById, setClanDiscordSettings, type DiscordSettings } from '../../src/data/repositories/clan-repo.js';
 import {
-  BATCH, FRESH_MS, compactNumber, epicEmbed, epicsAtStackTarget, postNewEpics, postStackAlerts, resetEpicPostsForTests,
-  resetStackAlertsForTests, type EpicForDiscord,
+  BATCH, FRESH_MS, compactNumber, epicEmbed, epicsAtStackTarget, epicsPageUrl, postNewEpics, postStackAlerts, resetEpicPostsForTests,
+  resetStackAlertsForTests, stackAlertEmbed, type EpicForDiscord,
 } from '../../src/discord/epic-posts.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../../src/discord/announcement-posts.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
@@ -58,6 +58,25 @@ describe('the embed', () => {
       { name: 'Stacks', value: '4 / 4', inline: true },
     ]);
     expect(e.footer?.text).toBe('SIN CITY · epic watch');
+    expect(e.url).toBeUndefined();
+  });
+
+  it("links the title to the site's Epics page when the site's address is known", () => {
+    const e = epicEmbed({ epic, name: 'Argrimor' }, 'SIN CITY', { url: 'https://chests.example.com/#epics' }).toJSON();
+    expect(e.url).toBe('https://chests.example.com/#epics');
+    const line = { epic, name: 'Argrimor', alive: 3, total: 4, early: false };
+    const a = stackAlertEmbed([line], 1071, 1, 'SIN CITY', NOW, { url: 'https://chests.example.com/#epics' }).toJSON();
+    expect(a.url).toBe('https://chests.example.com/#epics');
+    expect(stackAlertEmbed([line], 1071, 1, 'SIN CITY', NOW).toJSON().url).toBeUndefined();
+  });
+
+  it("the Epics page's address: from an http(s) site address only, so a bad one never fails a post", () => {
+    expect(epicsPageUrl('https://chests.example.com')).toBe('https://chests.example.com/#epics');
+    expect(epicsPageUrl(' https://chests.example.com/// ')).toBe('https://chests.example.com/#epics');
+    expect(epicsPageUrl('http://192.168.1.5:3000')).toBe('http://192.168.1.5:3000/#epics');
+    expect(epicsPageUrl('')).toBeUndefined();
+    expect(epicsPageUrl('chests.example.com')).toBeUndefined();
+    expect(epicsPageUrl('ftp://chests.example.com')).toBeUndefined();
   });
 
   it('says what is left once it was hit, and marks a test post', () => {
@@ -209,11 +228,19 @@ describe('stack alerts', () => {
     saveEpicRead(e.id, { army, health: alive / 4, stacksAlive: alive, createdAt: null, expiresAt: null, record: [] }, NOW - 30_000);
   }
   const embeds: string[] = [];
-  const send = async (embed: { toJSON: () => { title?: string; description?: string } }) => {
+  const urls: Array<string | undefined> = [];
+  const send = async (embed: { toJSON: () => { title?: string; description?: string; url?: string } }) => {
     const j = embed.toJSON();
     embeds.push(`${j.title}\n${j.description}`);
+    urls.push(j.url);
   };
-  beforeEach(() => { embeds.length = 0; resetStackAlertsForTests(); });
+  beforeEach(() => { embeds.length = 0; urls.length = 0; resetStackAlertsForTests(); });
+
+  it("links the alert's title to the Epics page it is given", async () => {
+    epicWith(1, 3);
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW, data: DATA, pageUrl: 'https://chests.example.com/#epics' });
+    expect(urls).toEqual(['https://chests.example.com/#epics']);
+  });
 
   it('one message for every epic at the target (1 stack fewer), each epic once', async () => {
     epicWith(1, 4);

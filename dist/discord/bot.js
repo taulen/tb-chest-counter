@@ -527,6 +527,11 @@ function epicsChannelOf(ctx) {
  * watch's tick, and when the bot connects or its settings are saved. Never
  * throws.
  */
+/** The clan's Epics page on the site, linked from its epic posts; undefined when no site address is set. */
+async function epicsPageUrlFor(clanId) {
+    const { loadConfig } = await import('../config/index.js');
+    return (0, epic_posts_js_1.epicsPageUrl)((0, clan_repo_js_1.clanPublicUrl)((0, clan_repo_js_1.getClanById)(clanId), loadConfig().webExternalUrl));
+}
 async function postKingdomEpics(clanId) {
     const ctx = clans.get(clanId);
     if (!ctx)
@@ -541,17 +546,19 @@ async function postKingdomEpics(clanId) {
     if (!shared || !shared.ready)
         return;
     const epicsChannel = epicsChannelOf(ctx);
+    const url = await epicsPageUrlFor(clanId);
     if (posting && epicsChannel) {
         await (0, epic_posts_js_1.postNewEpics)(clanId, realm, ctx.epicsSince, {
             send: async (e) => {
                 const channel = await fetchPostableChannel(shared, epicsChannel);
-                await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName)], allowedMentions: { parse: [] } });
+                await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName, { url })], allowedMentions: { parse: [] } });
             },
         });
     }
     const alertsChannel = ctx.epicAlertsChannelId || ctx.channelId;
     if (ctx.epicAlertsEnabled && alertsChannel) {
         await (0, epic_posts_js_1.postStackAlerts)(clanId, realm, { drop: ctx.epicAlertDrop, earlyPct: ctx.epicAlertEarlyPct }, ctx.clanName, {
+            pageUrl: url,
             send: async (embed) => {
                 const channel = await fetchPostableChannel(shared, alertsChannel);
                 await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
@@ -583,7 +590,7 @@ async function sendClanEpicTest(clanId) {
     try {
         const channel = await fetchPostableChannel(shared, channelId);
         const e = (0, epic_posts_js_1.describeEpic)(newest);
-        await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName, { test: true })], allowedMentions: { parse: [] } });
+        await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName, { test: true, url: await epicsPageUrlFor(clanId) })], allowedMentions: { parse: [] } });
         const where = 'name' in channel && channel.name ? `#${channel.name}` : `channel ${channelId}`;
         return { ok: true, message: `Posted ${e.name} (K:${newest.realm} X:${newest.x} Y:${newest.y}) to ${where}.` };
     }

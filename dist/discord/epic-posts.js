@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ALERT_LINES = exports.FRESH_MS = exports.BATCH = void 0;
 exports.epicPostWarningKey = epicPostWarningKey;
+exports.epicsPageUrl = epicsPageUrl;
 exports.compactNumber = compactNumber;
 exports.describeEpic = describeEpic;
 exports.epicEmbed = epicEmbed;
@@ -25,6 +26,8 @@ exports.resetStackAlertsForTests = resetStackAlertsForTests;
  *  - Run by the epic watch's tick (every 30 s, right after the map read, so
  *    the post carries its end and health) and when the bot connects or its
  *    settings are saved. Oldest first, at most BATCH a run.
+ *  - The title links to the site's Epics page (the clan's public address, else
+ *    WEB_EXTERNAL_URL; no link when neither is set), the stack alert's too.
  *  - Recorded only once Discord took it; a failed post is tried again after
  *    5, 10, 20… min (the announcements' back-off), the clan's later epics
  *    waiting behind it so the channel stays in order. Saving the Discord
@@ -50,6 +53,23 @@ const EPIC_COLOR = 0xf0c040;
 const DESCRIPTION_MAX = 4096;
 function epicPostWarningKey(clanId) {
     return `discord-epics:clan:${clanId}`;
+}
+/**
+ * The Epics page on the site at `base` (clanPublicUrl), for the posts' title
+ * link; undefined unless `base` is an http(s) address — setURL throws on
+ * anything else, and a post must not fail over its link.
+ */
+function epicsPageUrl(base) {
+    const b = base.trim().replace(/\/+$/, '');
+    try {
+        const u = new URL(b);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:')
+            return undefined;
+    }
+    catch {
+        return undefined;
+    }
+    return `${b}/#epics`;
 }
 /** 50 000 000 → "50M", 1 600 000 000 → "1.6B", 825 000 000 → "825M". */
 function compactNumber(n) {
@@ -85,7 +105,7 @@ function describeEpic(epic) {
     }
     return out;
 }
-/** The embed for one new epic. `test` marks the settings page's test post. */
+/** The embed for one new epic. `test` marks the settings page's test post; `url` (the Epics page) links the title. */
 function epicEmbed(e, clanName, opts = {}) {
     const { epic } = e;
     const appeared = Math.floor((epic.createdAt ? epic.createdAt * 1000 : epic.postedAt) / 1000);
@@ -98,6 +118,8 @@ function epicEmbed(e, clanName, opts = {}) {
         .setColor(EPIC_COLOR)
         .setFooter({ text: opts.test ? `${clanName} · epic watch · test post` : `${clanName} · epic watch` })
         .setTimestamp(new Date(epic.postedAt));
+    if (opts.url)
+        embed.setURL(opts.url);
     const fields = [];
     if (e.points) {
         fields.push({
@@ -223,8 +245,8 @@ function epicsAtStackTarget(candidates, data, want) {
 function stackShare(share) {
     return share > 0 && share < 0.005 ? '<1%' : `${Math.round(share * 100)}%`;
 }
-/** One message for every epic that reached the target: name, location, stacks, points and chests left. */
-function stackAlertEmbed(lines, realm, drop, clanName, atMs) {
+/** One message for every epic that reached the target: name, location, stacks, points and chests left; `url` (the Epics page) links the title. */
+function stackAlertEmbed(lines, realm, drop, clanName, atMs, opts = {}) {
     const n = lines.length;
     const down = `down ${drop} stack${drop === 1 ? '' : 's'}`;
     const title = lines.some((l) => l.early)
@@ -241,12 +263,15 @@ function stackAlertEmbed(lines, realm, drop, clanName, atMs) {
             parts.push(`${l.chestsLeft}/${l.chests} chests`);
         return parts.join(' · ');
     }).join('\n');
-    return new discord_js_1.EmbedBuilder()
+    const embed = new discord_js_1.EmbedBuilder()
         .setTitle(title)
         .setDescription(body.length > DESCRIPTION_MAX ? `${body.slice(0, DESCRIPTION_MAX - 1)}…` : body)
         .setColor(EPIC_COLOR)
         .setFooter({ text: `${clanName} · epic watch` })
         .setTimestamp(new Date(atMs));
+    if (opts.url)
+        embed.setURL(opts.url);
+    return embed;
 }
 const alerting = new Set();
 /** Post the clan's stack alert for the kingdom's epics newly at its target. Never throws. */
@@ -268,7 +293,7 @@ async function postStackAlerts(clanId, realm, want, clanName, deps) {
         const batch = due.slice(0, exports.ALERT_LINES);
         const ids = batch.map((d) => d.epic.id);
         try {
-            await deps.send(stackAlertEmbed(batch.map((d) => d.line), realm, want.drop, clanName, now()));
+            await deps.send(stackAlertEmbed(batch.map((d) => d.line), realm, want.drop, clanName, now(), { url: deps.pageUrl }));
         }
         catch (err) {
             const error = shorten(err);
