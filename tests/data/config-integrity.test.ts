@@ -48,7 +48,7 @@ function seedHealthy(db: Database): { chestId: number; sourceId: number } {
     'Briareus Chest', 'Minor Omen Chest', 'Major Omen Chest', 'Epic Omen Chest',
     'Arcane Chest', 'Spoils of Dread Chest', 'Dark Omens chest', 'Dark Omens ranking chest',
     'Union Chest', 'Elven Citadel Chest', 'Cursed Citadel Chest', 'Runic Chest',
-    'Epic Monster Chest', 'Arachne Chest', "Hell's Blacksmith's chest",
+    'Epic Monster Chest', 'Arachne Chest', "Hell's Blacksmith's chest", 'Fire Hydra Chest', 'Shadow Chest',
     'Ascendant Ashen Chest', 'Legendary Ashen Chest',
   ];
   for (const n of names) {
@@ -64,6 +64,9 @@ function seedHealthy(db: Database): { chestId: number; sourceId: number } {
   db.prepare('INSERT INTO chest_sources (source) VALUES (?)').run('Level 16 heroic Monster');
   // Doomsday's generic "Epic Monster Chest" is pinned to this squad.
   db.prepare('INSERT INTO chest_sources (source) VALUES (?)').run('Epic Undead squad');
+  // Armageddon's and Shadow Invasion's monsters (their T44 f10 monster → T7 name).
+  db.prepare('INSERT INTO chest_sources (source) VALUES (?)').run('Epic Inferno squad');
+  db.prepare('INSERT INTO chest_sources (source) VALUES (?)').run('Shadow City');
   db.prepare('INSERT INTO chest_sources (source) VALUES (?)').run('Jörmungandr Shop');
   const sourceId = (db.prepare('SELECT id FROM chest_sources WHERE source = ?')
     .get('Jörmungandr Shop') as { id: number }).id;

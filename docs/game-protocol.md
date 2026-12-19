@@ -1791,9 +1791,14 @@ Performance page rank a run by the event's own result
 (member-events.ts `eventRunRanking`: scores for Olympus, Ragnarok, Dark
 Omens and Ancients — its Tinman day; the game's standings for the others;
 else chests), and the event tab's run-over-run chart and By-level card count
-chests, not the site's points. Armageddon and Shadow Invasion got tabs
-(catalog entries without chest rules: their squads drop no chest of their
-own), the game's ranking alone.
+chests, not the site's points. Armageddon and Shadow Invasion got tabs:
+each epic event's monster is in its T44 f10 `monster.atomId` → T7 name, and
+that name is the chests' source — Armageddon's Epic Inferno squad (4002; SK
+4102) drops the Fire Hydra Chest, Shadow Invasion's Shadow City (4003; SK
+4103) the Shadow Chest (Hellforge's squad shares the Inferno name, so its rule
+names its own chest). On the tabs the game's ranking is the Tin Man card's
+table (events.js `rankedCardHtml`): Rank, Player, Points, Place, Change
+(vs the run before), Chests.
 
 Shown on the event's tab (above) and Events → In-game rankings (`?run=`):
 the clan rank, points, **place of the division** ("#31 of 384"), the change

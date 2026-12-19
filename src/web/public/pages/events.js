@@ -40,6 +40,7 @@ import {
   computeGameWindow, gameDaysUntil, gameDayKeyFor, periodOffsetFromAnchor,
 } from '../lib/period.js';
 import { formatResourceAmount, formatResourceCompact } from '../lib/resource-format.js';
+import { formatCompact } from '../lib/ancient-planner.js';
 import { mountTinmanScores, prefetchTinmanScores } from './tinman-scores.js';
 import { fetchVaults, mountVaults, vaultsCount, resetVaultsPage } from './ancients-vaults.js';
 import { fetchHits, mountHits, hitsCount, resetHitsPage } from './ancients-hits.js';
@@ -893,21 +894,13 @@ function paint() {
   }
 
   // ── per-player matrix ──
-  // Merged (gameRun): Rank, Player, the game's Points, Place (a run read from
-  // the journal), the change against the run before (once the run is over),
-  // then the chests and their total.
+  // Merged (gameRun): the game's ranking in the Tin Man card's table
+  // (rankedCardHtml) — Rank, Player, Points, Place (a run read from the
+  // journal), the change against the run before (once the run is over),
+  // Chests. Otherwise the chest table below.
   const showPlace = !!gameRun?.fromJournal;
-  // An event without a chest of its own (Armageddon, Shadow Invasion): the
-  // game's ranking alone — no chest columns, no drill-down into chests.
   const showChange = !!gameRun && showsRunChange(gameRun);
-  const colGroup = merged
-    ? `<colgroup>
-    <col class="col-caret"><col class="col-rank"><col class="col-member">
-    <col class="col-gpoints">${showPlace ? '<col class="col-place">' : ''}${showChange ? '<col class="col-change">' : ''}
-    ${matrixColumns.map(() => '<col class="col-num">').join('')}
-    ${hasChests ? '<col class="col-num">' : ''}
-  </colgroup>`
-    : `<colgroup>
+  const colGroup = `<colgroup>
     <col class="col-caret"><col class="col-rank"><col class="col-member">
     ${matrixColumns.map(() => '<col class="col-num">').join('')}
     ${showEssence ? '<col class="col-num">' : ''}
@@ -934,9 +927,7 @@ function paint() {
     ? th('essence', t('Essence'), 'num', t('{resource} donated (from Resources) — informational, not counted in Points', { resource: tGame('Omen Essence') }))
     : '';
 
-  const colspan = merged
-    ? matrixColumns.length + 4 + (hasChests ? 1 : 0) + (showPlace ? 1 : 0) + (showChange ? 1 : 0)
-    : matrixColumns.length + 5 + (showEssence ? 1 : 0);
+  const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0);
   // One member's chest cells, a column each.
   const cellsFor = (row) => matrixColumns
             .map((c) => {
@@ -967,25 +958,70 @@ function paint() {
     row.memberId != null ? memberLink(row.memberId, row.memberName) : esc(playerName(row.memberName) || t('Unknown player')),
     goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle,
   );
-  // A row of the game's ranking: its points, place and change, then the chests.
-  const mergedRowHtml = (row) => {
+  // A row of the game's ranking: rank, points, place, change, the run's chests.
+  const chestsOfRow = (row) => matrixColumns.reduce((n, c) => n + (row.counts[c.key] || 0), 0);
+  const chestSplit = (row) => matrixColumns.filter((c) => (row.counts[c.key] || 0) > 0)
+    .map((c) => `${tGame(c.label)}: ${row.counts[c.key].toLocaleString()}`).join(' · ');
+  const rankedRowHtml = (row) => {
     const g = row.game;
     const scored = (g?.points || 0) > 0;
     const place = scored ? placeText(g) : '';
-    const change = scored && showChange ? runChangeHtml(g, gameRun) : '';
-    const sub = [place ? esc(place) : '', change, hasChests ? esc(tn(row._ctotal || 0, '{n} chest', '{n} chests')) : ''].filter(Boolean).join(' · ');
+    const change = scored && showChange ? runChangeHtml(g, gameRun, { compact: true }) : '';
+    const chests = chestsOfRow(row);
+    // The phone's line under the name: place, a real change, chests.
+    const sub = [
+      place ? esc(place) : '',
+      scored && showChange && g.previousRunPoints ? runChangeHtml(g, gameRun) : '',
+      hasChests ? esc(tn(chests, '{n} chest', '{n} chests')) : '',
+    ].filter(Boolean).join(' · ');
     // Only a member on the roster opens the chest drill-down, and only where there are chests.
     const drill = row.memberId != null && hasChests;
     return `<tr class="${drill ? 'events-row' : ''}${youRowClass({ memberId: row.memberId })}"${drill ? ` data-member-id="${row.memberId}" data-member-name="${esc(row.memberName)}"` : ''}>
-            <td class="caret-col" data-role="hidden">${drill ? '<span class="caret">▸</span>' : ''}</td>
-            <td data-label="${t('Rank')}" data-role="lead">${scored && g.rank ? `<span class="rank rank-${g.rank}">#${g.rank}</span>` : none}</td>
-            <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameHtml(row)}</span><span class="mrow-sub">${sub}</span></td>
-            <td data-label="${t('Points')}" class="col-num" data-role="metric">${scored ? g.points.toLocaleString() : none}</td>
-            ${showPlace ? `<td data-label="${t('Place')}" class="col-num" data-role="hidden">${place ? esc(place) : none}</td>` : ''}
-            ${showChange ? `<td data-label="${t('Change')}" class="col-num" data-role="hidden">${change || none}</td>` : ''}
-            ${cellsFor(row)}
-            ${hasChests ? `<td data-label="${t('Chests')}" class="col-num">${row._ctotal ? row._ctotal.toLocaleString() : none}</td>` : ''}
-          </tr>`;
+      <td data-role="lead">${scored && g.rank ? g.rank : none}</td>
+      <td data-role="primary"><span class="mrow-name">${nameHtml(row)}</span><span class="mrow-sub">${sub}</span></td>
+      <td class="num" data-role="metric" data-label="${t('Points')}"${scored ? ` title="${g.points.toLocaleString()}"` : ''}>${scored ? `<strong>${formatCompact(g.points)}</strong>` : none}</td>
+      ${showPlace ? `<td class="num" data-label="${t('Place')}">${place ? esc(place) : none}</td>` : ''}
+      ${showChange ? `<td class="num" data-label="${t('Change')}">${change || none}</td>` : ''}
+      ${hasChests ? `<td class="num" data-label="${t('Chests')}"${chests ? ` title="${esc(chestSplit(row))}"` : ''}>${chests ? chests.toLocaleString() : none}</td>` : ''}
+    </tr>`;
+  };
+  // The ranking as the scored events show theirs (the Tin Man card): card
+  // header with the "From the game" badge — the explanation in its tooltip —
+  // the run on the hint line, then the table.
+  const rankedCardHtml = () => {
+    const changeTitle = showChange && gameRun.previousRun?.startsAt
+      ? t('The change is against the run of {date}.', { date: formatDate(gameRun.previousRun.startsAt).slice(0, 10) })
+      : '';
+    const rows = pageRows.length
+      ? pageRows.map(rankedRowHtml).join('')
+      : `<tr><td colspan="${3 + (showPlace ? 1 : 0) + (showChange ? 1 : 0) + (hasChests ? 1 : 0)}" class="empty-state-cell">${t('No participation in this timeframe.')}</td></tr>`;
+    return `
+    <div class="card tinman-card">
+      <div class="card-header">
+        <div class="events-title">
+          <h2>${t('{event} scores', { event: esc(tGame(cache.name)) })} <span class="tinman-game-badge" title="${esc(rankingCopy(gameRun))}">${t('From the game')}</span></h2>
+          <span class="card-header-hint">${runStatusHtml(gameRun)} · <span title="${esc(formatDate(gameRun.readAt))}">${esc(t('Read {time}', { time: formatRelativeTime(gameRun.readAt) }))}</span></span>
+        </div>
+      </div>
+      ${gameRun.partial ? `<p class="muted-copy tinman-note">${esc(t('In a normal kingdom the game lists only the top 1,000 of each group, so members below that show only their chests.'))}</p>` : ''}
+      <div class="card-body">
+        <div class="events-scroll">
+          <table class="table-responsive tinman-table ev-ranked-table">
+            <colgroup><col class="col-rank"><col class="col-member"><col class="col-num">${showPlace ? '<col class="col-place">' : ''}${showChange ? '<col class="col-num">' : ''}${hasChests ? '<col class="col-chests">' : ''}</colgroup>
+            <thead><tr>
+              ${th('rank', t('Rank'))}
+              ${th('name', t('Player'))}
+              ${th('points', t('Points'), 'num', t("The event's own points, from the game"))}
+              ${showPlace ? `<th scope="col" class="num">${t('Place')}</th>` : ''}
+              ${showChange ? `<th scope="col" class="num" title="${esc(changeTitle)}">${t('Change')}</th>` : ''}
+              ${hasChests ? th('total', t('Chests'), 'num', t('Chests collected in the run')) : ''}
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        ${pagination}
+      </div>
+    </div>`;
   };
   const classicRowHtml = (row) => {
           const cells = cellsFor(row);
@@ -1008,7 +1044,7 @@ function paint() {
   };
   const body = pageRows.length === 0
     ? `<tr><td colspan="${colspan}" class="empty-state-cell">${t('No participation in this timeframe.')}</td></tr>`
-    : pageRows.map((row) => (merged ? mergedRowHtml(row) : classicRowHtml(row))).join('');
+    : pageRows.map((row) => classicRowHtml(row)).join('');
 
   const pagination = total > PAGE_SIZE
     ? `<div class="pagination">
@@ -1038,25 +1074,28 @@ function paint() {
   // the game for the window: nothing to list — say why, in one sentence.
   const participantsHtml = !hasChests && !merged
     ? emptyHtml(t("No ranking from the game for this run: an epic event's ranking is read from the game when it ends."))
+    : merged
+    ? `
+    ${eventSeriesCardHtml()}
+    ${levelCardHtml}
+    ${rankedCardHtml()}
+    ${nonParticipantsHtml}`
     : `
     ${eventSeriesCardHtml()}
     ${levelCardHtml}
     <section class="ev-section" aria-labelledby="ev-players-title">
-      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: merged ? merged.length : (cache.uniqueParticipants || 0) })}</h2>
-      ${merged ? `<p class="ui-sub">${runStatusHtml(gameRun)} · <span title="${esc(formatDate(gameRun.readAt))}">${esc(t('Read {time}', { time: formatRelativeTime(gameRun.readAt) }))}</span></p>
-      <p class="ui-copy">${esc(rankingCopy(gameRun))}</p>` : ''}
+      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: cache.uniqueParticipants || 0 })}</h2>
       <div class="ui-table-card">
-        <table class="table-responsive ui-table events-table${merged ? ' is-ranked' : ''}">
+        <table class="table-responsive ui-table events-table">
           ${colGroup}
           <thead><tr>
             <th class="caret-col"></th>
             ${th('rank', t('Rank'))}
             ${th('name', t('Player'))}
-            ${merged ? `${th('points', t('Points'), 'num')}${showPlace ? `<th scope="col" class="num">${t('Place')}</th>` : ''}${showChange ? `<th scope="col" class="num">${t('Change')}</th>` : ''}` : ''}
             ${headCols}
-            ${merged ? (hasChests ? th('total', t('Chests'), 'num', totalTitle) : '') : `${essenceHead}
+            ${essenceHead}
             ${th('total', t('Total'), 'num', totalTitle)}
-            ${th('points', t('Points'), 'num')}`}
+            ${th('points', t('Points'), 'num')}
           </tr></thead>
           <tbody>${body}</tbody>
         </table>

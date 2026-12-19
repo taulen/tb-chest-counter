@@ -5346,13 +5346,6 @@ details > table {
    right-aligned .col-num cells (headers default to left otherwise). */
 .events-table th.num,
 .events-level-table th.num { text-align: right; }
-/* The game's ranking with the chests beside it (events.js combinedRows): its
-   points, the place in the division ("#107 of 384") and the change against
-   the run before, each on one line. */
-.events-table col.col-gpoints { width: 130px; }
-.events-table col.col-place { width: 120px; }
-.events-table col.col-change { width: 190px; }
-.events-table.is-ranked td.col-num { white-space: nowrap; }
 .events-level-table .col-level { width: 48%; }
 /* Ancients → Vaults (pages/ancients-vaults.js): who raised a vault. */
 .events-vaults-table { table-layout: fixed; width: 100%; }
@@ -10251,8 +10244,15 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 
 .tinman-table { table-layout: fixed; }
 .tinman-table .col-played { width: 80px; }
-/* The run's chests beside the scores (events.js passes them): one column. */
+/* The run's chests beside the scores (events.js passes them): one column. The
+   epic events' ranking (events.js rankedCardHtml) adds the place in the
+   division, "#107 of 384", on one line. */
 .tinman-table .col-chests { width: 80px; }
+.tinman-table .col-place { width: 130px; }
+.ev-ranked-table td.num { white-space: nowrap; }
+/* Few columns: the name takes the room, the numbers keep to the right. */
+.tinman-table.ev-ranked-table .col-member { width: auto; }
+.tinman-table.ev-ranked-table .col-num { width: 110px; }
 .tinman-table th.num, .tinman-table td.num { text-align: right; }
 .tinman-col-sub { display: block; font-size: 9.5px; font-weight: 500; letter-spacing: 0.02em; text-transform: none; color: var(--text-muted); }
 .tinman-missing-col { background: var(--subtle-bg); }

@@ -426,38 +426,38 @@ export const EVENT_CATALOG: EventDefinition[] = [
     columnMode: 'chest',
     showLevelCard: false,
     // Two days ("Day 1/2", "Day 2/2"), every 24 days. The Epic Inferno squad
-    // also drops Fire Hydra Chests, but those come on other days too, so only
-    // the Blacksmith's chest marks the event.
+    // also drops Fire Hydra Chests — on Armageddon's days (its squad has the
+    // same name) — so only the Blacksmith's chest marks this event.
     // The game's name is "Hellforge" (its runs map by it, event-mapping.ts);
     // the tbclanportal feed writes "Hell Forge".
     calendarNames: ['Hell Forge'],
     rules: [{ chestName: "Hell's Blacksmith's chest", label: "Hell's Blacksmith" }],
   },
-  // ── Epic events without a chest of their own ───────────────────────────
-  // Their epic squads drop no chest that marks them: no chest source falls
-  // only on their days (prod, Dec 19 2026 — the crypt and Golden Guardian
-  // chests of those days come on other days too). The tab is the game's own
-  // ranking alone: each member's points from the event's result in the
-  // journal (event-result-repo.ts), no chest columns.
+  // Each epic event's monster is in the game's event config (T44 f10
+  // `monster.atomId` → T7): Armageddon's is the Epic Inferno squad (4002; SK
+  // 4102) — Hellforge's has the same name, so its rule names the chest too —
+  // and Shadow Invasion's is Shadow City (4003; SK 4103). Checked on prod,
+  // Dec 19 2026: Fire Hydra Chests fall on Armageddon's days, Shadow Chests
+  // on Shadow Invasion's.
   {
     key: 'armageddon',
     name: 'Armageddon',
     order: 8,
-    description: "Armageddon — the game's own ranking of the event.",
+    description: 'Armageddon — Fire Hydra Chests from Epic Inferno squads.',
     columnMode: 'chest',
     showLevelCard: false,
     calendarNames: ['Armageddon'],
-    rules: [],
+    rules: [{ chestName: 'Fire Hydra Chest', sourceContains: 'epic inferno squad', label: 'Fire Hydra Chest' }],
   },
   {
     key: 'shadow-invasion',
     name: 'Shadow Invasion',
     order: 9,
-    description: "Shadow Invasion — the game's own ranking of the event.",
+    description: 'Shadow Invasion — Shadow Chests from Shadow City.',
     columnMode: 'chest',
     showLevelCard: false,
     calendarNames: ['Shadow Invasion'],
-    rules: [],
+    rules: [{ chestName: 'Shadow Chest', sourceContains: 'shadow city', label: 'Shadow Chest' }],
   },
   {
     key: 'sands-of-eternity',

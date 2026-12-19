@@ -90,11 +90,18 @@ export function showsRunChange(run) {
   return !!run.previousRun && !run.live;
 }
 
-/** The change against the event's run before, in percent, or why there is none. */
-export function runChangeHtml(row, run) {
+/**
+ * The change against the event's run before, in percent, or why there is none.
+ * `compact`: a table cell's — "not in the run before" as a dash with the words in its tooltip.
+ */
+export function runChangeHtml(row, run, { compact = false } = {}) {
   if (!showsRunChange(run)) return '';
   const was = row.previousRunPoints;
-  if (!was) return `<span class="muted-copy">${esc(t('Not in the run before'))}</span>`;
+  if (!was) {
+    return compact
+      ? `<span class="events-zero" title="${esc(t('Not in the run before'))}">—</span>`
+      : `<span class="muted-copy">${esc(t('Not in the run before'))}</span>`;
+  }
   const pct = Math.round(((row.points - was) / was) * 100);
   const title = ` title="${esc(t('{points} in the run before', { points: Number(was).toLocaleString() }))}"`;
   if (!pct) return `<span class="muted-copy"${title}>±0%</span>`;
