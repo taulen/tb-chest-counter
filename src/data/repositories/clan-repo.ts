@@ -72,6 +72,17 @@ export interface Clan {
   /** The last re-post attempt (ISO, '' before the first) and its error ('' = it went out). */
   lastAnnouncementPostAt: string;
   lastAnnouncementPostError: string;
+  /** Post each new epic of the clan's kingdom to Discord (v159, discord/epic-posts.ts). */
+  discordEpicsEnabled: boolean;
+  /** Where they go; '' = the clan's Discord channel. */
+  discordEpicsChannelId: string;
+  /** Unix seconds the switch (with Discord itself on) last went on; only epics since then are posted. */
+  discordEpicsSince: number | null;
+  /** The last epic post attempt (ISO, '' before the first) and its error ('' = it went out). */
+  lastEpicPostAt: string;
+  lastEpicPostError: string;
+  /** The kingdom the clan's game account is in (every scan sets it; v159), null before the first. */
+  gameRealm: number | null;
 
   // ChestTracker per-clan
   ctShareCode: string;
@@ -215,6 +226,12 @@ function rowToClan(row: Record<string, unknown>): Clan {
     discordAnnouncementsSince: (row.discord_announcements_since as number | null | undefined) ?? null,
     lastAnnouncementPostAt: (row.last_announcement_post_at as string | undefined) || '',
     lastAnnouncementPostError: (row.last_announcement_post_error as string | undefined) || '',
+    discordEpicsEnabled: !!(row.discord_epics_enabled as number | undefined),
+    discordEpicsChannelId: (row.discord_epics_channel_id as string | undefined) || '',
+    discordEpicsSince: (row.discord_epics_since as number | null | undefined) ?? null,
+    lastEpicPostAt: (row.last_epic_post_at as string | undefined) || '',
+    lastEpicPostError: (row.last_epic_post_error as string | undefined) || '',
+    gameRealm: (row.game_realm as number | null | undefined) ?? null,
     ctShareCode: (row.ct_share_code as string) || '',
     ctPollIntervalHours: (row.ct_poll_interval_hours as number | null) ?? null,
     ctBackfillWeeks: (row.ct_backfill_weeks as number | null) ?? null,
@@ -518,6 +535,10 @@ export interface DiscordSettings {
   announcementsEnabled: boolean;
   /** '' = the clan's Discord channel. */
   announcementsChannelId: string;
+  /** Post new epics (discord/epic-posts.ts); absent = left as saved. */
+  epicsEnabled?: boolean;
+  /** '' = the clan's Discord channel; absent = left as saved. */
+  epicsChannelId?: string;
 }
 
 /**
@@ -530,6 +551,25 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = D
   const db = getDb();
   const announcing = s.enabled && s.announcementsEnabled ? 1 : 0;
   // SET expressions read the row as it was, so the CASE sees the old switches.
+  // The epic switch starts the same way — only epics after it are posted —
+  // and runs first, while discord_enabled still holds the old value.
+  if (s.epicsEnabled !== undefined || s.epicsChannelId !== undefined) {
+    const posting = s.enabled && s.epicsEnabled ? 1 : 0;
+    db.prepare(`
+      UPDATE clans SET
+        discord_epics_since = CASE
+          WHEN ? = 1 AND (discord_enabled = 0 OR discord_epics_enabled = 0 OR discord_epics_since IS NULL) THEN ?
+          ELSE discord_epics_since END,
+        discord_epics_enabled = COALESCE(?, discord_epics_enabled),
+        discord_epics_channel_id = COALESCE(?, discord_epics_channel_id)
+      WHERE id = ?
+    `).run(
+      posting, Math.floor(nowMs / 1000),
+      s.epicsEnabled === undefined ? null : s.epicsEnabled ? 1 : 0,
+      s.epicsChannelId ?? null,
+      id,
+    );
+  }
   db.prepare(`
     UPDATE clans SET
       discord_announcements_since = CASE
@@ -975,6 +1015,8 @@ export function deleteClan(id: number): { ok: true } | { ok: false; reason: stri
     // Clan announcements from the scanner account's journal (v147).
     db.prepare('DELETE FROM clan_announcements WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM clan_journal_reads WHERE clan_id = ?').run(id);
+    // Its Discord posts of the kingdom's epics (v159); the epics belong to the kingdom.
+    db.prepare('DELETE FROM kingdom_epic_posts WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_game_links WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_clan_main WHERE clan_id = ?').run(id);
     // In-game chat (v104).

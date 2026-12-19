@@ -237,6 +237,9 @@ export class ScanLoop {
     // A running Rise of the Ancients is read again every ~10 min between scans,
     // on the game session each clan's scan leaves (never a login of its own).
     void import('./event-poller.js').then((m) => m.startEventPoller(this.pollGate())).catch(() => {});
+    // The epic watch: the kingdom chat every 30 s, and the standing epics read
+    // on the same kept game sessions (kingdom-epics.ts; docs/kingdom-epics.md).
+    void import('./kingdom-epics.js').then((m) => m.startEpicWatch()).catch(() => {});
     // Research/talent trees (names, layout, troop-tier unlocks): built once per
     // game patch, cached on disk; every scan re-checks the version.
     void import('../game-protocol/tech-trees.js').then((m) => m.loadTechTrees()).catch((err) => {
@@ -308,6 +311,7 @@ export class ScanLoop {
     this.clearPauseWatchdog();
     this.nextScanAt = null;
     void import('./event-poller.js').then((m) => m.stopEventPoller()).catch(() => {});
+    void import('./kingdom-epics.js').then((m) => m.stopEpicWatch()).catch(() => {});
     log.info('Scan loop stopped');
   }
 

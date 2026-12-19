@@ -33,6 +33,8 @@
  *   inserts      T8 gem / enchantment id → its icon (f6 visual).
  *   titles       T29 title id → its round icon (visual smallIcon, 28 px).
  *   titleArt     T29 title id → its 72 px picture (visual mobileIcon).
+ *   epics        T7 id of an Epic or a group raid → its map icon (T7 f5), for
+ *                the epic watch.
  *   itemFrames   item quality grade → the back an item tile is drawn on, the
  *                plain back of an ungraded item, and the item frame
  *                (unit-frames.ts; from the WebGL client). Item icons
@@ -104,13 +106,15 @@ export interface ArtMappings {
   titleArt?: Record<string, string>;
   /** The pieces of an item tile (unit-frames.ts). Absent in an index built before the chest rewards (selection 10). */
   itemFrames?: ItemFrameArt;
+  /** T7 id of an Epic / group raid → its map icon (the epic watch). Absent before selection 15. */
+  epics?: Record<string, string>;
 }
 
 export function emptyMappings(): ArtMappings {
   return {
     heroAvatars: {}, avatarFrames: {}, heroLevelBadge: null, troops: {}, troopTiers: {}, unitFrames: {},
     chests: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
-    artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null },
+    artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null }, epics: {},
   };
 }
 
@@ -348,6 +352,7 @@ export function buildMappings(
       available,
     ),
     itemFrames: itemFrameArt(available),
+    epics: iconsById(st.epics, available),
   };
 }
 

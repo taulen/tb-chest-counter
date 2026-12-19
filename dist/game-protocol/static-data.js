@@ -267,10 +267,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
  * for Tools → Crypts; 25: their pictures — each kind's Crypt, its Tar, the
  * Olympian Sigil; 26: nameSpelling — the client's Cyrillic → Latin table for
- * players' names, name-spelling.ts); a cached file with an older format is
- * rebuilt.
+ * players' names, name-spelling.ts; 27: battle-data.json format 6 — each
+ * epic's chests and points, for the epic watch, docs/kingdom-epics.md); a
+ * cached file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 26;
+exports.NAMES_FORMAT = 27;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',
@@ -525,7 +526,9 @@ function makeBattleData(version, strings, vectors, tables, en) {
         const v = typeof vref === 'number' ? vectors[vref] : undefined;
         return Array.isArray(v) && v.length ? str(v[0]) : undefined;
     };
-    return (0, battle_data_js_1.buildBattleData)(tables.get(exports.TABLE_MAP_OBJECTS), tables.get(exports.TABLE_UNITS), { str, name, key }, version, tables.get(exports.TABLE_TRAINING), tables.get(exports.TABLE_BUILDINGS));
+    return (0, battle_data_js_1.buildBattleData)(tables.get(exports.TABLE_MAP_OBJECTS), tables.get(exports.TABLE_UNITS), { str, name, key }, version, tables.get(exports.TABLE_TRAINING), tables.get(exports.TABLE_BUILDINGS), 
+    // Epics' chests and points (the epic watch, docs/kingdom-epics.md).
+    { t8: tables.get(exports.TABLE_GIFT_TYPES), scoreItems: (0, battle_data_js_1.scoreItemIds)(strings) });
 }
 /** Turn pools + tables + English into the compact names we keep. Pure; unit-tested. */
 function buildNames(version, strings, vectors, tables, en) {

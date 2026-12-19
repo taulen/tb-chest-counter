@@ -82,12 +82,13 @@ export interface GameArtImage {
  * ~2,600 small images) — extract before a page needs it — Nov 2026; 13: what a
  * patch added to the catalogue (`patch`), for Tools → What's new; 14: the
  * troop list's tier 8/9 names follow the Dec 10 2026 patch — Corax VIII, not
- * Corax I — so their icons match again). Bump this with
+ * Corax I — so their icons match again; 15: every Epic's and group raid's map
+ * icon, for the epic watch — Dec 19 2026). Bump this with
  * every change to the selection or mappings: an index built with an older one
  * is re-extracted on the next run — reusing every image it already has, so only
  * the new bundles download — instead of waiting for a game patch.
  */
-export const ART_SELECTION_VERSION = 14;
+export const ART_SELECTION_VERSION = 15;
 
 export interface GameArtIndex {
   /** The catalogue hash; also the URL version segment. */

@@ -406,6 +406,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         commandsEnabled: el.querySelector(`#clan-discord-cmds-${clanId}`).checked,
         announcementsEnabled: el.querySelector(`#clan-discord-ann-${clanId}`).checked,
         announcementsChannelId: el.querySelector(`#clan-discord-ann-channel-${clanId}`).value,
+        epicsEnabled: el.querySelector(`#clan-discord-epics-${clanId}`).checked,
+        epicsChannelId: el.querySelector(`#clan-discord-epic-channel-${clanId}`).value,
       };
       // Strip the token field if blank — keeps the existing token in the DB.
       if (!body.token) delete body.token;
@@ -469,6 +471,16 @@ export async function renderClans(el, refreshClanIndicator, requested) {
           : t('Test failed: {error}', { error: j.error || t('unknown') }), t('Announcement test'));
       } catch {
         notify(t('Test failed.'), t('Announcement test'));
+      }
+    } else if (action === 'clan-discord-epic-test' && clanId) {
+      try {
+        const r = await fetch(`/api/clans/${clanId}/discord/epic-test`, { method: 'POST' });
+        const j = await r.json();
+        notify(j.ok
+          ? (j.message || t('Epic posted.'))
+          : t('Test failed: {error}', { error: j.error || t('unknown') }), t('Epic test'));
+      } catch {
+        notify(t('Test failed.'), t('Epic test'));
       }
     } else if (action === 'clan-ct-save' && clanId) {
       const body = {
@@ -740,6 +752,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
       if (channel) channel.value = '';
       const annChannel = el.querySelector(`#clan-discord-ann-channel-${clanId}`);
       if (annChannel) annChannel.value = '';
+      const epicChannel = el.querySelector(`#clan-discord-epic-channel-${clanId}`);
+      if (epicChannel) epicChannel.value = '';
       await loadDiscordDirectory(el, clanId, target.value || undefined);
     } else if (action === 'clan-discord-add-recipient') {
       const picked = target.value;
@@ -938,6 +952,24 @@ function renderAnnouncementPostStatus(clan) {
   `;
 }
 
+/** The epic posts' line: the last attempt, ✓ or ⚠ with its error. */
+function renderEpicPostStatus(clan) {
+  if (!clan.discordEnabled || !clan.discordEpicsEnabled) return '';
+  if (!clan.lastEpicPostAt) {
+    return `<p class="muted-copy digest-status-line">${t('Epics: none posted yet — the next one goes out when the game announces it in the kingdom chat.')}</p>`;
+  }
+  const when = formatRelativeTime(clan.lastEpicPostAt);
+  if (!clan.lastEpicPostError) {
+    return `<p class="digest-status-line"><span class="chest-type uncommon">${t('Last epic posted: ✓ {when}', { when: escapeHtml(when) })}</span></p>`;
+  }
+  return `
+    <p class="digest-status-line">
+      <span class="chest-type common">${t('Last epic post: ⚠ {when}', { when: escapeHtml(when) })}</span>
+    </p>
+    <ul class="muted-copy digest-status-errors"><li>${escapeHtml(clan.lastEpicPostError)}</li></ul>
+  `;
+}
+
 // Three states: never signed in, signed in but cookies expired (needs
 // re-auth), and signed in with valid-looking cookies. The middle state
 // only flips on when a scan or the session check saw the saved session
@@ -1033,6 +1065,11 @@ function pickerLabel(kind, entry) {
 /** The announcements channel: blank posts them to the clan's channel above. */
 function annChannelPickerHtml(clanId, value, channels) {
   return renderDiscordPicker(clanId, 'ann-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
+}
+
+/** The epics channel: blank posts them to the clan's channel above. */
+function epicChannelPickerHtml(clanId, value, channels) {
+  return renderDiscordPicker(clanId, 'epic-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
 }
 
 // ─── Digest DM recipients: one input per person ───
@@ -1132,6 +1169,11 @@ function syncDiscordPickers(el, clanId) {
   if (annField) {
     const annValue = el.querySelector(`#clan-discord-ann-channel-${clanId}`)?.value ?? '';
     annField.innerHTML = annChannelPickerHtml(clanId, annValue, channels);
+  }
+  const epicField = el.querySelector(`#clan-discord-epic-channel-field-${clanId}`);
+  if (epicField) {
+    const epicValue = el.querySelector(`#clan-discord-epic-channel-${clanId}`)?.value ?? '';
+    epicField.innerHTML = epicChannelPickerHtml(clanId, epicValue, channels);
   }
   const memberField = el.querySelector(`#clan-discord-member-field-${clanId}`);
   if (memberField) {
@@ -1382,6 +1424,13 @@ ${battleReportsSectionHtml(clan.id)}
         </div>
         <p class="muted-copy mt-4 hint-text">${t('Each clan announcement the site reads from the game (<strong>My Clan → Announcements</strong>) is posted there once, as the leaders wrote it — only those made after this is switched on. The bot needs <strong>Send Messages</strong> and <strong>Embed Links</strong> in that channel.')}</p>
         <div class="inline-form-row mt-8">
+          <div><label class="checkbox-row"><input type="checkbox" id="clan-discord-epics-${clan.id}" ${clan.discordEpicsEnabled ? 'checked' : ''}> ${t('Post new epics')}</label></div>
+          <div class="form-row-grow"><label>${t('Epics channel')}</label>
+            <div id="clan-discord-epic-channel-field-${clan.id}">${epicChannelPickerHtml(clan.id, clan.discordEpicsChannelId, cachedChannels)}</div>
+          </div>
+        </div>
+        <p class="muted-copy mt-4 hint-text">${t('Each epic the game announces in the kingdom chat (<strong>Epics</strong>) is posted there once, with where it stands, its points, chests and stacks — only those that appear after this is switched on, and none already killed.')}</p>
+        <div class="inline-form-row mt-8">
           <div class="form-row-grow">
             <label>${t('Digest DM recipients (optional)')}</label>
             <div id="clan-discord-recipients-${clan.id}" class="digest-recipient-list">${renderRecipientRows(clan.id, clan.discordDailyDigestShareUserId)}</div>
@@ -1407,9 +1456,11 @@ ${battleReportsSectionHtml(clan.id)}
           <button class="btn" data-action="clan-discord-test" data-clan-id="${clan.id}">${t('Send test message')}</button>
           <button class="btn" data-action="clan-discord-digest-dm-test" data-clan-id="${clan.id}" title="${t("Save first, then send a DM with today's data so far to verify delivery")}">${t('Send test DM')}</button>
           <button class="btn" data-action="clan-discord-announcement-test" data-clan-id="${clan.id}" title="${t('Save first, then post the newest announcement to its channel, marked as a test')}">${t('Test announcement post')}</button>
+          <button class="btn" data-action="clan-discord-epic-test" data-clan-id="${clan.id}" title="${t('Save first, then post the newest epic on the map to its channel, marked as a test')}">${t('Test epic post')}</button>
         </div>
         ${renderDigestStatus(clan)}
         ${renderAnnouncementPostStatus(clan)}
+        ${renderEpicPostStatus(clan)}
         </div>
         </section>
         <section class="clan-section">

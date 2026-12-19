@@ -31,8 +31,8 @@
 import type { Wire } from './codec.js';
 
 export const BATTLE_DATA_FILE = 'battle-data.json';
-/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple). */
-export const BATTLE_DATA_FORMAT = 5;
+/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards). */
+export const BATTLE_DATA_FORMAT = 6;
 
 /** The building level line "Troop revival cost is decreased by" (the Temple's), in a level's props. */
 const REVIVAL_PROP = 'building_level.client_info.n0006';
@@ -90,6 +90,82 @@ export interface BattleTarget {
   captains: number;
   /** [unitId, count], strongest stack first. */
   army: Array<[number, number]>;
+  /** An Epic's or a group raid's whole reward (class 5 and 7 only; epicReward). */
+  reward?: EpicReward;
+}
+
+/**
+ * What a whole epic hands out, from its T7 f7[0] reward `{itemId: amount}`
+ * (docs/kingdom-epics.md): every hit earns its share of both, by the damage it
+ * does — a chest each time the epic's health crosses another 1/chests of it.
+ *
+ *   chests  the reward's chest (the T8 row of kind 10: "Armageddon Chest" ×35)
+ *   points  the item an event scores by (a `scoreItemId` in the game's event
+ *           configs: "Armageddon Points" 750M) — what tbclanportal calls HP.
+ *           Two epics also give a second, event-wide rating trophy (Fenrir,
+ *           Jörmungandr: ragnarok_rating_trophy); the item fewer epics give is
+ *           the epic's own. Absent when it scores nothing (Hellforge, the
+ *           Arcanomancer).
+ */
+export interface EpicReward {
+  chestItem?: number;
+  chests?: number;
+  pointsItem?: number;
+  points?: number;
+}
+
+/** T8 f1 of a chest (a reward's chest item). */
+const ITEM_KIND_CHEST = 10;
+/** T7 f18 classes whose reward the epic watch reads: Epic, group raid. */
+const EPIC_CLASSES: ReadonlySet<number> = new Set([5, 7]);
+
+/** What epicReward needs from the game's files: T8 (items) and the items events score by. */
+export interface EpicRewardInput {
+  t8: Record<string, Wire> | undefined;
+  /** Every `scoreItemId` the event configs name (scoreItemIds). */
+  scoreItems: ReadonlySet<number>;
+}
+
+/** Every `"scoreItemId": n` in the string pool (event configs are JSON strings in it). */
+export function scoreItemIds(strings: Iterable<Wire>): Set<number> {
+  const out = new Set<number>();
+  for (const s of strings) {
+    if (typeof s !== 'string' || !s.includes('scoreItemId')) continue;
+    for (const m of s.matchAll(/"scoreItemId"\s*:\s*(\d+)/g)) out.add(Number(m[1]));
+  }
+  return out;
+}
+
+/**
+ * An epic's chests and points from its T7 reward. `givers` counts, per score
+ * item, how many epic families (names) give it — the tie-break between an
+ * epic's own points and an event-wide trophy.
+ */
+export function epicReward(
+  reward: Wire | undefined,
+  input: EpicRewardInput,
+  givers: ReadonlyMap<number, number>,
+): EpicReward | undefined {
+  if (!reward || typeof reward !== 'object' || Array.isArray(reward)) return undefined;
+  const out: EpicReward = {};
+  const scored: Array<[number, number]> = [];
+  for (const [k, v] of Object.entries(reward as Record<string, Wire>)) {
+    const item = Number(k);
+    const amount = num(v);
+    if (!(amount > 0)) continue;
+    const row = input.t8?.[k];
+    if (Array.isArray(row) && row[1] === ITEM_KIND_CHEST && out.chestItem === undefined) {
+      out.chestItem = item;
+      out.chests = amount;
+    } else if (input.scoreItems.has(item)) {
+      scored.push([item, amount]);
+    }
+  }
+  if (scored.length) {
+    scored.sort((a, b) => (givers.get(a[0]) ?? 0) - (givers.get(b[0]) ?? 0) || a[0] - b[0]);
+    [out.pointsItem, out.points] = scored[0];
+  }
+  return out.chests !== undefined || out.points !== undefined ? out : undefined;
 }
 
 /**
@@ -204,6 +280,7 @@ export function buildBattleData(
   version: string,
   t12?: Record<string, Wire>,
   t14?: Record<string, Wire>,
+  epics?: EpicRewardInput,
 ): BattleData {
   const tagList = (v: Wire | undefined): string[] =>
     (Array.isArray(v) ? v : []).map((r) => look.str(r)?.toLowerCase()).filter((s): s is string => !!s);
@@ -264,9 +341,12 @@ export function buildBattleData(
   }
 
   // Monster targets: one per name, level and army, of the family's live class (below).
-  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string };
+  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string; reward?: Wire };
   const groups = new Map<string, Cand[]>();
   const citadelNames = new Set<string>();
+  // Per score item, the epic families (names) that give it: an event-wide
+  // trophy is given by several, an epic's own points by its family alone.
+  const giverNames = new Map<number, Set<string>>();
   for (const [id, row] of rowsOf(t7)) {
     if (row[1] !== MAP_ARMY) continue;
     const name = look.name(row[3]);
@@ -283,9 +363,20 @@ export function buildBattleData(
     if (!groups.has(g)) groups.set(g, []);
     const hero = row[10] === 1;
     const captains = num(row[11]);
+    const cls = num(row[18]);
+    const reward = EPIC_CLASSES.has(cls) && Array.isArray(row[7]) ? row[7][0] : undefined;
+    if (epics && reward && typeof reward === 'object' && !Array.isArray(reward)) {
+      for (const k of Object.keys(reward)) {
+        if (!epics.scoreItems.has(Number(k))) continue;
+        const set = giverNames.get(Number(k)) ?? new Set<string>();
+        set.add(name);
+        giverNames.set(Number(k), set);
+      }
+    }
     // Who may lead is part of a target's identity: one version can be the Hero's, another a captain's.
-    groups.get(g)!.push({ id, name, level, cls: num(row[18]), hero, captains, army, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
+    groups.get(g)!.push({ id, name, level, cls, hero, captains, army, reward, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
   }
+  const givers = new Map([...giverNames].map(([item, names]) => [item, names.size]));
   // Which class of a family is the live one. Class 0 never is (older versions:
   // a "Common Elf squad" of legacy Inferno units, the old Legendary and Epic
   // Elf/Barbarian/Cursed squads — no shared report ever hit one, Nov 28 2026).
@@ -320,8 +411,14 @@ export function buildBattleData(
     const byArmy = new Map<string, BattleTarget>();
     for (const c of pick) {
       const t = byArmy.get(c.key);
-      if (t) t.ids.push(c.id);
-      else byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army });
+      if (t) {
+        t.ids.push(c.id);
+        continue;
+      }
+      // An epic's versions share their army and their amounts (Hellforge's
+      // chest item differs between versions, never its count): the first one's.
+      const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers) : undefined;
+      byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army, ...(reward ? { reward } : {}) });
     }
     for (const t of byArmy.values()) {
       targets.push(t);

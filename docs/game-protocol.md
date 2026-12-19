@@ -424,6 +424,9 @@ account share private messages.
 
 Kept: `clanGroup` (`triumph_clan_channel_<gameClanId>`, always included even if
 unlisted) and `whisper` (1:1 private messages) — not realm or public channels.
+The kingdom chat (`realmGroup`, `triumph_realm_channel_<realm>`) is read for one
+thing only, the game's `spawn` posts of epics, which the epic watch keeps
+(nothing else of it is stored): [kingdom-epics.md](kingdom-epics.md).
 Each scan refreshes the session key and syncs; a poller reads new messages every
 minute on the cached key (no game or website traffic). The first sync of a
 channel backfills (history reaches months back: a realm channel returned 600
@@ -453,7 +456,8 @@ copy is the record:
 
 **Content.** Structured lines arrive as a placeholder in the text (`/%0%/`)
 plus `data` = `{"subs": {"/%0%/": {…, "v": 1}}}` ([chat-text.ts](../src/game-protocol/chat-text.ts)):
-`coord` (a shared location: `entryType` user / poi / tile / clan / landmark,
+`coord` (a shared location: `entryType` user / poi / tile / clan / landmark /
+spawn — the game's own post of a new epic in the kingdom chat,
 `x`, `y`, `realmId`, `staticId` = T7 map object — for `tile` a T4 TERRAIN type, the
 id spaces overlap — `name`), `raid` (`created`,
 `targetStaticId`, `name` = who), `clan` (join / leave / kicked with `kicker` /

@@ -41,6 +41,8 @@ exports.stopAllBots = stopAllBots;
 exports.postScanReport = postScanReport;
 exports.postClanAnnouncements = postClanAnnouncements;
 exports.sendClanAnnouncementTest = sendClanAnnouncementTest;
+exports.postKingdomEpics = postKingdomEpics;
+exports.sendClanEpicTest = sendClanEpicTest;
 exports.sendClanDigestDmTest = sendClanDigestDmTest;
 exports.isClanBotConnected = isClanBotConnected;
 exports.postReauthRequiredNotice = postReauthRequiredNotice;
@@ -52,7 +54,9 @@ const commands_js_1 = require("./commands.js");
 const embeds_js_1 = require("./embeds.js");
 const digest_recipients_js_1 = require("./digest-recipients.js");
 const announcement_posts_js_1 = require("./announcement-posts.js");
+const epic_posts_js_1 = require("./epic-posts.js");
 const clan_announcement_repo_js_1 = require("../data/repositories/clan-announcement-repo.js");
+const kingdom_epic_repo_js_1 = require("../data/repositories/kingdom-epic-repo.js");
 const chestRepo = __importStar(require("../data/repositories/chest-repo.js"));
 const sessionRepo = __importStar(require("../data/repositories/session-repo.js"));
 const clan_repo_js_1 = require("../data/repositories/clan-repo.js");
@@ -108,6 +112,7 @@ async function ensureClient(token) {
             }
             // Announcements that came while the gateway was down.
             await postClanAnnouncements(c.clanId);
+            await postKingdomEpics(c.clanId);
         }
     });
     client.on('interactionCreate', async (interaction) => {
@@ -228,6 +233,9 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
         announcementsEnabled: clan.discordAnnouncementsEnabled,
         announcementsChannelId: clan.discordAnnouncementsChannelId.trim(),
         announcementsSince: clan.discordAnnouncementsSince,
+        epicsEnabled: clan.discordEpicsEnabled,
+        epicsChannelId: clan.discordEpicsChannelId.trim(),
+        epicsSince: clan.discordEpicsSince,
         digestShareUserIds: (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId),
         digestUtcHour: gameDayRolloverUtcHour,
         digestTimer: null,
@@ -256,6 +264,7 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
             log.error(`Clan #${clan.id}: digest catch-up failed: ${String(err)}`);
         }
         await postClanAnnouncements(clan.id);
+        await postKingdomEpics(clan.id);
     }
     scheduleNextDigest(clan.id);
 }
@@ -372,6 +381,9 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         existing.announcementsEnabled = clan.discordAnnouncementsEnabled;
         existing.announcementsChannelId = clan.discordAnnouncementsChannelId.trim();
         existing.announcementsSince = clan.discordAnnouncementsSince;
+        existing.epicsEnabled = clan.discordEpicsEnabled;
+        existing.epicsChannelId = clan.discordEpicsChannelId.trim();
+        existing.epicsSince = clan.discordEpicsSince;
         existing.digestShareUserIds = (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId);
         existing.digestUtcHour = gameDayRolloverUtcHour;
         // Commands may have been toggled or the guild changed; the digest
@@ -389,6 +401,7 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         log.info(`Clan #${clanId}: Discord settings applied in place (token unchanged, no reconnect)`);
         // A fixed channel or permission: what waited goes out now.
         await postClanAnnouncements(clanId);
+        await postKingdomEpics(clanId);
         return;
     }
     // New clan, or the token changed → full restart with a fresh login.
@@ -494,6 +507,67 @@ async function sendClanAnnouncementTest(clanId) {
         });
         const where = 'name' in channel && channel.name ? `#${channel.name}` : `channel ${channelId}`;
         return { ok: true, message: `Posted the latest announcement (${latest.at.slice(0, 10)}) to ${where}.` };
+    }
+    catch (err) {
+        return { ok: false, error: shortenError(err) };
+    }
+}
+/** Where a clan's new epics go: their own channel, else the clan's. */
+function epicsChannelOf(ctx) {
+    return ctx.epicsChannelId || ctx.channelId;
+}
+/**
+ * Post the new epics of the clan's kingdom (epic-posts.ts) when the clan has
+ * the switch on and the bot is connected. Called by the epic watch's tick,
+ * and when the bot connects or its settings are saved. Never throws.
+ */
+async function postKingdomEpics(clanId) {
+    const ctx = clans.get(clanId);
+    if (!ctx || !ctx.epicsEnabled || ctx.epicsSince === null)
+        return;
+    const channelId = epicsChannelOf(ctx);
+    if (!channelId)
+        return;
+    const realm = (0, kingdom_epic_repo_js_1.getClanGameRealm)(clanId);
+    if (!realm)
+        return;
+    const shared = clients.get(ctx.token);
+    if (!shared || !shared.ready)
+        return;
+    await (0, epic_posts_js_1.postNewEpics)(clanId, realm, ctx.epicsSince, {
+        send: async (e) => {
+            const channel = await fetchPostableChannel(shared, channelId);
+            await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName)], allowedMentions: { parse: [] } });
+        },
+    });
+}
+/**
+ * Post the kingdom's newest standing epic as a test, to the channel epics go
+ * to — from the saved settings. Records nothing.
+ */
+async function sendClanEpicTest(clanId) {
+    const ctx = clans.get(clanId);
+    if (!ctx)
+        return { ok: false, error: 'Discord bot is not running for this clan. Enable it and save first.' };
+    const channelId = epicsChannelOf(ctx);
+    if (!channelId)
+        return { ok: false, error: 'No channel configured for epics. Pick one and save first.' };
+    const shared = clients.get(ctx.token);
+    if (!shared || !shared.ready)
+        return { ok: false, error: 'Discord client is not connected yet. Try again in a few seconds.' };
+    const realm = (0, kingdom_epic_repo_js_1.getClanGameRealm)(clanId);
+    if (!realm)
+        return { ok: false, error: "The clan's kingdom isn't known yet — it is set by the next scan." };
+    const standing = (0, kingdom_epic_repo_js_1.kingdomEpicsForPage)(realm, Date.now()).filter((e) => e.goneAt === null);
+    const newest = standing[standing.length - 1];
+    if (!newest)
+        return { ok: false, error: 'No epic is standing in the kingdom right now.' };
+    try {
+        const channel = await fetchPostableChannel(shared, channelId);
+        const e = (0, epic_posts_js_1.describeEpic)(newest);
+        await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName, { test: true })], allowedMentions: { parse: [] } });
+        const where = 'name' in channel && channel.name ? `#${channel.name}` : `channel ${channelId}`;
+        return { ok: true, message: `Posted ${e.name} (K:${newest.realm} X:${newest.x} Y:${newest.y}) to ${where}.` };
     }
     catch (err) {
         return { ok: false, error: shortenError(err) };

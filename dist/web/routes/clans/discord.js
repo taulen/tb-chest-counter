@@ -6,6 +6,7 @@ const user_repo_js_1 = require("../../../data/repositories/user-repo.js");
 const auth_js_1 = require("../../middleware/auth.js");
 const bot_js_1 = require("../../../discord/bot.js");
 const clan_announcement_repo_js_1 = require("../../../data/repositories/clan-announcement-repo.js");
+const kingdom_epic_repo_js_1 = require("../../../data/repositories/kingdom-epic-repo.js");
 const digest_recipients_js_1 = require("../../../discord/digest-recipients.js");
 const directory_js_1 = require("../../../discord/directory.js");
 const index_js_1 = require("../../../config/index.js");
@@ -60,10 +61,13 @@ function createDiscordRouter() {
             announcementsChannelId: typeof body.announcementsChannelId === 'string'
                 ? body.announcementsChannelId.trim()
                 : existing.discordAnnouncementsChannelId,
+            epicsEnabled: typeof body.epicsEnabled === 'boolean' ? body.epicsEnabled : existing.discordEpicsEnabled,
+            epicsChannelId: typeof body.epicsChannelId === 'string' ? body.epicsChannelId.trim() : existing.discordEpicsChannelId,
         });
-        // A save is how a channel or permission gets fixed: announcements that
-        // failed to post, or were given up on, are tried again from scratch.
+        // A save is how a channel or permission gets fixed: announcements and
+        // epics that failed to post, or were given up on, are tried again from scratch.
         (0, clan_announcement_repo_js_1.retryAnnouncementPosts)(id);
+        (0, kingdom_epic_repo_js_1.retryEpicPosts)(id);
         (0, user_repo_js_1.logAction)(req.user.id, 'clan.discord.update', { clanId: id });
         // Reply now — settings are persisted. The Discord client lifecycle
         // (gateway login, slash-command REST registration) can take many
@@ -125,6 +129,20 @@ function createDiscordRouter() {
             return;
         }
         res.status(400).json({ error: result.error || 'Announcement test failed' });
+    });
+    /**
+     * Post the kingdom's newest standing epic to the channel epics go to, marked
+     * as a test — the saved settings, nothing recorded (the epic watch,
+     * discord/epic-posts.ts).
+     */
+    router.post('/:clanId/discord/epic-test', auth_js_1.requireClanAdmin, async (req, res) => {
+        const id = req.parsedClanId;
+        const result = await (0, bot_js_1.sendClanEpicTest)(id);
+        if (result.ok) {
+            res.json({ ok: true, message: result.message });
+            return;
+        }
+        res.status(400).json({ error: result.error || 'Epic test failed' });
     });
     /**
      * Read the bot's own view of Discord so the settings form can offer

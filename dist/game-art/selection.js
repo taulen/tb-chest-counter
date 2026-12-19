@@ -295,6 +295,10 @@ function staticIconsByCategory(st, resourceNames, names = null) {
     }
     for (const u of st.units)
         out.troops.add(u.icon.toLowerCase());
+    // Epics and group raids: their map icons sit with the troops (the epic watch).
+    for (const e of Object.values(st.epics ?? {}))
+        if (e.icon)
+            out.troops.add(e.icon.toLowerCase());
     for (const t of Object.values(st.techs))
         out.research.add(t.icon.toLowerCase());
     for (const it of st.items) {

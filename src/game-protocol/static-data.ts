@@ -41,7 +41,7 @@ import { TABLE_CLIENT_CONFIG, academyTabs, readBranchDefs, type TextLookup } fro
 import { buildCityStats, type GameCityStats } from './city-stats.js';
 import { buildCrypts, TABLE_CRYPTS, TABLE_INSERT_EFFECTS, type GameCrypts } from './crypts.js';
 import { TROOP_EFFECTS_FILE, buildTroopEffects } from './troop-effects.js';
-import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, type BattleData } from './battle-data.js';
+import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, scoreItemIds, type BattleData } from './battle-data.js';
 import { TABLE_CLAN_ALTARS, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_MINES, buildClanBuildings, type GameClanBuildings } from './clan-buildings.js';
 import { readNameSpelling, type NameSpelling } from './name-spelling.js';
 import { resolveEntries } from '../utils/log-buffer.js';
@@ -536,10 +536,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * each Crypt's health, steps and Tar, and every Crypt efficiency and cost line,
  * for Tools → Crypts; 25: their pictures — each kind's Crypt, its Tar, the
  * Olympian Sigil; 26: nameSpelling — the client's Cyrillic → Latin table for
- * players' names, name-spelling.ts); a cached file with an older format is
- * rebuilt.
+ * players' names, name-spelling.ts; 27: battle-data.json format 6 — each
+ * epic's chests and points, for the epic watch, docs/kingdom-epics.md); a
+ * cached file with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 26;
+export const NAMES_FORMAT = 27;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -812,7 +813,11 @@ export function makeBattleData(
     const v = typeof vref === 'number' ? vectors[vref] : undefined;
     return Array.isArray(v) && v.length ? str(v[0]) : undefined;
   };
-  return buildBattleData(tables.get(TABLE_MAP_OBJECTS), tables.get(TABLE_UNITS), { str, name, key }, version, tables.get(TABLE_TRAINING), tables.get(TABLE_BUILDINGS));
+  return buildBattleData(
+    tables.get(TABLE_MAP_OBJECTS), tables.get(TABLE_UNITS), { str, name, key }, version, tables.get(TABLE_TRAINING), tables.get(TABLE_BUILDINGS),
+    // Epics' chests and points (the epic watch, docs/kingdom-epics.md).
+    { t8: tables.get(TABLE_GIFT_TYPES), scoreItems: scoreItemIds(strings) },
+  );
 }
 
 /** Turn pools + tables + English into the compact names we keep. Pure; unit-tested. */

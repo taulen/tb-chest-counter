@@ -44,6 +44,12 @@ export function troopIconUrl(troopId) {
   return name ? gameArtUrl(name) : null;
 }
 
+/** An Epic's or group raid's own map icon by its T7 id (the epic watch), or null. */
+export function epicIconUrl(staticId) {
+  const name = art?.mappings?.epics?.[staticId];
+  return name ? gameArtUrl(name) : null;
+}
+
 const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /**

@@ -1,13 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BATTLE_DATA_FORMAT = exports.BATTLE_DATA_FILE = void 0;
+exports.scoreItemIds = scoreItemIds;
+exports.epicReward = epicReward;
 exports.trainingSilver = trainingSilver;
 exports.templeRevival = templeRevival;
 exports.buildBattleData = buildBattleData;
 exports.battleUnitNames = battleUnitNames;
 exports.BATTLE_DATA_FILE = 'battle-data.json';
-/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple). */
-exports.BATTLE_DATA_FORMAT = 5;
+/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards). */
+exports.BATTLE_DATA_FORMAT = 6;
 /** The building level line "Troop revival cost is decreased by" (the Temple's), in a level's props. */
 const REVIVAL_PROP = 'building_level.client_info.n0006';
 /** T12 (the game's buy table) item id of Silver in a price. */
@@ -16,6 +18,51 @@ const SILVER = '2';
 const MAP_ARMY = 6;
 /** T7 f18 of a citadel (and an enemy city). */
 const CLASS_CITADEL = 4;
+/** T8 f1 of a chest (a reward's chest item). */
+const ITEM_KIND_CHEST = 10;
+/** T7 f18 classes whose reward the epic watch reads: Epic, group raid. */
+const EPIC_CLASSES = new Set([5, 7]);
+/** Every `"scoreItemId": n` in the string pool (event configs are JSON strings in it). */
+function scoreItemIds(strings) {
+    const out = new Set();
+    for (const s of strings) {
+        if (typeof s !== 'string' || !s.includes('scoreItemId'))
+            continue;
+        for (const m of s.matchAll(/"scoreItemId"\s*:\s*(\d+)/g))
+            out.add(Number(m[1]));
+    }
+    return out;
+}
+/**
+ * An epic's chests and points from its T7 reward. `givers` counts, per score
+ * item, how many epic families (names) give it — the tie-break between an
+ * epic's own points and an event-wide trophy.
+ */
+function epicReward(reward, input, givers) {
+    if (!reward || typeof reward !== 'object' || Array.isArray(reward))
+        return undefined;
+    const out = {};
+    const scored = [];
+    for (const [k, v] of Object.entries(reward)) {
+        const item = Number(k);
+        const amount = num(v);
+        if (!(amount > 0))
+            continue;
+        const row = input.t8?.[k];
+        if (Array.isArray(row) && row[1] === ITEM_KIND_CHEST && out.chestItem === undefined) {
+            out.chestItem = item;
+            out.chests = amount;
+        }
+        else if (input.scoreItems.has(item)) {
+            scored.push([item, amount]);
+        }
+    }
+    if (scored.length) {
+        scored.sort((a, b) => (givers.get(a[0]) ?? 0) - (givers.get(b[0]) ?? 0) || a[0] - b[0]);
+        [out.pointsItem, out.points] = scored[0];
+    }
+    return out.chests !== undefined || out.points !== undefined ? out : undefined;
+}
 /** A citadel's name key: `atom.name.<kind>_stronghold` (the citadels the names build keeps, static-data.ts). */
 const CITADEL_KEY = /^atom\.name\.[a-z]+_stronghold$/;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -99,7 +146,7 @@ function templeRevival(t14, str) {
     }
     return undefined;
 }
-function buildBattleData(t7, t9, look, version, t12, t14) {
+function buildBattleData(t7, t9, look, version, t12, t14, epics) {
     const tagList = (v) => (Array.isArray(v) ? v : []).map((r) => look.str(r)?.toLowerCase()).filter((s) => !!s);
     const trainPrice = trainingSilver(t12);
     // Every unit that can fight, by id.
@@ -166,6 +213,9 @@ function buildBattleData(t7, t9, look, version, t12, t14) {
     }
     const groups = new Map();
     const citadelNames = new Set();
+    // Per score item, the epic families (names) that give it: an event-wide
+    // trophy is given by several, an epic's own points by its family alone.
+    const giverNames = new Map();
     for (const [id, row] of rowsOf(t7)) {
         if (row[1] !== MAP_ARMY)
             continue;
@@ -187,9 +237,21 @@ function buildBattleData(t7, t9, look, version, t12, t14) {
             groups.set(g, []);
         const hero = row[10] === 1;
         const captains = num(row[11]);
+        const cls = num(row[18]);
+        const reward = EPIC_CLASSES.has(cls) && Array.isArray(row[7]) ? row[7][0] : undefined;
+        if (epics && reward && typeof reward === 'object' && !Array.isArray(reward)) {
+            for (const k of Object.keys(reward)) {
+                if (!epics.scoreItems.has(Number(k)))
+                    continue;
+                const set = giverNames.get(Number(k)) ?? new Set();
+                set.add(name);
+                giverNames.set(Number(k), set);
+            }
+        }
         // Who may lead is part of a target's identity: one version can be the Hero's, another a captain's.
-        groups.get(g).push({ id, name, level, cls: num(row[18]), hero, captains, army, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
+        groups.get(g).push({ id, name, level, cls, hero, captains, army, reward, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
     }
+    const givers = new Map([...giverNames].map(([item, names]) => [item, names.size]));
     // Which class of a family is the live one. Class 0 never is (older versions:
     // a "Common Elf squad" of legacy Inferno units, the old Legendary and Epic
     // Elf/Barbarian/Cursed squads — no shared report ever hit one, Nov 28 2026).
@@ -226,10 +288,14 @@ function buildBattleData(t7, t9, look, version, t12, t14) {
         const byArmy = new Map();
         for (const c of pick) {
             const t = byArmy.get(c.key);
-            if (t)
+            if (t) {
                 t.ids.push(c.id);
-            else
-                byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army });
+                continue;
+            }
+            // An epic's versions share their army and their amounts (Hellforge's
+            // chest item differs between versions, never its count): the first one's.
+            const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers) : undefined;
+            byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army, ...(reward ? { reward } : {}) });
         }
         for (const t of byArmy.values()) {
             targets.push(t);

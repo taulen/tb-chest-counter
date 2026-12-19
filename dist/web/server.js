@@ -35,6 +35,7 @@ const chat_js_1 = require("./routes/chat.js");
 const guards_js_1 = require("./routes/guards.js");
 const tools_js_1 = require("./routes/tools.js");
 const tinman_js_1 = require("./routes/tinman.js");
+const kingdom_js_1 = require("./routes/kingdom.js");
 const performance_js_1 = require("./routes/performance.js");
 const auth_js_2 = require("./middleware/auth.js");
 const client_key_js_1 = require("./client-key.js");
@@ -514,6 +515,8 @@ function startWebServer(port, scanLoop, options = {}) {
     // The stored clan chat (Chats page): any member of the active clan reads it;
     // private messages are never served (the router is pinned to clan channels).
     app.use('/api/chat', auth_js_2.requireAuth, auth_js_2.requireClanContext, (0, chat_js_1.createChatRouter)());
+    // The epic watch: the epics of the active clan's kingdom (any member reads).
+    app.use('/api/kingdom', auth_js_2.requireAuth, auth_js_2.requireClanContext, (0, kingdom_js_1.createKingdomRouter)());
     // Guards levels and Gold Pass holders — both inferred from resource and chest
     // data, so the reads are visible to any clan member; the one write (an admin
     // entering a member's level) guards with requireAdmin inside the router.

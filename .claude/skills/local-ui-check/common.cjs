@@ -28,6 +28,8 @@ const PAGES = {
   doomsday: '/#events/doomsday',
   hellforge: '/#events/hell-forge',
   ingame: '/#events/in-game',
+  epics: '/#epics',
+  epicshistory: '/#epics/history',
   tools: '/#tools',
   citadel: '/#tools/citadel',
   monsters: '/#tools/monsters',

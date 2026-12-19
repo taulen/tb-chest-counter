@@ -66,8 +66,8 @@ export interface ArtUnit {
   icon: string;
 }
 
-/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures). */
-export const ART_STATIC_FORMAT = 5;
+/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits). */
+export const ART_STATIC_FORMAT = 6;
 
 export interface ArtItem {
   id: number;
@@ -106,7 +106,17 @@ export interface ArtStatic {
    * (clan_fort_4_72) wasn't, and My Clan showed it bare (Nov 18 2026).
    */
   branches?: Record<string, { name: string; visual: string }>;
+  /**
+   * T7 id of an Epic or a group raid (f18 class 5 / 7) → { name, icon }: the
+   * map icon its f5 visual JSON names (`{"icon": {"1": "map_insect_invasion_
+   * monster_boss_icon_72"}}`), for the epic watch. Format 6+.
+   */
+  epics?: Record<string, { name: string; icon: string }>;
 }
+
+/** Map objects: f1 kind (6 = an army), f3 name vector, f5 visual JSON, f18 class (5 Epic, 7 group raid). */
+export const TABLE_MAP_OBJECTS = 7;
+const EPIC_CLASSES: ReadonlySet<number> = new Set([5, 7]);
 
 /** Titles: f1 name vector, f3 visual JSON. */
 export const TABLE_TITLES = 29;
@@ -256,7 +266,16 @@ export function buildArtStatic(
       if (b.visual && /^[\w-]+$/.test(b.visual)) branches[b.id] = { name: b.name, visual: b.visual };
     }
   }
-  return { version, format: ART_STATIC_FORMAT, heroes, units, techs, items, captains, frames, cityLooks, artifacts, equipment, inserts, titles, branches };
+  const epics: NonNullable<ArtStatic['epics']> = {};
+  for (const [id, row] of rows(TABLE_MAP_OBJECTS)) {
+    if (row[1] !== 6 || !EPIC_CLASSES.has(num(row[18]))) continue;
+    let v: { icon?: unknown } = {};
+    try { v = JSON.parse(str(row[5]) ?? '{}'); } catch { continue; }
+    const icon = typeof v.icon === 'string' ? v.icon
+      : v.icon && typeof v.icon === 'object' ? Object.values(v.icon as Record<string, unknown>).find((x): x is string => typeof x === 'string' && !!x) : undefined;
+    if (icon && /^[\w-]+$/.test(icon)) epics[id] = { name: name(row[3]), icon };
+  }
+  return { version, format: ART_STATIC_FORMAT, heroes, units, techs, items, captains, frames, cityLooks, artifacts, equipment, inserts, titles, branches, epics };
 }
 
 export function staticKey(v: StaticVersion): string {
@@ -299,7 +318,7 @@ export async function loadArtStatic(dir: string): Promise<ArtStatic> {
     key,
     readWrappedArray(stringsBuf),
     readWrappedArray(vectorsBuf),
-    readTables(tablesBuf, [TABLE_ITEMS, TABLE_UNITS, TABLE_HERO_AVATARS, TABLE_TECHS, TABLE_CAPTAINS, TABLE_CUSTOMIZATIONS, TABLE_ARTIFACTS, TABLE_EQUIPMENT, TABLE_TITLES, TABLE_CLIENT_CONFIG]),
+    readTables(tablesBuf, [TABLE_ITEMS, TABLE_UNITS, TABLE_HERO_AVATARS, TABLE_TECHS, TABLE_CAPTAINS, TABLE_CUSTOMIZATIONS, TABLE_ARTIFACTS, TABLE_EQUIPMENT, TABLE_TITLES, TABLE_CLIENT_CONFIG, TABLE_MAP_OBJECTS]),
     en,
   );
   fs.mkdirSync(dir, { recursive: true });

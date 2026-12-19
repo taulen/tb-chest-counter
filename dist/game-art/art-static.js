@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TABLE_EQUIPMENT = exports.TABLE_ARTIFACTS = exports.TABLE_TITLES = exports.ART_STATIC_FORMAT = exports.TABLE_CUSTOMIZATIONS = exports.TABLE_CAPTAINS = exports.TABLE_TECHS = exports.TABLE_HERO_AVATARS = exports.TABLE_UNITS = exports.TABLE_ITEMS = void 0;
+exports.TABLE_EQUIPMENT = exports.TABLE_ARTIFACTS = exports.TABLE_TITLES = exports.TABLE_MAP_OBJECTS = exports.ART_STATIC_FORMAT = exports.TABLE_CUSTOMIZATIONS = exports.TABLE_CAPTAINS = exports.TABLE_TECHS = exports.TABLE_HERO_AVATARS = exports.TABLE_UNITS = exports.TABLE_ITEMS = void 0;
 exports.buildArtStatic = buildArtStatic;
 exports.staticKey = staticKey;
 exports.loadArtStatic = loadArtStatic;
@@ -57,8 +57,11 @@ exports.TABLE_CUSTOMIZATIONS = 52;
 const CUSTOMIZATION_FRAME = 1;
 /** T52 kind of a city look; its visual JSON holds another JSON with {"icon": {minCityLevel: icon}}. */
 const CUSTOMIZATION_CITY = 2;
-/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures). */
-exports.ART_STATIC_FORMAT = 5;
+/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits). */
+exports.ART_STATIC_FORMAT = 6;
+/** Map objects: f1 kind (6 = an army), f3 name vector, f5 visual JSON, f18 class (5 Epic, 7 group raid). */
+exports.TABLE_MAP_OBJECTS = 7;
+const EPIC_CLASSES = new Set([5, 7]);
 /** Titles: f1 name vector, f3 visual JSON. */
 exports.TABLE_TITLES = 29;
 /** Artifact types: f7 JSON config {"icon": …}, f8 name vector. A `$pairs` table keyed [type]. */
@@ -244,7 +247,23 @@ function buildArtStatic(version, strings, vectors, tables, en) {
                 branches[b.id] = { name: b.name, visual: b.visual };
         }
     }
-    return { version, format: exports.ART_STATIC_FORMAT, heroes, units, techs, items, captains, frames, cityLooks, artifacts, equipment, inserts, titles, branches };
+    const epics = {};
+    for (const [id, row] of rows(exports.TABLE_MAP_OBJECTS)) {
+        if (row[1] !== 6 || !EPIC_CLASSES.has(num(row[18])))
+            continue;
+        let v = {};
+        try {
+            v = JSON.parse(str(row[5]) ?? '{}');
+        }
+        catch {
+            continue;
+        }
+        const icon = typeof v.icon === 'string' ? v.icon
+            : v.icon && typeof v.icon === 'object' ? Object.values(v.icon).find((x) => typeof x === 'string' && !!x) : undefined;
+        if (icon && /^[\w-]+$/.test(icon))
+            epics[id] = { name: name(row[3]), icon };
+    }
+    return { version, format: exports.ART_STATIC_FORMAT, heroes, units, techs, items, captains, frames, cityLooks, artifacts, equipment, inserts, titles, branches, epics };
 }
 function staticKey(v) {
     return `${v.composite.slice(0, 16)}-${v.translationsCatalog.replace(/\.json$/, '')}`;
@@ -283,7 +302,7 @@ async function loadArtStatic(dir) {
         fetchBuffer(STATIC_BASE + version.files.noDuplicates),
         fetchEnglish(version.translationsCatalog),
     ]);
-    const data = buildArtStatic(key, readWrappedArray(stringsBuf), readWrappedArray(vectorsBuf), (0, static_data_js_1.readTables)(tablesBuf, [exports.TABLE_ITEMS, exports.TABLE_UNITS, exports.TABLE_HERO_AVATARS, exports.TABLE_TECHS, exports.TABLE_CAPTAINS, exports.TABLE_CUSTOMIZATIONS, exports.TABLE_ARTIFACTS, exports.TABLE_EQUIPMENT, exports.TABLE_TITLES, client_config_js_1.TABLE_CLIENT_CONFIG]), en);
+    const data = buildArtStatic(key, readWrappedArray(stringsBuf), readWrappedArray(vectorsBuf), (0, static_data_js_1.readTables)(tablesBuf, [exports.TABLE_ITEMS, exports.TABLE_UNITS, exports.TABLE_HERO_AVATARS, exports.TABLE_TECHS, exports.TABLE_CAPTAINS, exports.TABLE_CUSTOMIZATIONS, exports.TABLE_ARTIFACTS, exports.TABLE_EQUIPMENT, exports.TABLE_TITLES, client_config_js_1.TABLE_CLIENT_CONFIG, exports.TABLE_MAP_OBJECTS]), en);
     fs_1.default.mkdirSync(dir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs_1.default.writeFileSync(tmp, JSON.stringify(data));

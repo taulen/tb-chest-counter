@@ -30,6 +30,7 @@ import { createChatRouter } from './routes/chat.js';
 import { createGuardsRouter } from './routes/guards.js';
 import { createToolsRouter } from './routes/tools.js';
 import { createTinmanRouter } from './routes/tinman.js';
+import { createKingdomRouter } from './routes/kingdom.js';
 import { createPerformanceRouter } from './routes/performance.js';
 import { denyCaching, requireAdmin, requireAuth, requireClanContext, SESSION_COOKIE_NAME } from './middleware/auth.js';
 import { clientKey } from './client-key.js';
@@ -562,6 +563,8 @@ export function startWebServer(port: number, scanLoop?: ScanLoop, options: WebSe
   // The stored clan chat (Chats page): any member of the active clan reads it;
   // private messages are never served (the router is pinned to clan channels).
   app.use('/api/chat', requireAuth, requireClanContext, createChatRouter());
+  // The epic watch: the epics of the active clan's kingdom (any member reads).
+  app.use('/api/kingdom', requireAuth, requireClanContext, createKingdomRouter());
 
   // Guards levels and Gold Pass holders — both inferred from resource and chest
   // data, so the reads are visible to any clan member; the one write (an admin

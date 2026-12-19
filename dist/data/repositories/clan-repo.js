@@ -101,6 +101,12 @@ function rowToClan(row) {
         discordAnnouncementsSince: row.discord_announcements_since ?? null,
         lastAnnouncementPostAt: row.last_announcement_post_at || '',
         lastAnnouncementPostError: row.last_announcement_post_error || '',
+        discordEpicsEnabled: !!row.discord_epics_enabled,
+        discordEpicsChannelId: row.discord_epics_channel_id || '',
+        discordEpicsSince: row.discord_epics_since ?? null,
+        lastEpicPostAt: row.last_epic_post_at || '',
+        lastEpicPostError: row.last_epic_post_error || '',
+        gameRealm: row.game_realm ?? null,
         ctShareCode: row.ct_share_code || '',
         ctPollIntervalHours: row.ct_poll_interval_hours ?? null,
         ctBackfillWeeks: row.ct_backfill_weeks ?? null,
@@ -341,6 +347,20 @@ function setClanDiscordSettings(id, s, nowMs = Date.now()) {
     const db = (0, database_js_1.getDb)();
     const announcing = s.enabled && s.announcementsEnabled ? 1 : 0;
     // SET expressions read the row as it was, so the CASE sees the old switches.
+    // The epic switch starts the same way — only epics after it are posted —
+    // and runs first, while discord_enabled still holds the old value.
+    if (s.epicsEnabled !== undefined || s.epicsChannelId !== undefined) {
+        const posting = s.enabled && s.epicsEnabled ? 1 : 0;
+        db.prepare(`
+      UPDATE clans SET
+        discord_epics_since = CASE
+          WHEN ? = 1 AND (discord_enabled = 0 OR discord_epics_enabled = 0 OR discord_epics_since IS NULL) THEN ?
+          ELSE discord_epics_since END,
+        discord_epics_enabled = COALESCE(?, discord_epics_enabled),
+        discord_epics_channel_id = COALESCE(?, discord_epics_channel_id)
+      WHERE id = ?
+    `).run(posting, Math.floor(nowMs / 1000), s.epicsEnabled === undefined ? null : s.epicsEnabled ? 1 : 0, s.epicsChannelId ?? null, id);
+    }
     db.prepare(`
     UPDATE clans SET
       discord_announcements_since = CASE
@@ -719,6 +739,8 @@ function deleteClan(id) {
         // Clan announcements from the scanner account's journal (v147).
         db.prepare('DELETE FROM clan_announcements WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM clan_journal_reads WHERE clan_id = ?').run(id);
+        // Its Discord posts of the kingdom's epics (v159); the epics belong to the kingdom.
+        db.prepare('DELETE FROM kingdom_epic_posts WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM user_game_links WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM user_clan_main WHERE clan_id = ?').run(id);
         // In-game chat (v104).

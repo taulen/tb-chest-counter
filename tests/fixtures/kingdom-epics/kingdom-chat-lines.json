@@ -1,0 +1,26 @@
+[
+ {
+  "messageId": 17027971758,
+  "createdAt": 1797678056160,
+  "customType": "service",
+  "data": "{\"subs\":{\"/%0%/\":{\"entryType\":\"spawn\",\"name\":\"\",\"realmId\":1071,\"staticId\":4102,\"type\":\"coord\",\"v\":1,\"x\":495,\"y\":519}}}"
+ },
+ {
+  "messageId": 17027952131,
+  "createdAt": 1797677813144,
+  "customType": "user",
+  "data": "{\"subs\":{\"/%0%/\":{\"type\":\"coord\",\"entryType\":\"poi\",\"x\":567,\"y\":581,\"realmId\":1071,\"staticId\":4300,\"name\":\"\",\"v\":1}}}"
+ },
+ {
+  "messageId": 17027896408,
+  "createdAt": 1797677106556,
+  "customType": "user",
+  "data": "{\"subs\":{\"/%0%/\":{\"type\":\"coord\",\"entryType\":\"poi\",\"x\":528,\"y\":650,\"realmId\":1071,\"staticId\":4102,\"name\":\"\",\"v\":1}}}"
+ },
+ {
+  "messageId": 17027881460,
+  "createdAt": 1797676919258,
+  "customType": "service",
+  "data": "{\"subs\":{\"/%0%/\":{\"entryType\":\"spawn\",\"name\":\"\",\"realmId\":1071,\"staticId\":8890000,\"type\":\"coord\",\"v\":1,\"x\":629,\"y\":633}}}"
+ }
+]

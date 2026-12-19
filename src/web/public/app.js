@@ -144,6 +144,7 @@ import {
   handleResourcesTxCancel,
 } from './pages/resources.js';
 import { renderResourcesChestRewards } from './pages/resources-chest-rewards.js';
+import { renderEpics } from './pages/epics.js';
 import { renderEvents } from './pages/events.js';
 import { renderTools } from './pages/tools.js';
 import {
@@ -815,6 +816,11 @@ async function renderRoute(page, content) {
     await renderEvents(content, navigateTo, eventKey);
     return;
   }
+  // Epics (the epic watch): #epics = on the map, #epics/history = what went.
+  if (page === 'epics' || page.startsWith('epics/')) {
+    await renderEpics(content, page.startsWith('epics/') ? decodeURIComponent(page.slice('epics/'.length)) : '');
+    return;
+  }
   // Tools: #tools = the first tool, #tools/<key> = a specific one.
   if (page === 'tools' || page.startsWith('tools/')) {
     await renderTools(content, page.startsWith('tools/') ? decodeURIComponent(page.slice('tools/'.length)) : '');
@@ -1101,6 +1107,7 @@ function updateNavState() {
   else if (isClanRoute(currentPage)) navPage = 'clan';
   else if (currentPage === 'might') navPage = 'members';
   else if (currentPage.startsWith('events')) navPage = 'events';
+  else if (currentPage.startsWith('epics')) navPage = 'epics';
   else if (currentPage.startsWith('tools')) navPage = 'tools';
   else if (currentPage.startsWith('admin/')) navPage = 'admin';
   else if (currentPage.startsWith('clans/')) navPage = 'clans';
@@ -1125,6 +1132,7 @@ const PAGE_SUBTITLES = {
   might: t('Power over time, member by member'),
   'chest-rewards': t("What the clan's opened chests paid out"),
   events: t('Event runs and who took part'),
+  epics: t('Every epic in the kingdom, read live: health, stacks and chests left'),
   tools: t("Calculators for planning, and what's new in the game"),
   triumphal: t('Bank gifts and triumphal packages'),
   members: t('Everyone in the clan'),

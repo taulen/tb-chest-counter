@@ -3327,6 +3327,78 @@ const MIGRATIONS = [
                 database.exec('ALTER TABLE chat_command_settings ADD COLUMN join_chats TEXT');
         },
     },
+    {
+        // v159 — the epic watch (Dec 19 2026; docs/kingdom-epics.md). Every epic
+        // the kingdom chat announces, kept per KINGDOM (realm), not per clan —
+        // two clans of one kingdom see the same epics:
+        //   kingdom_epics        the post (type, tile, time, chat message id), its
+        //                        map object once found, the game's own created /
+        //                        expires (unix s), and as last read: the army
+        //                        (JSON [[unit, count]]), health 0–1, stacks left,
+        //                        when read (checked_at) and when the health last
+        //                        moved (changed_at), epoch ms; gone_at + why
+        //                        (killed / expired / unseen); the last 601 record
+        //                        gzipped (raw), for fields not decoded yet.
+        //   kingdom_chat_reads   how far each kingdom's chat has been read (ms).
+        //   kingdom_epic_posts   each clan's Discord post of an epic: posted_at
+        //                        NULL until Discord took it, tries + last try (ms).
+        //   clans.game_realm     the kingdom the clan's game account is in.
+        //   clans.discord_epics_enabled / _channel_id ('' = the clan's channel) /
+        //   _since (unix s the switch went on: only epics after it are posted) and
+        //   last_epic_post_at / _error (the settings card's status line).
+        // Replay-safe: IF NOT EXISTS, PRAGMA-guarded columns.
+        version: 159,
+        run: (database) => {
+            database.exec(`
+        CREATE TABLE IF NOT EXISTS kingdom_epics (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          realm INTEGER NOT NULL,
+          static_id INTEGER NOT NULL,
+          x INTEGER NOT NULL,
+          y INTEGER NOT NULL,
+          posted_at INTEGER NOT NULL,
+          message_id INTEGER NOT NULL,
+          object_id INTEGER,
+          created_at INTEGER,
+          expires_at INTEGER,
+          army TEXT,
+          health REAL,
+          stacks_alive INTEGER,
+          checked_at INTEGER,
+          changed_at INTEGER,
+          gone_at INTEGER,
+          gone_reason TEXT,
+          raw BLOB,
+          UNIQUE (realm, message_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_kingdom_epics_realm ON kingdom_epics (realm, gone_at, posted_at);
+        CREATE TABLE IF NOT EXISTS kingdom_chat_reads (
+          realm INTEGER PRIMARY KEY,
+          read_to_ms INTEGER NOT NULL,
+          read_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS kingdom_epic_posts (
+          clan_id INTEGER NOT NULL REFERENCES clans(id),
+          epic_id INTEGER NOT NULL REFERENCES kingdom_epics(id),
+          posted_at TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          tried_at INTEGER,
+          PRIMARY KEY (clan_id, epic_id)
+        );
+      `);
+            const cols = new Set(database.prepare('PRAGMA table_info(clans)').all().map((c) => c.name));
+            const add = (column, ddl) => {
+                if (!cols.has(column))
+                    database.exec(`ALTER TABLE clans ADD COLUMN ${column} ${ddl}`);
+            };
+            add('game_realm', 'INTEGER');
+            add('discord_epics_enabled', 'INTEGER NOT NULL DEFAULT 0');
+            add('discord_epics_channel_id', "TEXT NOT NULL DEFAULT ''");
+            add('discord_epics_since', 'INTEGER');
+            add('last_epic_post_at', "TEXT NOT NULL DEFAULT ''");
+            add('last_epic_post_error', "TEXT NOT NULL DEFAULT ''");
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

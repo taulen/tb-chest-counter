@@ -313,6 +313,8 @@ export async function readMessages(s: ChatSession, channelUrl: string, afterMs: 
  */
 export async function readMessagesBefore(
   s: ChatSession, channelUrl: string, beforeMs: number, max = 2000,
+  /** Stop paging once a page reaches back past this time (epoch ms; 0 = no limit). */
+  sinceMs = 0,
 ): Promise<{ messages: ChatMessage[]; reachedStart: boolean }> {
   const url = `/group_channels/${encodeURIComponent(channelUrl)}/messages`;
   const PAGE = 200;
@@ -330,6 +332,7 @@ export async function readMessagesBefore(
     // rather than loop; the next backfill resumes from the oldest stored.
     if (seen.size === had) break;
     before = Math.min(...batch.map((m) => m.createdAt));
+    if (sinceMs > 0 && before < sinceMs) break;
   }
   return { messages: [...seen.values()].sort((a, b) => a.createdAt - b.createdAt || a.messageId - b.messageId), reachedStart };
 }

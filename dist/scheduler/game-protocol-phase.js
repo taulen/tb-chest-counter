@@ -894,6 +894,15 @@ async function collectExtras(clanId, d, clanFrame) {
     catch (err) {
         parts.push(`map pass failed: ${String(err)}`);
     }
+    // The epic watch (kingdom-epics.ts): the clan's kingdom, and its standing
+    // epics read on this scan's session (between scans, every 30 s on the kept one).
+    try {
+        const { refreshAtScan } = await import('./kingdom-epics.js');
+        parts.push(await refreshAtScan(clanId, d.client));
+    }
+    catch (err) {
+        parts.push(`epics failed: ${String(err)}`);
+    }
     return parts.join('; ');
 }
 //# sourceMappingURL=game-protocol-phase.js.map

@@ -60,6 +60,8 @@ exports.loadTroopList = loadTroopList;
  *   inserts      T8 gem / enchantment id → its icon (f6 visual).
  *   titles       T29 title id → its round icon (visual smallIcon, 28 px).
  *   titleArt     T29 title id → its 72 px picture (visual mobileIcon).
+ *   epics        T7 id of an Epic or a group raid → its map icon (T7 f5), for
+ *                the epic watch.
  *   itemFrames   item quality grade → the back an item tile is drawn on, the
  *                plain back of an ungraded item, and the item frame
  *                (unit-frames.ts; from the WebGL client). Item icons
@@ -75,7 +77,7 @@ function emptyMappings() {
     return {
         heroAvatars: {}, avatarFrames: {}, heroLevelBadge: null, troops: {}, troopTiers: {}, unitFrames: {},
         chests: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
-        artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null },
+        artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null }, epics: {},
     };
 }
 /** id → its icon, for the ones that were extracted (artifacts, equipment, gems). */
@@ -304,6 +306,7 @@ function buildMappings(st, troops, resourceNames, available) {
         titles: iconsById(st.titles, available),
         titleArt: iconsById(Object.fromEntries(Object.entries(st.titles ?? {}).map(([id, tt]) => [id, { icon: tt.art }])), available),
         itemFrames: (0, unit_frames_js_1.itemFrameArt)(available),
+        epics: iconsById(st.epics, available),
     };
 }
 /** The image for a heroAvatar value, or null (unknown avatar, art not extracted yet). */

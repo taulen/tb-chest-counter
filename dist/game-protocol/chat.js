@@ -255,7 +255,9 @@ async function readMessages(s, channelUrl, afterMs, max = 2000) {
  * back — so the backfill can stop asking. The boundary millisecond is
  * included and de-duplicated by id, so ties on it are never skipped.
  */
-async function readMessagesBefore(s, channelUrl, beforeMs, max = 2000) {
+async function readMessagesBefore(s, channelUrl, beforeMs, max = 2000, 
+/** Stop paging once a page reaches back past this time (epoch ms; 0 = no limit). */
+sinceMs = 0) {
     const url = `/group_channels/${encodeURIComponent(channelUrl)}/messages`;
     const PAGE = 200;
     const seen = new Map();
@@ -277,6 +279,8 @@ async function readMessagesBefore(s, channelUrl, beforeMs, max = 2000) {
         if (seen.size === had)
             break;
         before = Math.min(...batch.map((m) => m.createdAt));
+        if (sinceMs > 0 && before < sinceMs)
+            break;
     }
     return { messages: [...seen.values()].sort((a, b) => a.createdAt - b.createdAt || a.messageId - b.messageId), reachedStart };
 }
