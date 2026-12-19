@@ -127,19 +127,26 @@ function stacksHtml(e) {
   return `<span class="epic-stacks-lost" title="${esc(words)}"><span aria-hidden="true">▼ </span>${e.stacksAlive}</span>${of}<span class="visually-hidden"> (${esc(words)})</span>${next}`;
 }
 
-/** Chests still to drop, and where the next one drops. */
+/**
+ * Chests still to drop, and where the next one drops: "next at 14.3M" and
+ * "2.9M to go" on lines of their own, so a narrow column never strands
+ * "to go" (the user, Dec 19 2026).
+ */
 function chestsHtml(e, kinds) {
   if (!e.chests) return '<span class="muted-copy">—</span>';
   const icon = kinds?.[e.staticId]?.chestIcon;
   const img = icon ? `<img class="epic-item" src="${esc(icon)}" alt="" width="18" height="18" loading="lazy">` : '';
   if (e.chestsLeft === null) return `${img}<b>${e.chests}</b>`;
-  let sub = '';
+  let sub = [];
   if (e.nextChestAt !== null && e.health !== null) {
     sub = e.points
-      ? t('next at {amount} · {gap} to go', { amount: compactNumber(e.nextChestAt * e.points), gap: compactNumber(Math.max(0, (e.pointsLeft ?? 0) - e.nextChestAt * e.points)) })
-      : t('next at {pct}', { pct: pct(e.nextChestAt) });
+      ? [
+        t('next at {amount}', { amount: compactNumber(e.nextChestAt * e.points) }),
+        t('{gap} to go', { gap: compactNumber(Math.max(0, (e.pointsLeft ?? 0) - e.nextChestAt * e.points)) }),
+      ]
+      : [t('next at {pct}', { pct: pct(e.nextChestAt) })];
   }
-  return `<span class="epic-chests">${img}<b>${e.chestsLeft}</b><span class="ui-big-of"> / ${e.chests}</span></span>${sub ? `<span class="epic-cell-sub">${esc(sub)}</span>` : ''}`;
+  return `<span class="epic-chests">${img}<b>${e.chestsLeft}</b><span class="ui-big-of"> / ${e.chests}</span></span>${sub.map((line) => `<span class="epic-cell-sub">${esc(line)}</span>`).join('')}`;
 }
 
 /** Whether it is being hit: the health moved at the last reads, or when it last did. */
