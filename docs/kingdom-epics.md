@@ -47,11 +47,17 @@ Checked against tbclanportal's own page of the same epics (Dec 19 2026): Argrimo
 
 ## When an epic goes
 
+An epic is gone when the 601 read misses it **and** its tile no longer holds it; a read that misses it while the tile still holds it keeps it standing — one bad reply never ends an epic. How it went (`goneReason` in [kingdom-epics.ts](../src/scheduler/kingdom-epics.ts)):
+
 - **Ran out** (`expired`): past its expiry (no request is made for it), or gone within 60 s of it.
-- **Killed**: the 601 read misses it **and** its tile no longer holds it, before its expiry. A read that misses it while the tile still holds it keeps it standing — one bad reply never ends an epic.
-- **Never seen on the map** (`unseen`): announced, but not on its tile when first looked for (after a 2-minute grace for a post that just came).
+- **Killed**: before its expiry, with **a quarter of its health or less** (`KILLED_MAX_HEALTH`) at its last read — 30 s earlier while reads run, no time to take more.
+- **Gone early** (`early`): before its expiry with more left — **its event ended**. Doomtree and other Seasonal Kingdom event epics stay **2 hours** (the user, Dec 19 2026): all ten Doomtrees spawned at 10:00 left at 12:00:17 UTC, most at 98–100 %, a day before their 26-hour expiry. v159's first rule called them killed; v161 re-applied this one to what was stored. tbclanportal shows the same split ("9 killed · 115 gone before their time").
+- After a **long gap between reads** (> 5 min: a restart keeps no game session until the clan's next scan), one still being hit at its last read (health moved within 2 min of it) counts as killed — nobody saw the end.
+- **Never seen on the map** (`unseen`): announced, but not on its tile when first looked for (after a 2-minute grace for a post that just came). The watch's first read went 27 h back in the chat, so ~340 epics of Dec 18–19 are `unseen`: when they went is unknown, so the page gives them no gone time or lifetime and keeps them out of "Gone since the reset".
 
 `gone_at` is when we found it gone; `checked_at` is the last read that saw it (with its health then): it went between the two, ≤ 30 s apart while reads run.
+
+**When an epic ends.** The game gives every epic its 26-hour expiry, even an event's. Once a kind has gone early `EARLY_LIFE_MIN_SAMPLES` (3) times in 14 days, its usual lifetime (the median, creation → gone) is its end: "ends in about 1h 12m" on the page and "ends about …" in the Discord post (`typicalEarlyLifetimes`, `epicEnds`). Nothing is hand-listed: the map's own record teaches it.
 
 ## How often
 
@@ -72,8 +78,8 @@ Checked against tbclanportal's own page of the same epics (Dec 19 2026): Argrimo
 
 **Epics** in the menu ([epics.js](../src/web/public/pages/epics.js)): `#epics` **On the map** (`GET /api/kingdom/epics`, repainted every 30 s while on screen) and `#epics/history` **History** (`GET /api/kingdom/epics/history?offset=N`, a game day — 17:00 UTC — at a time, 60 days back). Any member of the clan reads it ([kingdom.ts](../src/web/routes/kingdom.ts)).
 
-- On the map: tiles (on the map, being hit, chests left, gone since the reset, last read), kind chips with counts, sort (least health — tbclanportal's order — newest, ending soonest, last hit), and per epic its picture, name, a location button that copies `K:1071 X:629 Y:633` (the game's map search form), the health bar with a mark at every chest step (up to 40 chests) and the next one bright, stacks, chests left with "next at … · … to go", when it appeared and ends, and Being hit / Last hit / No hit seen.
-- History: killed / ran out / never seen / chests dropped (a killed epic dropped all, one that ran out what it had lost by its last read), and per epic how it went and when, when it was last seen and at what health and stacks, when it appeared, how long it lived.
+- On the map: tiles (lost stacks, being hit, chests left, gone since the reset, last read), kind chips with counts, sort — **fewest stacks first** by default (the share of its stacks still standing, then health: what most players hit an epic for, the user, Dec 19 2026), least health (tbclanportal's order), newest, ending soonest, last hit —, a stack count with stacks lost marked ▼ with the count in words, and per epic its picture, name, a location button that copies `K:1071 X:629 Y:633` (the game's map search form), the health bar with a mark at every chest step (up to 40 chests) and the next one bright, stacks, chests left with "next at … · … to go", when it appeared and ends, and Being hit / Last hit / No hit seen.
+- History: killed / gone early / ran out / never seen / chests dropped (a killed epic dropped all, one that went early or ran out what it had lost by its last read), and per epic how it went and when, when it was last seen and at what health and stacks, when it appeared, how long it lived.
 - Two epics share the name "Epic Inferno squad" (the Fire Hydra's 4002/4102/4402, the Hell's Blacksmith's 4007/…): the API sends the army's strongest unit as `boss` when another epic has the same name and a different one, shown in brackets, as tbclanportal does.
 - Pictures: each Epic's and group raid's map icon (T7 f5 `{"icon": {"1": …}}`), extracted with the troops (`mappings.epics`, art selection 15); the points and chest icons by item id (item-icons.ts).
 
@@ -81,11 +87,19 @@ Checked against tbclanportal's own page of the same epics (Dec 19 2026): Argrimo
 
 Clans → Integrations → Discord → **Post new epics**, with an **Epics channel** of its own (blank = the clan's channel); **Test epic post** posts the newest standing epic, marked as a test, recording nothing. [epic-posts.ts](../src/discord/epic-posts.ts): each epic of the clan's kingdom once, as an embed — name, `K:… X:… Y:…`, appeared / ends (Discord timestamps), points, chests, stacks — only those announced since the switch went on (`clans.discord_epics_since`), at most 2 h old, still standing. Posted on the tick right after the map read, so a post carries its end and health and an epic killed within seconds is never posted. Recorded once Discord took it; a failure backs off 5 → 80 min (the announcements' `retryDelayMs`), holds the later ones, is given up after 6 tries, and a settings save starts the tries over. Nobody is pinged.
 
+### Stack alerts
+
+What most players want is to **hit an epic once it has lost stacks** (the user, Dec 19 2026). Clans → Integrations → Discord → **Post epics that lost stacks**, with **Stacks fewer than it started with** (1–15, default 1): each epic of the kingdom once, the first time a read sees it with that many stacks fewer than its full army has, in the epics channel ([epic-posts.ts](../src/discord/epic-posts.ts) `postStackAlerts`). Epics that get there in the same tick go out in **one message** ("🎯 3 epics down 1 stack or more in K1071", a line each: name, `K:… X:… Y:…`, stacks, points and chests left; at most 20, the rest on the next tick). Switching it on alerts the ones already there, in one message. Recorded once Discord took it (`kingdom_epic_alerts`, v161); a failed message backs off as one and a settings save starts it over. tbclanportal also DMs each player who links Discord; that is not built here.
+
+### The settings card
+
+The Discord card (Clans → Integrations) is grouped (Dec 19 2026, the user: "extremely chaotic"): **Connection** (enabled, token, server, channel, reload), **What the bot posts** — one row each, same shape: its switch and name, what it does, an inline option, its own channel on the right (`discordPostRowHtml` in clans.js, `.dsc-*` in style.css) — and **Digest DM recipients**.
+
 ## Not known yet
 
 - Head [6], [7] and record [25] of an epic's 601 record (kept raw).
 - What 601 answers for an object that is gone (handled: the tile decides).
-- Whether every kind of epic is announced in the kingdom chat. Group raids (Doomtree, class 7) spawn at 10:00 UTC; if their spawn is not posted there, they will not show until it is — check `kingdom_epics` for type 4300 after a 10:00.
+- Which kinds are event epics (gone early) is learned, not read from the game: T7 has no end time (f29 is a pair of tags, "monsters" / "raid_monsters"), and the 601 record carries only the 26-hour expiry. Doomtree (class 7) is announced in the kingdom chat like the others (10:00:02–10:00:11 on Dec 19 2026).
 - An epic's lifetime for kinds other than the two recorded (26 h 20 s); the game's expiry is read per epic, never assumed.
 
 ## Tests

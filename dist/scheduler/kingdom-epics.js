@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.FIRST_READ_BACK_MS = exports.EPIC_TICK_MS = void 0;
+exports.KILLED_MAX_HEALTH = exports.FIRST_READ_BACK_MS = exports.EPIC_TICK_MS = void 0;
 exports.readKingdomChat = readKingdomChat;
+exports.goneReason = goneReason;
 exports.refreshKingdomEpics = refreshKingdomEpics;
 exports.refreshAtScan = refreshAtScan;
 exports.epicWatchTick = epicWatchTick;
@@ -30,6 +31,18 @@ exports.FIRST_READ_BACK_MS = 27 * 3600_000;
 const FRESH_POST_GRACE_MS = 2 * 60_000;
 /** An epic gone within this long of its expiry ran out of time rather than being taken down. */
 const EXPIRY_SLACK_S = 60;
+/**
+ * An epic that leaves the map before its time was killed when its last read
+ * had at most this share of its health left. With more, it went early: its
+ * event ended (Doomtree and other Seasonal Kingdom epics stay 2 hours — all
+ * ten Doomtrees of Dec 19 2026 left at 12:00:17, most at 98–100 %). A read
+ * every 30 s leaves no time to take a quarter of an epic's health.
+ */
+exports.KILLED_MAX_HEALTH = 0.25;
+/** Reads further apart than this can't tell a kill from an early end on health alone. */
+const STALE_READ_MS = 5 * 60_000;
+/** … so then a kill is one whose health was still moving at its last read. */
+const HIT_AT_LAST_READ_MS = 2 * 60_000;
 /** Map tiles per 312 request; ids per 601 request (the client's own sizes). */
 const TILE_BATCH = 9;
 const CITY_BATCH = 20;
@@ -53,8 +66,21 @@ async function readKingdomChat(session, realm, nowMs = Date.now()) {
     (0, kingdom_epic_repo_js_1.setKingdomChatReadTo)(realm, newest || nowMs, new Date(nowMs).toISOString());
     return added;
 }
-function goneReason(e, nowS) {
-    return e.expiresAt !== null && nowS >= e.expiresAt - EXPIRY_SLACK_S ? 'expired' : 'killed';
+/**
+ * How an epic that is no longer on the map went: at its time (expired), with
+ * little health left at its last read (killed), else early (its event
+ * ended). After a long gap between reads (a restart: no game session until
+ * the clan's next scan) an epic still being hit at its last read is counted
+ * killed — nobody saw the end.
+ */
+function goneReason(e, nowMs) {
+    if (e.expiresAt !== null && nowMs / 1000 >= e.expiresAt - EXPIRY_SLACK_S)
+        return 'expired';
+    if (e.health !== null && e.health <= exports.KILLED_MAX_HEALTH)
+        return 'killed';
+    const stale = e.checkedAt === null || nowMs - e.checkedAt > STALE_READ_MS;
+    const beingHit = e.changedAt !== null && e.checkedAt !== null && e.checkedAt - e.changedAt <= HIT_AT_LAST_READ_MS;
+    return stale && beingHit ? 'killed' : 'early';
 }
 async function refreshKingdomEpics(client, opts = {}) {
     const realm = client.realmId;
@@ -157,7 +183,7 @@ async function refreshKingdomEpics(client, opts = {}) {
         for (const e of missing) {
             if (still.has(e.id))
                 continue;
-            (0, kingdom_epic_repo_js_1.markEpicGone)(e.id, goneReason(e, nowS), nowMs);
+            (0, kingdom_epic_repo_js_1.markEpicGone)(e.id, goneReason(e, nowMs), nowMs);
             out.gone++;
         }
     }

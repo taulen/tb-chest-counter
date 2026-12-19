@@ -63,11 +63,15 @@ function createDiscordRouter() {
                 : existing.discordAnnouncementsChannelId,
             epicsEnabled: typeof body.epicsEnabled === 'boolean' ? body.epicsEnabled : existing.discordEpicsEnabled,
             epicsChannelId: typeof body.epicsChannelId === 'string' ? body.epicsChannelId.trim() : existing.discordEpicsChannelId,
+            epicAlertsEnabled: typeof body.epicAlertsEnabled === 'boolean' ? body.epicAlertsEnabled : existing.discordEpicAlertsEnabled,
+            epicAlertDrop: Number.isFinite(Number(body.epicAlertDrop)) && body.epicAlertDrop !== '' && body.epicAlertDrop !== null && body.epicAlertDrop !== undefined
+                ? Number(body.epicAlertDrop) : existing.discordEpicAlertDrop,
         });
         // A save is how a channel or permission gets fixed: announcements and
         // epics that failed to post, or were given up on, are tried again from scratch.
         (0, clan_announcement_repo_js_1.retryAnnouncementPosts)(id);
         (0, kingdom_epic_repo_js_1.retryEpicPosts)(id);
+        (0, kingdom_epic_repo_js_1.retryEpicAlerts)(id);
         (0, user_repo_js_1.logAction)(req.user.id, 'clan.discord.update', { clanId: id });
         // Reply now — settings are persisted. The Discord client lifecycle
         // (gateway login, slash-command REST registration) can take many

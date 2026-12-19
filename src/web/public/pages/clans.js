@@ -408,6 +408,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         announcementsChannelId: el.querySelector(`#clan-discord-ann-channel-${clanId}`).value,
         epicsEnabled: el.querySelector(`#clan-discord-epics-${clanId}`).checked,
         epicsChannelId: el.querySelector(`#clan-discord-epic-channel-${clanId}`).value,
+        epicAlertsEnabled: el.querySelector(`#clan-discord-epic-alerts-${clanId}`).checked,
+        epicAlertDrop: Number(el.querySelector(`#clan-discord-epic-drop-${clanId}`).value) || 1,
       };
       // Strip the token field if blank — keeps the existing token in the DB.
       if (!body.token) delete body.token;
@@ -954,7 +956,7 @@ function renderAnnouncementPostStatus(clan) {
 
 /** The epic posts' line: the last attempt, ✓ or ⚠ with its error. */
 function renderEpicPostStatus(clan) {
-  if (!clan.discordEnabled || !clan.discordEpicsEnabled) return '';
+  if (!clan.discordEnabled || (!clan.discordEpicsEnabled && !clan.discordEpicAlertsEnabled)) return '';
   if (!clan.lastEpicPostAt) {
     return `<p class="muted-copy digest-status-line">${t('Epics: none posted yet — the next one goes out when the game announces it in the kingdom chat.')}</p>`;
   }
@@ -1065,6 +1067,22 @@ function pickerLabel(kind, entry) {
 /** The announcements channel: blank posts them to the clan's channel above. */
 function annChannelPickerHtml(clanId, value, channels) {
   return renderDiscordPicker(clanId, 'ann-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
+}
+
+/**
+ * One thing the bot posts, on the Discord card: its switch and name, a line on
+ * what it does (HTML, already translated), an inline option (`extra`) and, on
+ * the right, its own channel (`side`). Every row has the same shape.
+ */
+function discordPostRowHtml({ id, checked, title, hint = '', extra = '', side = '' }) {
+  return `<div class="dsc-post${side ? ' has-side' : ''}">
+      <div class="dsc-post-main">
+        <label class="checkbox-row dsc-post-title"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}> ${title}</label>
+        ${hint ? `<p class="muted-copy hint-text dsc-post-hint">${hint}</p>` : ''}
+        ${extra ? `<div class="dsc-post-extra">${extra}</div>` : ''}
+      </div>
+      ${side ? `<div class="dsc-post-side">${side}</div>` : ''}
+    </div>`;
 }
 
 /** The epics channel: blank posts them to the clan's channel above. */
@@ -1391,6 +1409,7 @@ ${battleReportsSectionHtml(clan.id)}
             <li>${t('Tick <strong>Enabled</strong>, click <strong>Save Discord</strong>, then click <strong>Send test message</strong> to verify. With a Guild ID set, slash commands (<code>/leaderboard</code>, <code>/status</code>) appear in that server instantly. Each clan runs its own bot, so a fresh bot per clan keeps tokens / channels isolated.')}</li>
           </ol>
         </details>
+        <h4 class="dsc-group-title">${t('Connection')}</h4>
         <div class="inline-form-row">
           <div><label class="checkbox-row"><input type="checkbox" id="clan-discord-enabled-${clan.id}" ${clan.discordEnabled ? 'checked' : ''}> ${t('Enabled')}</label></div>
           <div><label>${t('Bot token')}</label><input id="clan-discord-token-${clan.id}" class="input" type="password" placeholder="${tokenPlaceholder}"></div>
@@ -1408,31 +1427,27 @@ ${battleReportsSectionHtml(clan.id)}
           </label>
           <span class="muted-copy hint-text" id="clan-discord-dir-status-${clan.id}"></span>
         </div>
-        <div class="inline-form-row mt-8">
-          <label class="checkbox-row"><input type="checkbox" id="clan-discord-reports-${clan.id}" ${clan.discordScanReportsEnabled ? 'checked' : ''}> ${t('Post scan reports')}</label>
-          <label class="checkbox-row"><input type="checkbox" id="clan-discord-onlynew-${clan.id}" ${clan.discordOnlyNewChests ? 'checked' : ''}> ${t('Only when new chests')}</label>
-          <label class="checkbox-row"><input type="checkbox" id="clan-discord-digest-${clan.id}" ${clan.discordDailyDigestEnabled ? 'checked' : ''}> ${t('Daily digest')}</label>
-          <label class="checkbox-row" title="${t('Posted after the rollover that ends the week set on the Week card below')}"><input type="checkbox" id="clan-discord-weekly-${clan.id}" ${clan.discordWeeklyDigestEnabled ? 'checked' : ''}> ${t('Weekly digest')}</label>
-          <label class="checkbox-row"><input type="checkbox" id="clan-discord-cmds-${clan.id}" ${clan.discordCommandsEnabled ? 'checked' : ''}> ${t('Slash commands')}</label>
+        <h4 class="dsc-group-title">${t('What the bot posts')}</h4>
+        <div class="dsc-posts">
+          ${discordPostRowHtml({ id: `clan-discord-reports-${clan.id}`, checked: clan.discordScanReportsEnabled, title: t('Post scan reports'),
+            extra: `<label class="checkbox-row dsc-sub"><input type="checkbox" id="clan-discord-onlynew-${clan.id}" ${clan.discordOnlyNewChests ? 'checked' : ''}> ${t('Only when new chests')}</label>` })}
+          ${discordPostRowHtml({ id: `clan-discord-digest-${clan.id}`, checked: clan.discordDailyDigestEnabled, title: t('Daily digest') })}
+          ${discordPostRowHtml({ id: `clan-discord-weekly-${clan.id}`, checked: clan.discordWeeklyDigestEnabled, title: t('Weekly digest'),
+            hint: t("The weekly digest follows this clan's <strong>Week</strong> setting — currently <strong>{week}</strong> — and goes out with the daily one, after the first scan once the week has ended.", { week: `<span id="clan-week-current-${clan.id}">${escapeHtml(weekStartLabel(clan.weekStart))}</span>` }) })}
+          ${discordPostRowHtml({ id: `clan-discord-cmds-${clan.id}`, checked: clan.discordCommandsEnabled, title: t('Slash commands') })}
+          ${discordPostRowHtml({ id: `clan-discord-ann-${clan.id}`, checked: clan.discordAnnouncementsEnabled, title: t('Re-post in-game announcements'),
+            hint: t('Each clan announcement the site reads from the game (<strong>My Clan → Announcements</strong>) is posted there once, as the leaders wrote it — only those made after this is switched on. The bot needs <strong>Send Messages</strong> and <strong>Embed Links</strong> in that channel.'),
+            side: `<label>${t('Announcements channel')}</label><div id="clan-discord-ann-channel-field-${clan.id}">${annChannelPickerHtml(clan.id, clan.discordAnnouncementsChannelId, cachedChannels)}</div>` })}
+          ${discordPostRowHtml({ id: `clan-discord-epics-${clan.id}`, checked: clan.discordEpicsEnabled, title: t('Post new epics'),
+            hint: t('Each epic the game announces in the kingdom chat (<strong>Epics</strong>) is posted there once, with where it stands, its points, chests and stacks — only those that appear after this is switched on, and none already killed.'),
+            side: `<label>${t('Epics channel')}</label><div id="clan-discord-epic-channel-field-${clan.id}">${epicChannelPickerHtml(clan.id, clan.discordEpicsChannelId, cachedChannels)}</div>` })}
+          ${discordPostRowHtml({ id: `clan-discord-epic-alerts-${clan.id}`, checked: clan.discordEpicAlertsEnabled, title: t('Post epics that lost stacks'),
+            hint: t('Each epic once, the first time it has this many stacks fewer than it started with — the ones worth hitting. Epics that get there together go out in one message, in the epics channel.'),
+            extra: `<label class="dsc-inline">${t('Stacks fewer than it started with')} <input type="number" class="input dsc-num" id="clan-discord-epic-drop-${clan.id}" min="1" max="15" step="1" value="${clan.discordEpicAlertDrop ?? 1}"></label>` })}
         </div>
-        <p class="muted-copy mt-4 hint-text">${t("The weekly digest follows this clan's <strong>Week</strong> setting — currently <strong>{week}</strong> — and goes out with the daily one, after the first scan once the week has ended.", { week: `<span id="clan-week-current-${clan.id}">${escapeHtml(weekStartLabel(clan.weekStart))}</span>` })}</p>
-        <div class="inline-form-row mt-8">
-          <div><label class="checkbox-row"><input type="checkbox" id="clan-discord-ann-${clan.id}" ${clan.discordAnnouncementsEnabled ? 'checked' : ''}> ${t('Re-post in-game announcements')}</label></div>
-          <div class="form-row-grow"><label>${t('Announcements channel')}</label>
-            <div id="clan-discord-ann-channel-field-${clan.id}">${annChannelPickerHtml(clan.id, clan.discordAnnouncementsChannelId, cachedChannels)}</div>
-          </div>
-        </div>
-        <p class="muted-copy mt-4 hint-text">${t('Each clan announcement the site reads from the game (<strong>My Clan → Announcements</strong>) is posted there once, as the leaders wrote it — only those made after this is switched on. The bot needs <strong>Send Messages</strong> and <strong>Embed Links</strong> in that channel.')}</p>
-        <div class="inline-form-row mt-8">
-          <div><label class="checkbox-row"><input type="checkbox" id="clan-discord-epics-${clan.id}" ${clan.discordEpicsEnabled ? 'checked' : ''}> ${t('Post new epics')}</label></div>
-          <div class="form-row-grow"><label>${t('Epics channel')}</label>
-            <div id="clan-discord-epic-channel-field-${clan.id}">${epicChannelPickerHtml(clan.id, clan.discordEpicsChannelId, cachedChannels)}</div>
-          </div>
-        </div>
-        <p class="muted-copy mt-4 hint-text">${t('Each epic the game announces in the kingdom chat (<strong>Epics</strong>) is posted there once, with where it stands, its points, chests and stacks — only those that appear after this is switched on, and none already killed.')}</p>
-        <div class="inline-form-row mt-8">
+        <h4 class="dsc-group-title">${t('Digest DM recipients (optional)')}</h4>
+        <div class="inline-form-row">
           <div class="form-row-grow">
-            <label>${t('Digest DM recipients (optional)')}</label>
             <div id="clan-discord-recipients-${clan.id}" class="digest-recipient-list">${renderRecipientRows(clan.id, clan.discordDailyDigestShareUserId)}</div>
             <div class="digest-recipient-add">
               <button type="button" class="btn btn-sm" data-action="clan-discord-add-recipient-row" data-clan-id="${clan.id}">${t('+ Add recipient by ID')}</button>

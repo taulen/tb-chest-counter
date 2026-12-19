@@ -3444,6 +3444,43 @@ const MIGRATIONS = [
       `);
         },
     },
+    {
+        // v161 — the epic watch's "gone early" (Dec 19 2026; docs/kingdom-epics.md
+        // #when-an-epic-goes). An epic that leaves the map before its time with
+        // more than a quarter of its health left at its last read was not killed:
+        // its event ended (Doomtree and other Seasonal Kingdom epics stay 2 hours —
+        // all ten Doomtrees left at 12:00:17 UTC, most at 98-100 %, and v159's rule
+        // had called them killed). The same rule applied to what is stored.
+        //
+        // And stack alerts (discord/epic-posts.ts postStackAlerts): what most
+        // players want is to hit an epic once it has lost stacks (the user, same
+        // day). A clan posts each epic once, the first time a read sees it at
+        // its target — `clans.discord_epic_alert_drop` stacks fewer than it
+        // started with (default 1) — in its epics channel:
+        //   clans.discord_epic_alerts_enabled / discord_epic_alert_drop
+        //   kingdom_epic_alerts   per clan and epic: posted_at (NULL until
+        //                         Discord took it), tries, last try (ms).
+        // Idempotent / replay-safe.
+        version: 161,
+        run: (database) => {
+            database.prepare("UPDATE kingdom_epics SET gone_reason = 'early' WHERE gone_reason = 'killed' AND (health IS NULL OR health > 0.25)").run();
+            database.exec(`
+        CREATE TABLE IF NOT EXISTS kingdom_epic_alerts (
+          clan_id INTEGER NOT NULL REFERENCES clans(id),
+          epic_id INTEGER NOT NULL REFERENCES kingdom_epics(id),
+          posted_at TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          tried_at INTEGER,
+          PRIMARY KEY (clan_id, epic_id)
+        );
+      `);
+            const cols = new Set(database.prepare('PRAGMA table_info(clans)').all().map((c) => c.name));
+            if (!cols.has('discord_epic_alerts_enabled'))
+                database.exec('ALTER TABLE clans ADD COLUMN discord_epic_alerts_enabled INTEGER NOT NULL DEFAULT 0');
+            if (!cols.has('discord_epic_alert_drop'))
+                database.exec('ALTER TABLE clans ADD COLUMN discord_epic_alert_drop INTEGER NOT NULL DEFAULT 1');
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

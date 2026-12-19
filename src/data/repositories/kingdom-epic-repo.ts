@@ -7,7 +7,13 @@ import zlib from 'zlib';
 import { getDb } from '../database.js';
 import type { EpicSpawnPost } from '../../game-protocol/kingdom-epics.js';
 
-export type EpicGoneReason = 'killed' | 'expired' | 'unseen';
+/**
+ * How an epic left the map: killed (little health left at its last read),
+ * early (before its time with plenty left — its event ended: Doomtree and
+ * other Seasonal Kingdom epics stay 2 hours, the user, Dec 19 2026), expired
+ * (at its time), unseen (gone before it was ever read).
+ */
+export type EpicGoneReason = 'killed' | 'early' | 'expired' | 'unseen';
 
 export interface KingdomEpicRow {
   id: number;
@@ -81,6 +87,32 @@ export function kingdomEpicsGoneBetween(realm: number, fromMs: number, toMs: num
   return (getDb().prepare(
     `SELECT ${COLS} FROM kingdom_epics WHERE realm = ? AND gone_at >= ? AND gone_at < ? ORDER BY gone_at, id`,
   ).all(realm, fromMs, toMs) as Raw[]).map(toRow);
+}
+
+/** Epics of a kind that must have gone early before its usual lifetime is trusted. */
+export const EARLY_LIFE_MIN_SAMPLES = 3;
+
+/**
+ * Per epic type, how long its epics usually stay when they go early (seconds,
+ * the median from creation to gone): an event's epics leave when the event
+ * ends — Doomtree after 2 hours — long before the 26-hour expiry the game
+ * gives each one. Only types with EARLY_LIFE_MIN_SAMPLES such epics in the
+ * last `days`.
+ */
+export function typicalEarlyLifetimes(realm: number, nowMs: number, days = 14): Map<number, number> {
+  const rows = getDb().prepare(`
+    SELECT static_id, gone_at / 1000 - created_at AS life FROM kingdom_epics
+     WHERE realm = ? AND gone_reason = 'early' AND created_at IS NOT NULL AND gone_at >= ?
+  `).all(realm, nowMs - days * 86_400_000) as Array<{ static_id: number; life: number }>;
+  const by = new Map<number, number[]>();
+  for (const r of rows) if (r.life > 0) by.set(r.static_id, [...(by.get(r.static_id) ?? []), r.life]);
+  const out = new Map<number, number>();
+  for (const [type, lives] of by) {
+    if (lives.length < EARLY_LIFE_MIN_SAMPLES) continue;
+    const sorted = [...lives].sort((a, b) => a - b);
+    out.set(type, Math.round(sorted[Math.floor(sorted.length / 2)]));
+  }
+  return out;
 }
 
 /** Epoch ms of the kingdom's last epic read, or null before the first. */
@@ -203,4 +235,57 @@ export function retryEpicPosts(clanId: number): number {
 /** The last epic post attempt, for the settings card: error '' = it went out. */
 export function setClanEpicPostStatus(clanId: number, status: { at: string; error: string }): void {
   getDb().prepare('UPDATE clans SET last_epic_post_at = ?, last_epic_post_error = ? WHERE id = ?').run(status.at, status.error, clanId);
+}
+
+// ── Stack alerts (discord/epic-posts.ts postStackAlerts, v161) ─────────────
+
+export interface EpicAlertCandidate {
+  epic: KingdomEpicRow;
+  attempts: number;
+  /** Epoch ms of the last failed try. */
+  triedAt: number | null;
+}
+
+/**
+ * The kingdom's standing, read epics the clan has not alerted on yet (whether
+ * one is at the clan's stack target needs its full army: the caller decides).
+ */
+export function listEpicAlertCandidates(clanId: number, realm: number, nowS: number, maxAttempts: number): EpicAlertCandidate[] {
+  const rows = getDb().prepare(`
+    SELECT ${COLS.split(', ').map((c) => `e.${c}`).join(', ')}, a.attempts AS attempts, a.tried_at AS tried_at
+      FROM kingdom_epics e
+      LEFT JOIN kingdom_epic_alerts a ON a.clan_id = ? AND a.epic_id = e.id
+     WHERE e.realm = ? AND e.gone_at IS NULL AND e.stacks_alive IS NOT NULL
+       AND (e.expires_at IS NULL OR e.expires_at > ?)
+       AND a.posted_at IS NULL AND COALESCE(a.attempts, 0) < ?
+     ORDER BY e.posted_at, e.id
+  `).all(clanId, realm, nowS, maxAttempts) as Array<Raw & { attempts: number | null; tried_at: number | null }>;
+  return rows.map((r) => ({ epic: toRow(r), attempts: r.attempts ?? 0, triedAt: r.tried_at }));
+}
+
+export function markEpicsAlerted(clanId: number, epicIds: number[], nowIso: string): void {
+  const st = getDb().prepare(`
+    INSERT INTO kingdom_epic_alerts (clan_id, epic_id, posted_at) VALUES (?, ?, ?)
+    ON CONFLICT(clan_id, epic_id) DO UPDATE SET posted_at = excluded.posted_at
+  `);
+  getDb().transaction(() => { for (const id of epicIds) st.run(clanId, id, nowIso); })();
+}
+
+/** One more failed try for each; returns the most tries any of them has had. */
+export function markEpicAlertsFailed(clanId: number, epicIds: number[], nowMs: number): number {
+  const st = getDb().prepare(`
+    INSERT INTO kingdom_epic_alerts (clan_id, epic_id, attempts, tried_at) VALUES (?, ?, 1, ?)
+    ON CONFLICT(clan_id, epic_id) DO UPDATE SET attempts = attempts + 1, tried_at = excluded.tried_at
+    RETURNING attempts
+  `);
+  let most = 0;
+  getDb().transaction(() => {
+    for (const id of epicIds) most = Math.max(most, (st.get(clanId, id, nowMs) as { attempts: number }).attempts);
+  })();
+  return most;
+}
+
+/** Start the tries over for every alert that failed (the settings were saved). */
+export function retryEpicAlerts(clanId: number): number {
+  return getDb().prepare('DELETE FROM kingdom_epic_alerts WHERE clan_id = ? AND posted_at IS NULL').run(clanId).changes;
 }

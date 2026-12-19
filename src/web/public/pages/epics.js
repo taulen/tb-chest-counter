@@ -37,7 +37,8 @@ const MAX_NOTCHES = 40;
 const PIN = '<svg class="epic-pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
 // History opens on today's game day; the arrows step back from it.
-const state = { kind: 'all', sort: 'health', page: 1, offset: 0, histKind: 'all', histPage: 1, foldPage: 1 };
+// Fewest stacks first: what most players hit an epic for (the user, Dec 19 2026).
+const state = { kind: 'all', sort: 'stacks', page: 1, offset: 0, histKind: 'all', histPage: 1, foldPage: 1 };
 let timer = null;
 
 function stopTimer() {
@@ -104,6 +105,16 @@ function healthHtml(e, kinds) {
     </div>`;
 }
 
+/** Stacks left of those it started with; one that lost stacks is marked ▼ with the count in words. */
+function stacksHtml(e) {
+  if (e.stacksAlive === null) return '—';
+  const of = e.stacksTotal ? `<span class="ui-big-of"> / ${e.stacksTotal}</span>` : '';
+  const lost = e.stacksTotal ? e.stacksTotal - e.stacksAlive : 0;
+  if (lost <= 0) return `${e.stacksAlive}${of}`;
+  const words = tn(lost, '{n} stack lost', '{n} stacks lost');
+  return `<span class="epic-stacks-lost" title="${esc(words)}"><span aria-hidden="true">▼ </span>${e.stacksAlive}</span>${of}<span class="visually-hidden"> (${esc(words)})</span>`;
+}
+
 /** Chests still to drop, and where the next one drops. */
 function chestsHtml(e, kinds) {
   if (!e.chests) return '<span class="muted-copy">—</span>';
@@ -131,13 +142,17 @@ function activityHtml(e, now) {
 
 function appearedHtml(e, now) {
   const at = e.createdAt ?? e.postedAt;
-  const ends = e.expiresAt && e.expiresAt > now ? t('ends in {time}', { time: formatSeconds((e.expiresAt - now) / 1000) }) : '';
+  // endsAt: the game's expiry, or its kind's usual early end (an event's epics — Doomtree stays 2 hours).
+  const end = e.endsAt ?? e.expiresAt;
+  const left = end && end > now ? formatSeconds((end - now) / 1000) : '';
+  const ends = left ? (e.endsEstimated ? t('ends in about {time}', { time: left }) : t('ends in {time}', { time: left })) : '';
   return `${esc(when(at))}${ends ? `<span class="epic-cell-sub">${esc(ends)}</span>` : ''}`;
 }
 
-/** How an epic went, glyph + words: killed, ran out, never seen. */
+/** How an epic went, glyph + words: killed, gone early (its event ended), ran out, never seen. */
 function goneMark(e) {
   if (e.goneReason === 'killed') return { glyph: '<span class="epic-mark is-down" aria-hidden="true">✓</span>', words: t('Killed') };
+  if (e.goneReason === 'early') return { glyph: '<span class="epic-mark is-early" aria-hidden="true">◷</span>', words: t('Gone early') };
   if (e.goneReason === 'expired') return { glyph: '<span class="epic-mark is-out" aria-hidden="true">⌛</span>', words: t('Ran out') };
   return { glyph: '<span class="epic-mark is-unseen" aria-hidden="true">—</span>', words: t('Never seen on the map') };
 }
@@ -162,14 +177,17 @@ function filtered(epics, kinds, kind) {
   return kind === 'all' ? epics : epics.filter((e) => kindLabel(kinds, e.staticId) === kind);
 }
 
-const SORTS = ['health', 'new', 'ends', 'hit'];
+const SORTS = ['stacks', 'health', 'new', 'ends', 'hit'];
 
 function sorted(epics) {
   const health = (e) => (e.health === null ? 2 : e.health);
+  // The share of its stacks still standing (3 of 4 before 7 of 8), then health.
+  const stacks = (e) => (e.stacksAlive !== null && e.stacksTotal ? e.stacksAlive / e.stacksTotal : 2);
   const by = {
+    stacks: (a, b) => stacks(a) - stacks(b) || health(a) - health(b),
     health: (a, b) => health(a) - health(b),
     new: (a, b) => b.postedAt - a.postedAt,
-    ends: (a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity),
+    ends: (a, b) => (a.endsAt ?? a.expiresAt ?? Infinity) - (b.endsAt ?? b.expiresAt ?? Infinity),
     hit: (a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0),
   }[state.sort] ?? (() => 0);
   return [...epics].sort((a, b) => by(a, b) || a.postedAt - b.postedAt || a.id - b.id);
@@ -192,7 +210,7 @@ function mapTableHtml(list, kinds, now) {
   const rows = sorted(list).slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE).map((e) => `<tr>
       <td data-label="${esc(t('Epic'))}" data-role="primary">${epicCellHtml(e, kinds)}</td>
       <td data-label="${esc(t('Health left'))}" data-role="metric" class="epic-col-health">${healthHtml(e, kinds)}</td>
-      <td data-label="${esc(t('Stacks'))}" class="col-num epic-stacks">${e.stacksAlive ?? '—'}${e.stacksTotal ? `<span class="ui-big-of"> / ${e.stacksTotal}</span>` : ''}</td>
+      <td data-label="${esc(t('Stacks'))}" class="col-num epic-stacks">${stacksHtml(e)}</td>
       <td data-label="${esc(t('Chests left'))}">${chestsHtml(e, kinds)}</td>
       <td data-label="${esc(t('Appeared'))}" class="col-date">${appearedHtml(e, now)}</td>
       <td data-label="${esc(t('Activity'))}">${activityHtml(e, now)}</td>
@@ -217,14 +235,17 @@ function mapHtml(data) {
   const chestsLeft = read.reduce((s, e) => s + e.chestsLeft, 0);
   const chestsAll = read.reduce((s, e) => s + e.chests, 0);
   const taken = gone.filter((e) => e.goneReason === 'killed').length;
+  const early = gone.filter((e) => e.goneReason === 'early').length;
   const ranOut = gone.filter((e) => e.goneReason === 'expired').length;
   const beingHit = epics.filter((e) => e.changedAt && now - e.changedAt < LIVE_HIT_MS).length;
+  const lostStacks = epics.filter((e) => e.stacksAlive !== null && e.stacksTotal && e.stacksAlive < e.stacksTotal).length;
   const fresh = data.lastReadAt && now - data.lastReadAt < 3 * 60_000;
   const tiles = statTilesHtml([
+    statTileHtml({ label: t('Lost stacks'), value: lostStacks.toLocaleString(), sub: t('fewer stacks than they started with') }),
     statTileHtml({ label: t('Being hit'), value: beingHit.toLocaleString(), sub: t('health moved in the last 2 minutes') }),
     statTileHtml({ label: t('Chests left'), value: `${chestsLeft.toLocaleString()}<span class="ui-big-of"> / ${chestsAll.toLocaleString()}</span>`, sub: tn(read.length, 'in {n} epic read', 'in {n} epics read') }),
     // Killed or ran out: one never seen on the map went at a time nobody knows (History lists those).
-    statTileHtml({ label: t('Gone since the reset'), value: (taken + ranOut).toLocaleString(), sub: t('{killed} killed · {out} ran out', { killed: taken, out: ranOut }), href: '#epics/history', attrs: 'data-epics-today' }),
+    statTileHtml({ label: t('Gone since the reset'), value: (taken + early + ranOut).toLocaleString(), sub: t('{killed} killed · {early} gone early · {out} ran out', { killed: taken, early, out: ranOut }), href: '#epics/history', attrs: 'data-epics-today' }),
     statTileHtml({
       label: t('Last read'),
       value: esc(data.lastReadAt ? formatRelativeTime(data.lastReadAt) : '—'),
@@ -235,6 +256,7 @@ function mapHtml(data) {
   const tools = `<div class="ui-toolbar epic-tools">
       ${kindChipsHtml(epics, kinds, state.kind, 'epic-kind')}
       ${segHtml({ label: t('Sort'), current: state.sort, attr: 'epic-sort', items: [
+        { value: 'stacks', label: t('Fewest stacks') },
         { value: 'health', label: t('Least health') },
         { value: 'new', label: t('Newest') },
         { value: 'ends', label: t('Ending soonest') },
@@ -305,16 +327,18 @@ function historyHtml(data) {
   const epics = data.epics ?? [];
   const kinds = data.kinds ?? {};
   const taken = epics.filter((e) => e.goneReason === 'killed');
+  const early = epics.filter((e) => e.goneReason === 'early');
   const ranOut = epics.filter((e) => e.goneReason === 'expired');
   const unseen = epics.filter((e) => e.goneReason === 'unseen');
-  // A killed epic dropped every chest; one that ran out, what it had lost by its last read.
+  // A killed epic dropped every chest; one that went early or ran out, what it had lost by its last read.
   const dropped = taken.reduce((s, e) => s + (e.chests ?? 0), 0)
-    + ranOut.reduce((s, e) => s + (e.chests && e.chestsLeft !== null ? e.chests - e.chestsLeft : 0), 0);
+    + [...early, ...ranOut].reduce((s, e) => s + (e.chests && e.chestsLeft !== null ? e.chests - e.chestsLeft : 0), 0);
   const tiles = statTilesHtml([
     statTileHtml({ label: t('Killed'), value: taken.length.toLocaleString() }),
+    statTileHtml({ label: t('Gone early'), value: early.length.toLocaleString(), sub: t('its event ended') }),
     statTileHtml({ label: t('Ran out'), value: ranOut.length.toLocaleString() }),
     statTileHtml({ label: t('Never seen on the map'), value: unseen.length.toLocaleString(), sub: t('gone before the watch read it') }),
-    statTileHtml({ label: t('Chests dropped'), value: dropped.toLocaleString(), sub: t('by the epics killed or run out') }),
+    statTileHtml({ label: t('Chests dropped'), value: dropped.toLocaleString(), sub: t('by the epics that went') }),
   ]);
   const list = filtered(epics, kinds, state.histKind);
   const card = tableCardHtml({
@@ -324,7 +348,7 @@ function historyHtml(data) {
     body: epics.length ? historyTableHtml(list, kinds, state.histPage) : emptyHtml(t('No epic went this game day.')),
   });
   const notes = notesHtml([
-    esc(t('Killed: gone from the map before its time ran out. Ran out: gone at the end of its time.')),
+    esc(t('Killed: gone from the map with a quarter of its health or less left at its last read. Gone early: gone before its time with more left — its event ended (some Seasonal Kingdom epics stay only 2 hours). Ran out: gone at the end of its time.')),
     esc(t('Never seen on the map: announced in the kingdom chat, but gone before it could be read.')),
     esc(t('Last seen is the last read of it, every 30 seconds while the scanner account is signed in — it went between that read and the next.')),
   ]);

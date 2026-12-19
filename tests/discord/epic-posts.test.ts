@@ -7,12 +7,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  listEpicsToPost, liveKingdomEpics, markEpicGone, markEpicPostFailed, recordEpicSpawns, retryEpicPosts, setClanGameRealm,
-  type KingdomEpicRow,
+  listEpicAlertCandidates, listEpicsToPost, liveKingdomEpics, markEpicGone, markEpicPostFailed, recordEpicSpawns, retryEpicAlerts,
+  retryEpicPosts, saveEpicRead, setClanGameRealm, type KingdomEpicRow,
 } from '../../src/data/repositories/kingdom-epic-repo.js';
+import type { BattleData } from '../../src/game-protocol/battle-data.js';
 import { getClanById, setClanDiscordSettings, type DiscordSettings } from '../../src/data/repositories/clan-repo.js';
 import {
-  BATCH, FRESH_MS, compactNumber, epicEmbed, postNewEpics, resetEpicPostsForTests, type EpicForDiscord,
+  BATCH, FRESH_MS, compactNumber, epicEmbed, epicsAtStackTarget, postNewEpics, postStackAlerts, resetEpicPostsForTests,
+  resetStackAlertsForTests, type EpicForDiscord,
 } from '../../src/discord/epic-posts.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../../src/discord/announcement-posts.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
@@ -63,6 +65,11 @@ describe('the embed', () => {
     expect(e.description).toBe('**K:1071 X:629 Y:633**\nAppeared <t:1797676919:R>');
     expect(e.fields?.slice(0, 2).map((f) => f.value)).toEqual(['33.7M / 50M', '5 / 7']);
     expect(e.footer?.text).toBe('SIN CITY · epic watch · test post');
+  });
+
+  it("says 'about' when the end is its kind's usual early end (an event's epic), not the game's expiry", () => {
+    const e = epicEmbed({ epic, name: 'Doomtree', endsAt: 1797681620, endsEstimated: true }, 'SIN CITY').toJSON();
+    expect(e.description).toBe('**K:1071 X:629 Y:633**\nAppeared <t:1797676919:R> · ends about <t:1797681620:R>');
   });
 
   it('writes amounts short', () => {
@@ -158,5 +165,85 @@ describe('the switch', () => {
     setClanDiscordSettings(2, { ...base, epicsEnabled: false }, NOW + 180_000);
     setClanDiscordSettings(2, { ...base, epicsEnabled: true }, NOW + 240_000);
     expect(getClanById(2)?.discordEpicsSince).toBe(Math.floor((NOW + 240_000) / 1000));
+  });
+});
+
+describe('stack alerts', () => {
+  const unit = (hp: number) => ({ name: '', tier: 0, str: 1, hp, tags: [], vs: [], icon: '' });
+  const DATA: BattleData = {
+    format: 6, version: 'test',
+    units: { 7504: unit(19500), 7505: unit(132000), 7506: unit(150000), 7507: unit(300000) },
+    targets: [{
+      ids: [4102], name: 'Epic Inferno squad', level: 50, cls: 5, hero: false, captains: 3,
+      army: [[7507, 12150000], [7505, 27500000], [7506, 24100000], [7504, 185375000]],
+      reward: { chests: 35, points: 750_000_000 },
+    }],
+  };
+  /** An epic read with `alive` of its 4 stacks (the lost ones at 0 units). */
+  function epicWith(n: number, alive: number): void {
+    spawn(n, NOW - 60_000);
+    const e = liveKingdomEpics(1071).find((x) => x.x === 100 + n)!;
+    const army = DATA.targets[0].army.map(([u, c], i) => [u, i < alive ? c : 0] as [number, number]);
+    saveEpicRead(e.id, { army, health: alive / 4, stacksAlive: alive, createdAt: null, expiresAt: null, record: [] }, NOW - 30_000);
+  }
+  const embeds: string[] = [];
+  const send = async (embed: { toJSON: () => { title?: string; description?: string } }) => {
+    const j = embed.toJSON();
+    embeds.push(`${j.title}\n${j.description}`);
+  };
+  beforeEach(() => { embeds.length = 0; resetStackAlertsForTests(); });
+
+  it('one message for every epic at the target (1 stack fewer), each epic once', async () => {
+    epicWith(1, 4);
+    epicWith(2, 3);
+    epicWith(3, 2);
+    const r = await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(r).toEqual({ posted: 2, error: null });
+    expect(embeds).toHaveLength(1);
+    expect(embeds[0].split('\n')[0]).toBe('🎯 2 epics down 1 stack or more in K1071');
+    expect(embeds[0]).toContain('**Epic Inferno squad** · K:1071 X:102 Y:202 · 3 of 4 stacks');
+    expect(embeds[0]).toContain('K:1071 X:103 Y:203 · 2 of 4 stacks');
+    expect(embeds[0]).not.toContain('X:101');
+    // Again: nothing new.
+    expect((await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 30_000, data: DATA })).posted).toBe(0);
+    // The full one loses a stack later: alone in the next message.
+    const e1 = liveKingdomEpics(1071).find((x) => x.x === 101)!;
+    saveEpicRead(e1.id, { army: [], health: 0.7, stacksAlive: 3, createdAt: null, expiresAt: null, record: [] }, NOW + 60_000);
+    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 60_000, data: DATA });
+    expect(embeds[1]).toMatch(/^🎯 1 epic down 1 stack or more in K1071\n\*\*Epic Inferno squad\*\* · K:1071 X:101 Y:201 · 3 of 4 stacks/);
+  });
+
+  it('a deeper target waits for more lost stacks; a gone epic is never alerted', async () => {
+    epicWith(1, 3);
+    epicWith(2, 2);
+    epicWith(3, 1);
+    markEpicGone(liveKingdomEpics(1071).find((x) => x.x === 103)!.id, 'killed', NOW - 10_000);
+    await postStackAlerts(2, 1071, 2, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(embeds).toHaveLength(1);
+    expect(embeds[0]).toContain('X:102');
+    expect(embeds[0]).not.toContain('X:101');
+    expect(embeds[0]).not.toContain('X:103');
+  });
+
+  it('a failed message backs off as one, and a settings save starts it over', async () => {
+    epicWith(1, 3);
+    epicWith(2, 3);
+    const failing = async () => { throw new Error('Missing Access'); };
+    expect((await postStackAlerts(2, 1071, 1, 'SIN CITY', { send: failing, now: () => NOW, data: DATA })).error).toContain('Missing Access');
+    expect(getClanById(2)?.lastEpicPostError).toContain('Missing Access');
+    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + retryDelayMs(1) - 1, data: DATA });
+    expect(embeds).toHaveLength(0);
+    expect(retryEpicAlerts(2)).toBe(2);
+    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 1_000, data: DATA });
+    expect(embeds).toHaveLength(1);
+    expect(getClanById(2)?.lastEpicPostError).toBe('');
+  });
+
+  it('lists who is at the target from the full army in the game\'s files', () => {
+    epicWith(1, 3);
+    const c = listEpicAlertCandidates(2, 1071, Math.floor(NOW / 1000), MAX_ATTEMPTS);
+    expect(epicsAtStackTarget(c, DATA, 1).map((d) => [d.line.alive, d.line.total, d.line.chests])).toEqual([[3, 4, 35]]);
+    expect(epicsAtStackTarget(c, DATA, 2)).toEqual([]);
+    expect(epicsAtStackTarget(c, { ...DATA, targets: [] }, 1)).toEqual([]);
   });
 });

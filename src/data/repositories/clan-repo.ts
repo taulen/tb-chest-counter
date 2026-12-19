@@ -83,6 +83,10 @@ export interface Clan {
   lastEpicPostError: string;
   /** The kingdom the clan's game account is in (every scan sets it; v159), null before the first. */
   gameRealm: number | null;
+  /** Post each epic once it has `discordEpicAlertDrop` stacks fewer than it started with (v161), in the epics channel. */
+  discordEpicAlertsEnabled: boolean;
+  /** Stacks fewer than the epic started with (1 = the first stack lost). */
+  discordEpicAlertDrop: number;
 
   // ChestTracker per-clan
   ctShareCode: string;
@@ -232,6 +236,8 @@ function rowToClan(row: Record<string, unknown>): Clan {
     lastEpicPostAt: (row.last_epic_post_at as string | undefined) || '',
     lastEpicPostError: (row.last_epic_post_error as string | undefined) || '',
     gameRealm: (row.game_realm as number | null | undefined) ?? null,
+    discordEpicAlertsEnabled: !!(row.discord_epic_alerts_enabled as number | undefined),
+    discordEpicAlertDrop: (row.discord_epic_alert_drop as number | undefined) || 1,
     ctShareCode: (row.ct_share_code as string) || '',
     ctPollIntervalHours: (row.ct_poll_interval_hours as number | null) ?? null,
     ctBackfillWeeks: (row.ct_backfill_weeks as number | null) ?? null,
@@ -539,6 +545,10 @@ export interface DiscordSettings {
   epicsEnabled?: boolean;
   /** '' = the clan's Discord channel; absent = left as saved. */
   epicsChannelId?: string;
+  /** Stack alerts (discord/epic-posts.ts postStackAlerts); absent = left as saved. */
+  epicAlertsEnabled?: boolean;
+  /** 1–15 stacks fewer than the epic started with; absent = left as saved. */
+  epicAlertDrop?: number;
 }
 
 /**
@@ -567,6 +577,18 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = D
       posting, Math.floor(nowMs / 1000),
       s.epicsEnabled === undefined ? null : s.epicsEnabled ? 1 : 0,
       s.epicsChannelId ?? null,
+      id,
+    );
+  }
+  if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined) {
+    db.prepare(`
+      UPDATE clans SET
+        discord_epic_alerts_enabled = COALESCE(?, discord_epic_alerts_enabled),
+        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop)
+      WHERE id = ?
+    `).run(
+      s.epicAlertsEnabled === undefined ? null : s.epicAlertsEnabled ? 1 : 0,
+      s.epicAlertDrop === undefined ? null : Math.min(15, Math.max(1, Math.round(s.epicAlertDrop))),
       id,
     );
   }
@@ -1020,6 +1042,7 @@ export function deleteClan(id: number): { ok: true } | { ok: false; reason: stri
     db.prepare('DELETE FROM clan_journal_reads WHERE clan_id = ?').run(id);
     // Its Discord posts of the kingdom's epics (v159); the epics belong to the kingdom.
     db.prepare('DELETE FROM kingdom_epic_posts WHERE clan_id = ?').run(id);
+    db.prepare('DELETE FROM kingdom_epic_alerts WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_game_links WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM user_clan_main WHERE clan_id = ?').run(id);
     // In-game chat (v104).

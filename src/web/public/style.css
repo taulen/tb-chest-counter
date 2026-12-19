@@ -13695,7 +13695,7 @@ button.mboard-row {
 @media (prefers-reduced-motion: reduce) { .epic-live-dot { animation: none; } }
 .epic-mark { font-weight: 800; }
 .epic-mark.is-down { color: var(--accent-green); }
-.epic-mark.is-out, .epic-mark.is-unseen { color: var(--text-muted); }
+.epic-mark.is-out, .epic-mark.is-unseen, .epic-mark.is-early { color: var(--text-muted); }
 .epic-gone-words { font-weight: 600; }
 .epic-tools { margin-bottom: 4px; align-items: flex-start; }
 .epic-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
@@ -13736,3 +13736,27 @@ button.mboard-row {
   .epic-tools .ui-seg-btn { min-width: 0; white-space: normal; line-height: 1.15; }
   .epics-history-table td[data-role="metric"] { font-size: 13px; color: var(--text-primary); text-align: right; }
 }
+
+/* ─── Clans → Integrations → Discord (pages/clans.js), grouped ───
+   Connection, then one row per thing the bot posts (its switch and name,
+   what it does, an inline option, its own channel on the right), then the
+   digest DMs. Every post row has the same shape. */
+.dsc-group-title {
+  margin: 22px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+.dsc-posts { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.dsc-post { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; padding: 12px 16px; align-items: start; }
+.dsc-post + .dsc-post { border-top: 1px solid var(--border); }
+.dsc-post.has-side { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+.dsc-post-title { font-weight: 600; color: var(--text-primary); }
+.dsc-post-hint { margin: 4px 0 0 26px; }
+.dsc-post-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0 0 26px; }
+.dsc-post-side > label { display: block; margin-bottom: 4px; font-size: 12px; color: var(--text-secondary); }
+.dsc-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.dsc-num { width: 72px; }
+@media (max-width: 760px) {
+  .dsc-post.has-side { grid-template-columns: minmax(0, 1fr); }
+  .dsc-post-hint, .dsc-post-extra { margin-left: 0; }
+}
+.epic-stacks-lost { font-weight: 800; color: var(--accent-gold); }

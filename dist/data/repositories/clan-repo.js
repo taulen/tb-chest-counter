@@ -107,6 +107,8 @@ function rowToClan(row) {
         lastEpicPostAt: row.last_epic_post_at || '',
         lastEpicPostError: row.last_epic_post_error || '',
         gameRealm: row.game_realm ?? null,
+        discordEpicAlertsEnabled: !!row.discord_epic_alerts_enabled,
+        discordEpicAlertDrop: row.discord_epic_alert_drop || 1,
         ctShareCode: row.ct_share_code || '',
         ctPollIntervalHours: row.ct_poll_interval_hours ?? null,
         ctBackfillWeeks: row.ct_backfill_weeks ?? null,
@@ -360,6 +362,14 @@ function setClanDiscordSettings(id, s, nowMs = Date.now()) {
         discord_epics_channel_id = COALESCE(?, discord_epics_channel_id)
       WHERE id = ?
     `).run(posting, Math.floor(nowMs / 1000), s.epicsEnabled === undefined ? null : s.epicsEnabled ? 1 : 0, s.epicsChannelId ?? null, id);
+    }
+    if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined) {
+        db.prepare(`
+      UPDATE clans SET
+        discord_epic_alerts_enabled = COALESCE(?, discord_epic_alerts_enabled),
+        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop)
+      WHERE id = ?
+    `).run(s.epicAlertsEnabled === undefined ? null : s.epicAlertsEnabled ? 1 : 0, s.epicAlertDrop === undefined ? null : Math.min(15, Math.max(1, Math.round(s.epicAlertDrop))), id);
     }
     db.prepare(`
     UPDATE clans SET
@@ -744,6 +754,7 @@ function deleteClan(id) {
         db.prepare('DELETE FROM clan_journal_reads WHERE clan_id = ?').run(id);
         // Its Discord posts of the kingdom's epics (v159); the epics belong to the kingdom.
         db.prepare('DELETE FROM kingdom_epic_posts WHERE clan_id = ?').run(id);
+        db.prepare('DELETE FROM kingdom_epic_alerts WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM user_game_links WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM user_clan_main WHERE clan_id = ?').run(id);
         // In-game chat (v104).

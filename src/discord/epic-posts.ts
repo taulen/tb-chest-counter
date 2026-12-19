@@ -21,10 +21,12 @@
  */
 import { EmbedBuilder } from 'discord.js';
 import {
-  listEpicsToPost, markEpicPosted, markEpicPostFailed, setClanEpicPostStatus, type KingdomEpicRow,
+  listEpicAlertCandidates, listEpicsToPost, markEpicAlertsFailed, markEpicPosted, markEpicPostFailed, markEpicsAlerted,
+  setClanEpicPostStatus, typicalEarlyLifetimes, type EpicAlertCandidate, type KingdomEpicRow,
 } from '../data/repositories/kingdom-epic-repo.js';
+import type { BattleData } from '../game-protocol/battle-data.js';
 import { loadBattleData } from '../data/battle-data.js';
-import { epicState, epicTarget } from '../game-protocol/kingdom-epics.js';
+import { epicEnds, epicState, epicTarget } from '../game-protocol/kingdom-epics.js';
 import { resolveEntries } from '../utils/log-buffer.js';
 import { childLogger } from '../utils/logger.js';
 import { MAX_ATTEMPTS, retryDelayMs } from './announcement-posts.js';
@@ -37,6 +39,8 @@ export const BATCH = 5;
 export const FRESH_MS = 2 * 3600_000;
 /** The site's accent gold (--accent-gold). */
 const EPIC_COLOR = 0xf0c040;
+/** Discord's limit on an embed's description. */
+const DESCRIPTION_MAX = 4096;
 
 export function epicPostWarningKey(clanId: number): string {
   return `discord-epics:clan:${clanId}`;
@@ -56,6 +60,9 @@ export function compactNumber(n: number): string {
 
 export interface EpicForDiscord {
   epic: KingdomEpicRow;
+  /** When it leaves the map (unix s) and whether that is its kind's usual early end, not the game's expiry. */
+  endsAt?: number | null;
+  endsEstimated?: boolean;
   /** The epic's name as the game's files give it (English). */
   name: string;
   points?: number;
@@ -69,7 +76,11 @@ export interface EpicForDiscord {
 export function describeEpic(epic: KingdomEpicRow): EpicForDiscord {
   const data = loadBattleData();
   const target = data ? epicTarget(data, epic.staticId) : null;
-  const out: EpicForDiscord = { epic, name: target?.name ?? `Epic ${epic.staticId}` };
+  const ends = epicEnds(epic, typicalEarlyLifetimes(epic.realm, Date.now()).get(epic.staticId));
+  const out: EpicForDiscord = {
+    epic, name: target?.name ?? `Epic ${epic.staticId}`,
+    endsAt: ends.endsAt !== null ? Math.floor(ends.endsAt / 1000) : null, endsEstimated: ends.endsEstimated,
+  };
   if (!target) return out;
   out.points = target.reward?.points;
   out.chests = target.reward?.chests;
@@ -88,7 +99,9 @@ export function describeEpic(epic: KingdomEpicRow): EpicForDiscord {
 export function epicEmbed(e: EpicForDiscord, clanName: string, opts: { test?: boolean } = {}): EmbedBuilder {
   const { epic } = e;
   const appeared = Math.floor((epic.createdAt ? epic.createdAt * 1000 : epic.postedAt) / 1000);
-  const lines = [`**K:${epic.realm} X:${epic.x} Y:${epic.y}**`, `Appeared <t:${appeared}:R>${epic.expiresAt ? ` · ends <t:${epic.expiresAt}:R>` : ''}`];
+  const endsAt = e.endsAt !== undefined ? e.endsAt : epic.expiresAt;
+  const ends = endsAt ? ` · ends ${e.endsEstimated ? 'about ' : ''}<t:${endsAt}:R>` : '';
+  const lines = [`**K:${epic.realm} X:${epic.x} Y:${epic.y}**`, `Appeared <t:${appeared}:R>${ends}`];
   const embed = new EmbedBuilder()
     .setTitle(`⚔️ ${e.name}`)
     .setDescription(lines.join('\n'))
@@ -178,4 +191,122 @@ export async function postNewEpics(clanId: number, realm: number, sinceS: number
   } finally {
     running.delete(clanId);
   }
+}
+
+// ── Stack alerts ─────────────────────────────────────────────────────────────
+//
+// What most players want is to hit an epic once it has lost stacks (the user,
+// Dec 19 2026). With the clan's switch on, each epic is posted once, the first
+// time a read sees it with the clan's target — `drop` stacks fewer than it
+// started with (1 = the first stack lost) — in the epics channel. Epics that
+// reach it together go out in one message (at most ALERT_LINES; the rest
+// follow on the next tick). A failed message backs off like the others; a
+// settings save starts it over.
+
+/** Epics one alert lists at most. */
+export const ALERT_LINES = 20;
+
+export interface StackAlertLine {
+  epic: KingdomEpicRow;
+  name: string;
+  alive: number;
+  total: number;
+  pointsLeft?: number;
+  points?: number;
+  chestsLeft?: number;
+  chests?: number;
+}
+
+/** The epics among `candidates` at the clan's stack target: alive ≤ total − drop (and still alive). */
+export function epicsAtStackTarget(candidates: EpicAlertCandidate[], data: BattleData, drop: number): Array<EpicAlertCandidate & { line: StackAlertLine }> {
+  const out: Array<EpicAlertCandidate & { line: StackAlertLine }> = [];
+  for (const c of candidates) {
+    const target = epicTarget(data, c.epic.staticId);
+    const alive = c.epic.stacksAlive;
+    if (!target || alive === null || alive <= 0) continue;
+    const total = target.army.length;
+    if (alive > total - drop) continue;
+    const s = c.epic.army ? epicState(c.epic.army, target, data.units) : null;
+    out.push({
+      ...c,
+      line: {
+        epic: c.epic, name: target.name, alive, total,
+        points: target.reward?.points, pointsLeft: s?.pointsLeft, chests: target.reward?.chests, chestsLeft: s?.chestsLeft,
+      },
+    });
+  }
+  return out;
+}
+
+/** One message for every epic that reached the target: name, location, stacks, points and chests left. */
+export function stackAlertEmbed(lines: StackAlertLine[], realm: number, drop: number, clanName: string, atMs: number): EmbedBuilder {
+  const n = lines.length;
+  const title = `🎯 ${n} epic${n === 1 ? '' : 's'} down ${drop} stack${drop === 1 ? '' : 's'} or more in K${realm}`;
+  const body = lines.map((l) => {
+    const parts = [`**${l.name}**`, `K:${l.epic.realm} X:${l.epic.x} Y:${l.epic.y}`, `${l.alive} of ${l.total} stacks`];
+    if (l.points && l.pointsLeft !== undefined) parts.push(`${compactNumber(l.pointsLeft)} / ${compactNumber(l.points)} points`);
+    if (l.chests && l.chestsLeft !== undefined) parts.push(`${l.chestsLeft}/${l.chests} chests`);
+    return parts.join(' · ');
+  }).join('\n');
+  return new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(body.length > DESCRIPTION_MAX ? `${body.slice(0, DESCRIPTION_MAX - 1)}…` : body)
+    .setColor(EPIC_COLOR)
+    .setFooter({ text: `${clanName} · epic watch` })
+    .setTimestamp(new Date(atMs));
+}
+
+export interface StackAlertDeps {
+  /** Post the message; throws when Discord didn't take it. */
+  send: (embed: EmbedBuilder) => Promise<void>;
+  now?: () => number;
+  /** The game's files; default the newest battle-data.json. */
+  data?: BattleData | null;
+}
+
+const alerting = new Set<number>();
+
+/** Post the clan's stack alert for the kingdom's epics newly at its target. Never throws. */
+export async function postStackAlerts(
+  clanId: number, realm: number, drop: number, clanName: string, deps: StackAlertDeps,
+): Promise<{ posted: number; error: string | null }> {
+  if (alerting.has(clanId)) return { posted: 0, error: null };
+  alerting.add(clanId);
+  const now = deps.now ?? Date.now;
+  try {
+    const data = deps.data !== undefined ? deps.data : loadBattleData();
+    if (!data) return { posted: 0, error: null };
+    const due = epicsAtStackTarget(listEpicAlertCandidates(clanId, realm, Math.floor(now() / 1000), MAX_ATTEMPTS), data, drop);
+    if (!due.length) return { posted: 0, error: null };
+    // They go together, so they wait together: any still backing off holds the message.
+    if (due.some((d) => d.attempts > 0 && d.triedAt !== null && now() - d.triedAt < retryDelayMs(d.attempts))) return { posted: 0, error: null };
+    const batch = due.slice(0, ALERT_LINES);
+    const ids = batch.map((d) => d.epic.id);
+    try {
+      await deps.send(stackAlertEmbed(batch.map((d) => d.line), realm, drop, clanName, now()));
+    } catch (err) {
+      const error = shorten(err);
+      const attempts = markEpicAlertsFailed(clanId, ids, now());
+      setClanEpicPostStatus(clanId, { at: new Date(now()).toISOString(), error });
+      log.warn(
+        { resolveKey: epicPostWarningKey(clanId) },
+        `Clan #${clanId}: stack alert for ${ids.length} epic${ids.length === 1 ? '' : 's'} not posted to Discord (try ${attempts} of ${MAX_ATTEMPTS}): ${error}`,
+      );
+      return { posted: 0, error };
+    }
+    markEpicsAlerted(clanId, ids, new Date(now()).toISOString());
+    setClanEpicPostStatus(clanId, { at: new Date(now()).toISOString(), error: '' });
+    resolveEntries(epicPostWarningKey(clanId));
+    log.info(`Clan #${clanId}: stack alert posted to Discord (${ids.length} epic${ids.length === 1 ? '' : 's'})`);
+    return { posted: ids.length, error: null };
+  } catch (err) {
+    log.warn({ noAlert: true }, `Clan #${clanId}: stack alerts not posted this time: ${String(err)}`);
+    return { posted: 0, error: null };
+  } finally {
+    alerting.delete(clanId);
+  }
+}
+
+export function resetStackAlertsForTests(): void {
+  alerting.clear();
 }

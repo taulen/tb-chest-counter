@@ -13,9 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
 import type { BattleData } from '../../src/game-protocol/battle-data.js';
-import { epicSpawnOf, epicRecordOf } from '../../src/game-protocol/kingdom-epics.js';
+import { epicEnds, epicSpawnOf, epicRecordOf } from '../../src/game-protocol/kingdom-epics.js';
 import {
-  kingdomChatReadTo, kingdomEpicsForPage, kingdomEpicsGoneBetween, liveKingdomEpics, recordEpicSpawns, saveEpicRead,
+  kingdomChatReadTo, kingdomEpicsForPage, kingdomEpicsGoneBetween, liveKingdomEpics, markEpicGone, recordEpicSpawns, saveEpicRead,
+  typicalEarlyLifetimes, type KingdomEpicRow,
 } from '../../src/data/repositories/kingdom-epic-repo.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
 
@@ -25,7 +26,7 @@ const chatMock = vi.hoisted(() => ({
 }));
 vi.mock('../../src/game-protocol/chat.js', async (orig) => ({ ...(await orig<object>()), ...chatMock }));
 
-const { readKingdomChat, refreshKingdomEpics, FIRST_READ_BACK_MS } = await import('../../src/scheduler/kingdom-epics.js');
+const { readKingdomChat, refreshKingdomEpics, goneReason, KILLED_MAX_HEALTH, FIRST_READ_BACK_MS } = await import('../../src/scheduler/kingdom-epics.js');
 
 const FIX = path.join(__dirname, '..', 'fixtures', 'kingdom-epics');
 const bodies = JSON.parse(fs.readFileSync(path.join(FIX, 'epic-601-bodies.json'), 'utf8')) as Record<string, Wire>;
@@ -153,7 +154,7 @@ describe('reading the standing epics', () => {
     expect(hydra.changedAt).toBeNull();
   });
 
-  it('an epic the read misses and its tile no longer holds was taken down', async () => {
+  it('an epic the read misses and its tile no longer holds is gone — early, with 67 % left at its last read', async () => {
     const state = {
       map: [mapObject(ARGRIMOR_ID, 8890000, 629, 633, 1797770539), mapObject(HYDRA_ID, 4102, 495, 519, 1797771676)],
       records: new Map([[ARGRIMOR_ID, rec('8890000')], [HYDRA_ID, rec('4102')]]),
@@ -168,9 +169,25 @@ describe('reading the standing epics', () => {
     expect(calls).toEqual([`601:${ARGRIMOR_ID},${HYDRA_ID}`, '312:1581']);
     expect(liveKingdomEpics(1071).map((e) => e.staticId)).toEqual([4102]);
     const gone = kingdomEpicsGoneBetween(1071, NOW, NOW + 60_000);
-    expect(gone).toMatchObject([{ staticId: 8890000, goneAt: NOW + 30_000, goneReason: 'killed', checkedAt: NOW }]);
+    expect(gone).toMatchObject([{ staticId: 8890000, goneAt: NOW + 30_000, goneReason: 'early', checkedAt: NOW }]);
     // Its last read stays: the health it was last seen at.
     expect(gone[0].health).toBeCloseTo(0.6736878144823921, 12);
+  });
+
+  it('… and killed when its last read had a quarter of its health or less', async () => {
+    const low = structuredClone(rec('8890000'));
+    // Every stack down to a fifth of its full count: 20 % of its health.
+    for (const s of low[30] as Wire[][]) s[1] = Math.round(({ 7513: 16289000, 7514: 2635500, 7515: 2506000, 8890000: 2250000 } as Record<number, number>)[s[0] as number] * 0.2);
+    const state = {
+      map: [mapObject(ARGRIMOR_ID, 8890000, 629, 633, 1797770539), mapObject(HYDRA_ID, 4102, 495, 519, 1797771676)],
+      records: new Map([[ARGRIMOR_ID, low], [HYDRA_ID, rec('4102')]]),
+    };
+    const { client } = fakeClient(state);
+    await refreshKingdomEpics(client, { nowMs: NOW, gap: noGap, data: DATA });
+    state.records.delete(ARGRIMOR_ID);
+    state.map = [mapObject(HYDRA_ID, 4102, 495, 519, 1797771676)];
+    await refreshKingdomEpics(client, { nowMs: NOW + 30_000, gap: noGap, data: DATA });
+    expect(kingdomEpicsGoneBetween(1071, NOW, NOW + 60_000)).toMatchObject([{ staticId: 8890000, goneReason: 'killed' }]);
   });
 
   it('a missed read whose tile still holds the epic keeps it standing (never gone on one bad reply)', async () => {
@@ -225,6 +242,63 @@ describe('reading the standing epics', () => {
     expect(argrimor.health).toBeNull();
     expect(argrimor.stacksAlive).toBe(4);
     expect(argrimor.army?.length).toBe(4);
+  });
+});
+
+describe('how an epic went', () => {
+  const row = (over: Partial<KingdomEpicRow>): KingdomEpicRow => ({
+    id: 1, realm: 1071, staticId: 4300, x: 1, y: 1, postedAt: 0, objectId: 1, createdAt: 1797674402, expiresAt: 1797768022,
+    army: null, health: 1, stacksAlive: 16, checkedAt: NOW - 30_000, changedAt: null, goneAt: null, goneReason: null, ...over,
+  });
+
+  it('the ten Doomtrees of Dec 19 2026: gone at 12:00 at 98–100 % — early, not killed (their event ended)', () => {
+    expect(goneReason(row({ health: 0.99 }), NOW)).toBe('early');
+    expect(goneReason(row({ health: 0.444, changedAt: NOW - 30_000 }), NOW)).toBe('early');
+  });
+
+  it('killed at a quarter of its health or less', () => {
+    expect(goneReason(row({ health: KILLED_MAX_HEALTH }), NOW)).toBe('killed');
+    expect(goneReason(row({ health: 0.031 }), NOW)).toBe('killed');
+  });
+
+  it('ran out at (or within a minute of) its expiry, whatever its health', () => {
+    expect(goneReason(row({ health: 0.99, expiresAt: Math.floor(NOW / 1000) + 30 }), NOW)).toBe('expired');
+    expect(goneReason(row({ health: 0.01, expiresAt: Math.floor(NOW / 1000) - 5 }), NOW)).toBe('expired');
+  });
+
+  it('after a long gap between reads, one still being hit at its last read counts as killed (nobody saw the end)', () => {
+    const last = NOW - 20 * 60_000;
+    expect(goneReason(row({ health: 0.6, checkedAt: last, changedAt: last - 30_000 }), NOW)).toBe('killed');
+    expect(goneReason(row({ health: 0.6, checkedAt: last, changedAt: null }), NOW)).toBe('early');
+    expect(goneReason(row({ health: 0.6, checkedAt: last, changedAt: last - 60 * 60_000 }), NOW)).toBe('early');
+  });
+});
+
+describe('when an epic ends', () => {
+  it("is the game's expiry until its kind has gone early often enough, then creation + its usual lifetime", () => {
+    // Four Doomtrees that went early after 2 h (and one after 2 h 2 min).
+    const day = NOW;
+    for (let i = 0; i < 4; i++) {
+      recordEpicSpawns([{ messageId: 900 + i, postedAt: day - 3 * 3600_000, realm: 1071, x: 400 + i, y: 400, staticId: 4300 }]);
+    }
+    const rows = liveKingdomEpics(1071);
+    rows.forEach((e, i) => {
+      saveEpicRead(e.id, { army: [], health: 0.99, stacksAlive: 16, createdAt: Math.floor((day - 3 * 3600_000) / 1000), expiresAt: Math.floor((day + 23 * 3600_000) / 1000), record: [] }, day - 3600_000);
+      if (i < 3) markEpicGone(e.id, 'early', day - 3600_000 + (i === 2 ? 120_000 : 0));
+    });
+    const lives = typicalEarlyLifetimes(1071, day);
+    expect(lives.get(4300)).toBe(2 * 3600);
+    const standing = liveKingdomEpics(1071)[0];
+    expect(epicEnds(standing, lives.get(4300))).toEqual({ endsAt: (standing.createdAt! + 2 * 3600) * 1000, endsEstimated: true });
+    expect(epicEnds(standing, undefined)).toEqual({ endsAt: standing.expiresAt! * 1000, endsEstimated: false });
+    // Two samples are not enough to trust: two Argrimors gone early after an hour.
+    recordEpicSpawns([1, 2].map((i) => ({ messageId: 950 + i, postedAt: day - 2 * 3600_000, realm: 1071, x: 600 + i, y: 600, staticId: 8890000 })));
+    for (const e of liveKingdomEpics(1071).filter((x) => x.staticId === 8890000)) {
+      saveEpicRead(e.id, { army: [], health: 0.9, stacksAlive: 4, createdAt: Math.floor((day - 2 * 3600_000) / 1000), expiresAt: null, record: [] }, day - 3600_000);
+      markEpicGone(e.id, 'early', day - 3600_000);
+    }
+    expect(typicalEarlyLifetimes(1071, day).get(8890000)).toBeUndefined();
+    expect(typicalEarlyLifetimes(1071, day).get(4300)).toBe(2 * 3600);
   });
 });
 

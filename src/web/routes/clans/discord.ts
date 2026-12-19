@@ -7,7 +7,7 @@ import { logAction } from '../../../data/repositories/user-repo.js';
 import { requireClanAdmin } from '../../middleware/auth.js';
 import { reloadClanBot, sendClanTestMessage, sendClanDigestDmTest, sendClanAnnouncementTest, sendClanEpicTest, isClanBotConnected } from '../../../discord/bot.js';
 import { retryAnnouncementPosts } from '../../../data/repositories/clan-announcement-repo.js';
-import { retryEpicPosts } from '../../../data/repositories/kingdom-epic-repo.js';
+import { retryEpicAlerts, retryEpicPosts } from '../../../data/repositories/kingdom-epic-repo.js';
 import { normalizeDigestRecipients } from '../../../discord/digest-recipients.js';
 import { fetchDiscordDirectory, fetchBotGuilds, describeDiscordError } from '../../../discord/directory.js';
 import { loadConfig } from '../../../config/index.js';
@@ -67,11 +67,15 @@ export function createDiscordRouter(): Router {
         : existing.discordAnnouncementsChannelId,
       epicsEnabled: typeof body.epicsEnabled === 'boolean' ? body.epicsEnabled : existing.discordEpicsEnabled,
       epicsChannelId: typeof body.epicsChannelId === 'string' ? body.epicsChannelId.trim() : existing.discordEpicsChannelId,
+      epicAlertsEnabled: typeof body.epicAlertsEnabled === 'boolean' ? body.epicAlertsEnabled : existing.discordEpicAlertsEnabled,
+      epicAlertDrop: Number.isFinite(Number(body.epicAlertDrop)) && body.epicAlertDrop !== '' && body.epicAlertDrop !== null && body.epicAlertDrop !== undefined
+        ? Number(body.epicAlertDrop) : existing.discordEpicAlertDrop,
     });
     // A save is how a channel or permission gets fixed: announcements and
     // epics that failed to post, or were given up on, are tried again from scratch.
     retryAnnouncementPosts(id);
     retryEpicPosts(id);
+    retryEpicAlerts(id);
     logAction(req.user!.id, 'clan.discord.update', { clanId: id });
 
     // Reply now — settings are persisted. The Discord client lifecycle

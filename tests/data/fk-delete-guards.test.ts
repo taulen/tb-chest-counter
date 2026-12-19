@@ -162,7 +162,8 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'game_players.clan_id',
     'game_raw_snapshots.clan_id',
     'game_scan_comparisons.clan_id',
-    // The epic watch (v159): a clan's Discord posts of its kingdom's epics.
+    // The epic watch (v159, v161): a clan's Discord posts and stack alerts of its kingdom's epics.
+    'kingdom_epic_alerts.clan_id',
     'kingdom_epic_posts.clan_id',
     // Level-ups in chat (v146).
     'level_milestone_posts.clan_id',
@@ -422,6 +423,7 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
     'INSERT INTO kingdom_epics (realm, static_id, x, y, posted_at, message_id) VALUES (1071, 4102, 495, 519, 1, 1)',
   ).run().lastInsertRowid);
   db.prepare('INSERT INTO kingdom_epic_posts (clan_id, epic_id, posted_at) VALUES (?, ?, ?)').run(clanId, epicId, now);
+  db.prepare('INSERT INTO kingdom_epic_alerts (clan_id, epic_id, posted_at) VALUES (?, ?, ?)').run(clanId, epicId, now);
   // Level-ups in chat (v146).
   db.prepare(
     `INSERT INTO level_milestone_settings (clan_id, enabled, enabled_at, channel_url, channel_name, updated_at) VALUES (?, 1, ?, 'sendbird_group_channel_1', 'CWB • Carter', ?)`,

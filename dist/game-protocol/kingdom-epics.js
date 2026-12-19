@@ -7,6 +7,7 @@ exports.epicSpawnOf = epicSpawnOf;
 exports.epicRecordOf = epicRecordOf;
 exports.parseEpicRecord = parseEpicRecord;
 exports.epicState = epicState;
+exports.epicEnds = epicEnds;
 exports.epicTarget = epicTarget;
 const chat_text_js_1 = require("./chat-text.js");
 /** The kingdom chat's channel: one per kingdom, every player of it a member. */
@@ -125,6 +126,19 @@ function epicState(army, target, units) {
         out.pointsLeft = Math.round(r.points * health);
     }
     return out;
+}
+/**
+ * When an epic leaves the map (epoch ms): the game's expiry (unix s), unless
+ * its kind usually goes early — an event's epics leave when the event ends
+ * (Doomtree after 2 hours, long before the 26 h the game gives each) — then
+ * its creation + that usual lifetime (`usualLife`, seconds), `endsEstimated`.
+ */
+function epicEnds(e, usualLife) {
+    const expires = e.expiresAt !== null ? e.expiresAt * 1000 : null;
+    if (!usualLife)
+        return { endsAt: expires, endsEstimated: false };
+    const usual = (e.createdAt !== null ? e.createdAt * 1000 : e.postedAt) + usualLife * 1000;
+    return expires !== null && expires <= usual ? { endsAt: expires, endsEstimated: false } : { endsAt: usual, endsEstimated: true };
 }
 const targetsByType = new WeakMap();
 /** The battle-data target an epic's T7 type belongs to (any of its versions' ids). */

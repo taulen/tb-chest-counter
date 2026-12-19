@@ -30,10 +30,11 @@ function epicBoss(data, t) {
         return null;
     return data.targets.some((o) => o !== t && o.name === t.name && EPIC_CLASSES.has(o.cls) && top(o) !== mine) ? mine : null;
 }
-function epicView(e, data) {
+function epicView(e, data, usualLives = new Map()) {
     const target = data ? (0, kingdom_epics_js_1.epicTarget)(data, e.staticId) : null;
     const state = data && target && e.army ? (0, kingdom_epics_js_1.epicState)(e.army, target, data.units) : null;
     return {
+        ...(0, kingdom_epics_js_1.epicEnds)(e, usualLives.get(e.staticId)),
         id: e.id,
         staticId: e.staticId,
         name: target?.name ?? null,
@@ -86,7 +87,8 @@ function createKingdomRouter() {
         const dayStart = Date.parse(day.from);
         const rows = (0, kingdom_epic_repo_js_1.kingdomEpicsForPage)(realm, dayStart);
         const data = (0, battle_data_js_1.loadBattleData)();
-        const views = rows.map((r) => epicView(r, data));
+        const lives = (0, kingdom_epic_repo_js_1.typicalEarlyLifetimes)(realm, now);
+        const views = rows.map((r) => epicView(r, data, lives));
         res.json({
             realm,
             now,

@@ -11,9 +11,9 @@ import { loadConfig } from '../../config/index.js';
 import { gameWindow } from '../../utils/game-day.js';
 import { loadBattleData } from '../../data/battle-data.js';
 import type { BattleData, BattleTarget } from '../../game-protocol/battle-data.js';
-import { epicState, epicTarget } from '../../game-protocol/kingdom-epics.js';
+import { epicEnds, epicState, epicTarget } from '../../game-protocol/kingdom-epics.js';
 import {
-  getClanGameRealm, kingdomEpicsForPage, kingdomEpicsGoneBetween, lastEpicReadAt, type KingdomEpicRow,
+  getClanGameRealm, kingdomEpicsForPage, kingdomEpicsGoneBetween, lastEpicReadAt, typicalEarlyLifetimes, type KingdomEpicRow,
 } from '../../data/repositories/kingdom-epic-repo.js';
 import { itemIconUrls } from '../../game-art/item-icons.js';
 
@@ -32,6 +32,13 @@ export interface EpicView {
   postedAt: number;
   createdAt: number | null;
   expiresAt: number | null;
+  /**
+   * When it leaves the map (epoch ms): the game's expiry, unless its kind
+   * usually goes early (an event's epics: Doomtree stays 2 hours) — then its
+   * creation + that usual lifetime, `endsEstimated` true.
+   */
+  endsAt: number | null;
+  endsEstimated: boolean;
   /** 0–1 at the last read; null before the first. */
   health: number | null;
   stacksAlive: number | null;
@@ -72,10 +79,11 @@ export function epicBoss(data: BattleData, t: BattleTarget): string | null {
   return data.targets.some((o) => o !== t && o.name === t.name && EPIC_CLASSES.has(o.cls) && top(o) !== mine) ? mine : null;
 }
 
-export function epicView(e: KingdomEpicRow, data: BattleData | null): EpicView {
+export function epicView(e: KingdomEpicRow, data: BattleData | null, usualLives: ReadonlyMap<number, number> = new Map()): EpicView {
   const target = data ? epicTarget(data, e.staticId) : null;
   const state = data && target && e.army ? epicState(e.army, target, data.units) : null;
   return {
+    ...epicEnds(e, usualLives.get(e.staticId)),
     id: e.id,
     staticId: e.staticId,
     name: target?.name ?? null,
@@ -131,7 +139,8 @@ export function createKingdomRouter(): Router {
     const dayStart = Date.parse(day.from);
     const rows = kingdomEpicsForPage(realm, dayStart);
     const data = loadBattleData();
-    const views = rows.map((r) => epicView(r, data));
+    const lives = typicalEarlyLifetimes(realm, now);
+    const views = rows.map((r) => epicView(r, data, lives));
     res.json({
       realm,
       now,
