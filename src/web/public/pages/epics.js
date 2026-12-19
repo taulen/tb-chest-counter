@@ -37,7 +37,7 @@ const MAX_NOTCHES = 40;
 const PIN = '<svg class="epic-pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
 // History opens on today's game day; the arrows step back from it.
-const state = { kind: 'all', sort: 'health', page: 1, offset: 0, histKind: 'all', histPage: 1 };
+const state = { kind: 'all', sort: 'health', page: 1, offset: 0, histKind: 'all', histPage: 1, foldPage: 1 };
 let timer = null;
 
 function stopTimer() {
@@ -223,7 +223,8 @@ function mapHtml(data) {
   const tiles = statTilesHtml([
     statTileHtml({ label: t('Being hit'), value: beingHit.toLocaleString(), sub: t('health moved in the last 2 minutes') }),
     statTileHtml({ label: t('Chests left'), value: `${chestsLeft.toLocaleString()}<span class="ui-big-of"> / ${chestsAll.toLocaleString()}</span>`, sub: tn(read.length, 'in {n} epic read', 'in {n} epics read') }),
-    statTileHtml({ label: t('Gone since the reset'), value: gone.length.toLocaleString(), sub: t('{killed} killed · {out} ran out', { killed: taken, out: ranOut }), href: '#epics/history', attrs: 'data-epics-today' }),
+    // Killed or ran out: one never seen on the map went at a time nobody knows (History lists those).
+    statTileHtml({ label: t('Gone since the reset'), value: (taken + ranOut).toLocaleString(), sub: t('{killed} killed · {out} ran out', { killed: taken, out: ranOut }), href: '#epics/history', attrs: 'data-epics-today' }),
     statTileHtml({
       label: t('Last read'),
       value: esc(data.lastReadAt ? formatRelativeTime(data.lastReadAt) : '—'),
@@ -249,8 +250,9 @@ function mapHtml(data) {
     before: epics.length ? tools : '',
     body,
   });
-  const goneFold = gone.length
-    ? foldHtml({ key: 'epics-gone-today', title: `${esc(t('Gone since the reset'))} <span class="ui-chip-n">${gone.length}</span>`, body: historyTableHtml(gone, kinds, 1) })
+  const seenGone = gone.filter((e) => e.goneReason !== 'unseen');
+  const goneFold = seenGone.length
+    ? foldHtml({ key: 'epics-gone-today', title: `${esc(t('Gone since the reset'))} <span class="ui-chip-n">${seenGone.length}</span>`, body: historyTableHtml(seenGone, kinds, state.foldPage, 'epics-fpage') })
     : '';
   const notes = notesHtml([
     esc(t('Every epic the game announces in the kingdom chat is listed the moment it appears, and read from the map every 30 seconds while the scanner account is signed in.')),
@@ -263,19 +265,21 @@ function mapHtml(data) {
 
 // ── History ─────────────────────────────────────────────────────────────────
 
-function historyTableHtml(list, kinds, page) {
+function historyTableHtml(list, kinds, page, pageAttr = 'epics-hpage') {
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const p = Math.min(page, pages);
   const rows = [...list].sort((a, b) => (b.goneAt ?? 0) - (a.goneAt ?? 0)).slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE).map((e) => {
     const mark = goneMark(e);
     const born = e.createdAt ?? e.postedAt;
-    const lived = e.goneAt && born ? formatSeconds((e.goneAt - born) / 1000) : '—';
+    // Never seen: when it went is unknown (only when we found it gone), so no time and no lifetime.
+    const unseen = e.goneReason === 'unseen';
+    const lived = !unseen && e.goneAt && born ? formatSeconds((e.goneAt - born) / 1000) : '—';
     const last = e.checkedAt
       ? `${esc(when(e.checkedAt))}<span class="epic-cell-sub">${esc(t('{pct} health · {stacks} stacks', { pct: e.health !== null ? pct(e.health) : '—', stacks: e.stacksAlive ?? '—' }))}</span>`
       : '<span class="muted-copy">—</span>';
     return `<tr>
       <td data-label="${esc(t('Epic'))}" data-role="primary">${epicCellHtml(e, kinds)}</td>
-      <td data-label="${esc(t('Gone'))}" data-role="metric">${mark.glyph} <span class="epic-gone-words">${esc(mark.words)}</span><span class="epic-cell-sub">${esc(when(e.goneAt))}</span></td>
+      <td data-label="${esc(t('Gone'))}" data-role="metric">${mark.glyph} <span class="epic-gone-words">${esc(mark.words)}</span>${unseen ? '' : `<span class="epic-cell-sub">${esc(when(e.goneAt))}</span>`}</td>
       <td data-label="${esc(t('Last seen'))}">${last}</td>
       <td data-label="${esc(t('Appeared'))}" class="col-date">${esc(when(born))}</td>
       <td data-label="${esc(t('Lived'))}" class="col-num">${esc(lived)}</td>
@@ -288,7 +292,7 @@ function historyTableHtml(list, kinds, page) {
         <th scope="col" class="col-date">${esc(t('Appeared'))}</th><th scope="col" class="num">${esc(t('Lived'))}</th>
       </tr></thead>
       <tbody>${rows}</tbody>
-    </table>${paginationHtml(p, pages, 'epics-hpage')}`;
+    </table>${paginationHtml(p, pages, pageAttr)}`;
 }
 
 function historyHtml(data) {
@@ -309,7 +313,7 @@ function historyHtml(data) {
   const tiles = statTilesHtml([
     statTileHtml({ label: t('Killed'), value: taken.length.toLocaleString() }),
     statTileHtml({ label: t('Ran out'), value: ranOut.length.toLocaleString() }),
-    statTileHtml({ label: t('Never seen on the map'), value: unseen.length.toLocaleString(), sub: t('killed before a read') }),
+    statTileHtml({ label: t('Never seen on the map'), value: unseen.length.toLocaleString(), sub: t('gone before the watch read it') }),
     statTileHtml({ label: t('Chests dropped'), value: dropped.toLocaleString(), sub: t('by the epics killed or run out') }),
   ]);
   const list = filtered(epics, kinds, state.histKind);
@@ -407,6 +411,7 @@ export async function renderEpics(content, sub = '') {
     if (b.dataset.epicSort && SORTS.includes(b.dataset.epicSort)) { state.sort = b.dataset.epicSort; state.page = 1; paint(); return; }
     if (b.dataset.epicsPage) { state.page = Math.max(1, state.page + (b.dataset.epicsPage === 'next' ? 1 : -1)); paint(); return; }
     if (b.dataset.epicsHpage) { state.histPage = Math.max(1, state.histPage + (b.dataset.epicsHpage === 'next' ? 1 : -1)); paint(); return; }
+    if (b.dataset.epicsFpage) { state.foldPage = Math.max(1, state.foldPage + (b.dataset.epicsFpage === 'next' ? 1 : -1)); paint(); return; }
     // The day scrubber (periodScrubberHtml, drawn with each paint): +1 = a day earlier.
     if (b.dataset.uiStep && view === 'history') {
       state.offset = Math.min(HISTORY_DAYS, Math.max(0, state.offset + Number(b.dataset.uiStep)));

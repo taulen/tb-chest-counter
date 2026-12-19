@@ -13658,6 +13658,11 @@ button.mboard-row {
    can still earn, over a bar with a mark at every chest step (up to 40) and
    the next one drawn bright; "Being hit" when its health moved lately. */
 .epics { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* The gone-since-the-reset fold is as wide as the list card above it, its
+   table full-bleed like the card's, so the two tables line up. */
+.epics > .ui-fold { align-self: stretch; width: 100%; box-sizing: border-box; overflow: hidden; }
+.epics > .ui-fold > .ui-fold-body { padding: 0; }
+.epics > .ui-fold .ui-table { width: 100%; }
 .epic-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .epic-who-text { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .epic-name { display: block; max-width: 100%; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
