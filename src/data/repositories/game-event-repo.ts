@@ -190,6 +190,39 @@ export function listRunSpansByCode(clanId: number, code: string): Array<{ starts
   ).all(clanId, code) as Array<{ startsAt: number; endsAt: number }>;
 }
 
+/** Every run of one event, by the game's code, with both ends known; newest first. */
+export function listRunsByCode(clanId: number, code: string): StoredEventRun[] {
+  return (getDb().prepare(
+    `SELECT * FROM game_event_runs
+      WHERE clan_id = ? AND code = ? AND starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at
+      ORDER BY starts_at DESC`,
+  ).all(clanId, code) as Parameters<typeof rowToRun>[0][]).map(rowToRun);
+}
+
+/**
+ * The clan's runs of these events (by code) that are on now and end within
+ * `withinSec`, soonest end first — the poller's closing reads (event-poller.ts).
+ */
+export function endingEventRuns(clanId: number, codes: readonly string[], nowSec: number, withinSec: number): StoredEventRun[] {
+  if (!codes.length) return [];
+  return (getDb().prepare(
+    `SELECT * FROM game_event_runs
+      WHERE clan_id = ? AND code IN (${codes.map(() => '?').join(',')})
+        AND COALESCE(starts_at, 0) <= ? AND ends_at IS NOT NULL AND ends_at > ? AND ends_at <= ?
+      ORDER BY ends_at`,
+  ).all(clanId, ...codes, nowSec, nowSec, nowSec + withinSec) as Parameters<typeof rowToRun>[0][]).map(rowToRun);
+}
+
+/** When the run's standings were last read (epoch ms), or null when never. */
+export function lastEventReadMs(clanId: number, key: EventRunKey): number | null {
+  const r = getDb().prepare(
+    `SELECT MAX(read_at) AS at FROM game_event_reads
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?`,
+  ).get(clanId, key.eventType, key.run, key.occurrence) as { at: string | null } | undefined;
+  const ms = r?.at ? Date.parse(r.at) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
+
 const rowToRun = (r: {
   event_type: number; run: number; occurrence: number; code: string; title: string;
   starts_at: number | null; ends_at: number | null; first_seen: string; last_read: string;

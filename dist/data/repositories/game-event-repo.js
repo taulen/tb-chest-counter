@@ -10,6 +10,9 @@ exports.listStandingHistory = listStandingHistory;
 exports.liveEventRun = liveEventRun;
 exports.listRunsOfType = listRunsOfType;
 exports.listRunSpansByCode = listRunSpansByCode;
+exports.listRunsByCode = listRunsByCode;
+exports.endingEventRuns = endingEventRuns;
+exports.lastEventReadMs = lastEventReadMs;
 exports.listEventRuns = listEventRuns;
 exports.isShortRun = isShortRun;
 exports.eventGroupKey = eventGroupKey;
@@ -135,6 +138,31 @@ function listRunSpansByCode(clanId, code) {
     return (0, database_js_1.getDb)().prepare(`SELECT starts_at AS startsAt, ends_at AS endsAt FROM game_event_runs
       WHERE clan_id = ? AND code = ? AND starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at
       ORDER BY starts_at`).all(clanId, code);
+}
+/** Every run of one event, by the game's code, with both ends known; newest first. */
+function listRunsByCode(clanId, code) {
+    return (0, database_js_1.getDb)().prepare(`SELECT * FROM game_event_runs
+      WHERE clan_id = ? AND code = ? AND starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at
+      ORDER BY starts_at DESC`).all(clanId, code).map(rowToRun);
+}
+/**
+ * The clan's runs of these events (by code) that are on now and end within
+ * `withinSec`, soonest end first — the poller's closing reads (event-poller.ts).
+ */
+function endingEventRuns(clanId, codes, nowSec, withinSec) {
+    if (!codes.length)
+        return [];
+    return (0, database_js_1.getDb)().prepare(`SELECT * FROM game_event_runs
+      WHERE clan_id = ? AND code IN (${codes.map(() => '?').join(',')})
+        AND COALESCE(starts_at, 0) <= ? AND ends_at IS NOT NULL AND ends_at > ? AND ends_at <= ?
+      ORDER BY ends_at`).all(clanId, ...codes, nowSec, nowSec, nowSec + withinSec).map(rowToRun);
+}
+/** When the run's standings were last read (epoch ms), or null when never. */
+function lastEventReadMs(clanId, key) {
+    const r = (0, database_js_1.getDb)().prepare(`SELECT MAX(read_at) AS at FROM game_event_reads
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?`).get(clanId, key.eventType, key.run, key.occurrence);
+    const ms = r?.at ? Date.parse(r.at) : NaN;
+    return Number.isFinite(ms) ? ms : null;
 }
 const rowToRun = (r) => ({
     eventType: r.event_type, run: r.run, occurrence: r.occurrence, code: r.code, title: r.title,

@@ -3,15 +3,17 @@
  * never further apart than 10 minutes while the event runs (5 while a summon
  * scores), each is two requests on the session the last scan left, and the
  * poller never reads while the clan's lane is busy or scanning is paused; a
- * failing or empty read drops the session until the next scan.
+ * failing or empty read drops the session until the next scan. A season
+ * event (config/season-events.ts) is read once more in its last minutes.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
 import type { GameClient } from '../../src/game-protocol/client.js';
 import {
-  POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TICK_MS, dropAllGameSessions, keepGameSession, keptSessionClans,
+  POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
   pollDue, pollTick, setPollGateForTest, type PollGate,
 } from '../../src/scheduler/event-poller.js';
+import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
 import { listEventReads, saveEventRun } from '../../src/data/repositories/game-event-repo.js';
 import { makeTestDb } from '../helpers/test-db.js';
 
@@ -150,5 +152,77 @@ describe('pollTick', () => {
     expect(empty.calls).toEqual([38000, 38003]);
     expect(keptSessionClans()).toEqual([]);
     expect(listEventReads(CLAN, RUN)).toEqual([]);
+  });
+
+  describe('closing reads of the season events', () => {
+    const FURY = { eventType: 1022, run: 41, occurrence: 363 };
+    const endingRun = (endsInSec: number, code = 'forest_raid_tournament', title = 'Forest Fury', key = FURY) => saveEventRun(CLAN, {
+      type: key.eventType, run: key.run, occurrence: key.occurrence, state: 1, startsAt: nowSec() - 7200 + endsInSec, endsAt: nowSec() + endsInSec,
+    }, { code, title });
+
+    it('reads a season event once in its last minutes, with one request', async () => {
+      endingRun(150);
+      const { client, calls } = fakeClient({ left: 0, points: [4000, 2500, 0] });
+      keepGameSession(CLAN, client);
+      expect(await pollTick()).toBe(1);
+      expect(calls).toEqual([38003]);
+      expect(listEventReads(CLAN, FURY).map((r) => [r.source, r.members, r.totalPoints])).toEqual([['poll', 3, 6500]]);
+      // Once is enough: the next tick, still before the end, leaves it.
+      expect(await pollTick(Date.now() + POLL_TICK_MS)).toBe(0);
+      expect(calls).toEqual([38003]);
+    });
+
+    it('leaves a run that ends later, one the closing read is not for, and one whose lane is busy', async () => {
+      const { client, calls } = fakeClient({ left: 0, points: [4000] });
+      keepGameSession(CLAN, client);
+      endingRun(10 * 60); // ten minutes left
+      expect(await pollTick()).toBe(0);
+      endingRun(150, 'monster_kill_tournament', 'Beastslayer', { eventType: 1015, run: 6, occurrence: 90 });
+      expect(await pollTick()).toBe(0);
+      endingRun(150);
+      busy = true;
+      expect(await pollTick()).toBe(0);
+      expect(calls).toEqual([]);
+      busy = false;
+      expect(await pollTick()).toBe(1); // the next tick, still before the end
+    });
+
+    it('drops the session when the reply is empty', async () => {
+      endingRun(150);
+      const empty = fakeClient({ left: 0, points: [], empty: true });
+      keepGameSession(CLAN, empty.client);
+      expect(await pollTick()).toBe(0);
+      expect(keptSessionClans()).toEqual([]);
+      expect(listEventReads(CLAN, FURY)).toEqual([]);
+    });
+  });
+});
+
+describe('closingReadDue', () => {
+  const END = Date.parse('2026-12-19T04:00:00Z') / 1000;
+  const at = (minutesBefore: number) => END * 1000 - minutesBefore * 60_000;
+
+  it('is due once the end is within the lead, unless read since then', () => {
+    expect(closingReadDue(at(CLOSING_READ_LEAD_S / 60 + 1), END, null)).toBe(false);
+    expect(closingReadDue(at(CLOSING_READ_LEAD_S / 60), END, null)).toBe(true);
+    expect(closingReadDue(at(1), END, at(40))).toBe(true); // a scan's read 40 minutes out doesn't do
+    expect(closingReadDue(at(1), END, at(2))).toBe(false);
+  });
+
+  it('is never due at or after the end', () => {
+    expect(closingReadDue(at(0), END, null)).toBe(false);
+    expect(closingReadDue(at(-1), END, null)).toBe(false);
+  });
+
+  it('lands every tick schedule inside the window the Performance page counts as final', () => {
+    // Ticks a minute apart, starting at any second: the first due tick is within the final window.
+    for (let offset = 0; offset < 60; offset += 7) {
+      let read: number | null = null;
+      for (let t = at(30) + offset * 1000; t < END * 1000; t += POLL_TICK_MS) {
+        if (closingReadDue(t, END, read)) read = t;
+      }
+      expect(read).not.toBeNull();
+      expect(END * 1000 - read!).toBeLessThanOrEqual(FINAL_READ_WITHIN_S * 1000);
+    }
   });
 });

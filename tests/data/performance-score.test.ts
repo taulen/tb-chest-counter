@@ -126,6 +126,23 @@ describe('summarizeSignals + compositeScore', () => {
     }, config);
     expect(compositeScore(s, config)).toBeCloseTo(0.3 * 1 + 0.2 * 1.5 + 0.3 * curve(1.25) + 0.2 * 0.5);
   });
+
+  it('averages event runs per event when asked, so an event that runs often weighs no more', () => {
+    const ev = (group: string, ratio: number): PerformanceUnit => ({ ratio, hit: ratio > 0, group });
+    // Six runs of one event at 100%, two of another sat out.
+    const events = [...Array.from({ length: 6 }, () => ev('often', 1)), ev('rare', 0), ev('rare', 0)];
+    const byRun = summarizeSignals({ weeks: [], tinman: [], events }, config).events;
+    expect(byRun.value).toBeCloseTo(6 / 8);
+    expect(byRun.share).toBeCloseTo(6 / 8);
+    const byEvent = summarizeSignals({ weeks: [], tinman: [], events }, { ...config, eventAveraging: 'event' }).events;
+    expect(byEvent.value).toBeCloseTo((1 + 0) / 2);
+    expect(byEvent.share).toBeCloseTo((1 + 0) / 2);
+    // Counting runs is unchanged: the minimum is still in runs, hits still runs taken part in.
+    expect(byEvent).toMatchObject({ units: 8, hits: 6, counted: true });
+    // Curved per run, then averaged: 400% scores 200% in its event's mean.
+    const curved = summarizeSignals({ weeks: [], tinman: [], events: [ev('a', 4), ev('a', 0), ev('b', 1)] }, { ...config, eventAveraging: 'event' }).events;
+    expect(curved.value).toBeCloseTo(((2 + 0) / 2 + 1) / 2);
+  });
 });
 
 describe('statusFor', () => {

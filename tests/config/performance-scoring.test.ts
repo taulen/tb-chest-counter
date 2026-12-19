@@ -18,6 +18,7 @@ import {
   resolvePerformanceConfig,
 } from '../../src/config/performance-scoring.js';
 import { EVENT_CATALOG } from '../../src/config/event-catalog.js';
+import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S, SEASON_EVENT_CODES } from '../../src/config/season-events.js';
 import { GUARDS_MAX_LEVEL, GUARDS_MIN_LEVEL } from '../../src/config/guards-levels.js';
 
 const PAGE = fs.readFileSync(
@@ -109,6 +110,15 @@ describe.each([
     expect(new Set(C.participationEvents).size).toBe(C.participationEvents.length);
   });
 
+  it('counts game events by the game\'s code, each once, and only ones that get their final read', () => {
+    for (const code of C.participationGameEvents) expect(code, code).toMatch(/^[a-z0-9_]+$/);
+    expect(new Set(C.participationGameEvents).size).toBe(C.participationGameEvents.length);
+    // A run counts only with a read in its last minutes, and only the season
+    // events are given one (event-poller.ts): any other code would never count.
+    for (const code of C.participationGameEvents) expect(SEASON_EVENT_CODES, code).toContain(code);
+    expect(['run', 'event']).toContain(C.eventAveraging);
+  });
+
   it('assumes and scales real guards levels only', () => {
     expect(C.assumedGuardsLevel).toBeGreaterThanOrEqual(GUARDS_MIN_LEVEL);
     expect(C.assumedGuardsLevel).toBeLessThanOrEqual(GUARDS_MAX_LEVEL);
@@ -139,5 +149,29 @@ describe('resolvePerformanceConfig', () => {
     }
     // Against targets it measures something else, so a normal kingdom keeps it.
     expect(DEFAULT_PERFORMANCE_CONFIG.participationEvents).toContain('ancients');
+  });
+
+  it('counts a Seasonal Kingdom\'s own events, each event the same; a normal kingdom is unchanged', () => {
+    const sk = SEASONAL_KINGDOM_PERFORMANCE_CONFIG;
+    expect(sk.participationGameEvents).toEqual(SEASON_EVENT_CODES);
+    expect(sk.participationEvents).toEqual(expect.arrayContaining(['armageddon', 'shadow-invasion', 'doomsday']));
+    expect(sk.eventAveraging).toBe('event');
+    expect(DEFAULT_PERFORMANCE_CONFIG.participationGameEvents).toEqual([]);
+    expect(DEFAULT_PERFORMANCE_CONFIG.eventAveraging).toBe('run');
+  });
+});
+
+describe('season events', () => {
+  it('reads a run before its end close enough for that read to count as final', () => {
+    expect(CLOSING_READ_LEAD_S).toBeGreaterThan(0);
+    // The closing read lands inside its lead, so the lead must fit in the final window.
+    expect(CLOSING_READ_LEAD_S).toBeLessThanOrEqual(FINAL_READ_WITHIN_S);
+    // And a minute of slack for the poller's tick, at least.
+    expect(CLOSING_READ_LEAD_S).toBeGreaterThanOrEqual(2 * 60);
+  });
+
+  it('lists each code once', () => {
+    expect(SEASON_EVENT_CODES.length).toBeGreaterThan(0);
+    expect(new Set(SEASON_EVENT_CODES).size).toBe(SEASON_EVENT_CODES.length);
   });
 });

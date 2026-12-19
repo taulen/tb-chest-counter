@@ -46,20 +46,37 @@ function median(values) {
 }
 const creditOf = (u) => u.credit ?? (u.hit ? 1 : 0);
 const mean = (units, of) => units.reduce((s, u) => s + of(u), 0) / units.length;
-function summarize(units, value, minUnits) {
+/** Mean of each group's mean (units without a group form one group): every group counts the same. */
+const meanOfGroups = (units, of) => {
+    const groups = new Map();
+    for (const u of units) {
+        const list = groups.get(u.group ?? '');
+        if (list)
+            list.push(u);
+        else
+            groups.set(u.group ?? '', [u]);
+    }
+    let sum = 0;
+    for (const list of groups.values())
+        sum += mean(list, of);
+    return sum / groups.size;
+};
+function summarize(units, value, minUnits, byGroup = false) {
     const any = units.length > 0;
+    const avg = byGroup ? meanOfGroups : mean;
     return {
         units: units.length,
         hits: units.filter((u) => u.hit).length,
         near: units.filter((u) => !u.hit && creditOf(u) > 0).length,
-        value: any ? mean(units, value) : null,
-        share: any ? mean(units, (u) => u.ratio) : null,
+        value: any ? avg(units, value) : null,
+        share: any ? avg(units, (u) => u.ratio) : null,
         counted: units.length >= minUnits && any,
     };
 }
 /**
  * Every signal for one member from their units. Weeks feed two signals: how
- * often the goal was reached (goalHits) and by how much (goalPoints).
+ * often the goal was reached (goalHits) and by how much (goalPoints). Event
+ * runs are averaged per event first under `eventAveraging: 'event'`.
  */
 function summarizeSignals(units, config) {
     const scored = (u) => scoredRatio(u.ratio, config);
@@ -67,7 +84,7 @@ function summarizeSignals(units, config) {
         goalHits: summarize(units.weeks, creditOf, config.minUnits.goalHits),
         goalPoints: summarize(units.weeks, scored, config.minUnits.goalPoints),
         tinman: summarize(units.tinman, scored, config.minUnits.tinman),
-        events: summarize(units.events, scored, config.minUnits.events),
+        events: summarize(units.events, scored, config.minUnits.events, config.eventAveraging === 'event'),
     };
 }
 /**

@@ -1596,6 +1596,16 @@ timestamp).
   login bridge has scanning paused (which drops every session). Ticks once a
   minute and reads on the last tick before the interval would pass, so reads
   are never further apart than the interval while the session lives.
+- **Closing reads** (Dec 19 2026, `pollClosingReads`): a Seasonal Kingdom's
+  own events ([config/season-events.ts](../src/config/season-events.ts): the
+  forest hunts and tournaments, 2-hour runs) write no result to the journal
+  (no `journal_users_result_titles` in T44), so their points are only ever the
+  Clan members tab as last read. The same tick reads each running one once
+  more (38003 alone) when its end is under 3 minutes away and it wasn't read
+  since, so the stored standings are its final points but for the last 2–3
+  minutes. Same session, lane and pause rules; an empty reply drops the
+  session. The Performance page counts a run only with a read within 5
+  minutes of its end ([performance-page.md](performance-page.md#season-events)).
 
 ### Trials of Olympus (v136)
 

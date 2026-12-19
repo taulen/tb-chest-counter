@@ -10,6 +10,7 @@ vi.mock('../../src/external/event-calendar.js', async (importOriginal) => ({
 import { getDb } from '../../src/data/database.js';
 import { getPerformanceReport } from '../../src/data/performance.js';
 import { writeGoalStep } from '../../src/data/goal-history.js';
+import { saveEventRead, saveEventRun, saveEventStandings } from '../../src/data/repositories/game-event-repo.js';
 import { makeTestDb } from '../helpers/test-db.js';
 
 const CLAN = 1;
@@ -219,6 +220,61 @@ describe('performance report', () => {
     const normal = await report('month', false);
     expect(normal.units).toMatchObject({ tinmanRuns: 1, tinmanRunsWithTargets: 1 });
     expect(normal.members.find((m) => m.memberId === top)!.signals.tinman.share).toBeCloseTo(0.04);
+  });
+
+  it('counts a Seasonal Kingdom’s own events, only runs read in their last minutes, each event the same', async () => {
+    const top = member('Top', '2026-09-01T18:00:00Z');
+    const mid = member('Mid', '2026-09-01T18:00:00Z');
+    const low = member('Low', '2026-09-01T18:00:00Z');
+    const away = member('Away', '2026-09-01T18:00:00Z');
+    chest(top, '2026-09-02', 1);
+    const linkPlayer = getDb().prepare('UPDATE members SET game_player_id = ? WHERE id = ?');
+    [top, mid, low, away].forEach((id) => linkPlayer.run(9000 + id, id));
+    const s = (iso: string) => Date.parse(iso) / 1000;
+    /** One game run of a season event: its standings (member → points) as read at `readAt`. */
+    const gameRun = (code: string, title: string, occurrence: number, endsAt: string, readAt: string, points: Array<[number, number]>) => {
+      const key = { eventType: 1025, run: 5, occurrence };
+      saveEventRun(CLAN, { type: 1025, run: 5, occurrence, state: 1, startsAt: s(endsAt) - 7200, endsAt: s(endsAt) }, { code, title }, readAt);
+      const rows = [top, mid, low, away].map((id) => ({ playerId: 9000 + id, points: points.find(([m]) => m === id)?.[1] ?? 0, rank: 0 }));
+      saveEventStandings(CLAN, key, rows, readAt);
+      saveEventRead(CLAN, key, {
+        readAt, source: 'poll', members: rows.length, totalPoints: rows.reduce((a, r) => a + r.points, 0), changed: 0,
+        summonsLeft: null, summonsMax: null, summonsUsed: null, bossId: null,
+      });
+    };
+    // Forest Fury: three final runs (read 2 minutes before the end); the median is Mid's 1,000.
+    for (const [i, day] of ['2026-10-20', '2026-10-21', '2026-10-22'].entries()) {
+      gameRun('forest_raid_tournament', 'Forest Fury', 300 + i, `${day}T04:00:00Z`, `${day}T03:58:00Z`, [[top, 2000], [mid, 1000], [low, 500]]);
+    }
+    // Read 40 minutes before its end: its points are partway, so it counts for no one.
+    gameRun('forest_raid_tournament', 'Forest Fury', 303, '2026-10-23T04:00:00Z', '2026-10-23T03:20:00Z', [[mid, 1000]]);
+    // Doomtree Invasion: one final run, only Mid played.
+    gameRun('sk3_raid_epic', 'Doomtree Invasion', 400, '2026-10-24T12:00:00Z', '2026-10-24T11:57:30Z', [[mid, 500]]);
+    // Still on today: not finished, not counted.
+    gameRun('sk3_raid_epic', 'Doomtree Invasion', 401, '2026-11-05T20:00:00Z', '2026-11-05T17:58:00Z', [[top, 9000]]);
+
+    const sk = await report('month', true);
+    expect(sk.scoring.eventAveraging).toBe('event');
+    const game = sk.events.filter((e) => e.game);
+    expect(game.find((e) => e.key === 'forest_raid_tournament')).toEqual({ key: 'forest_raid_tournament', name: 'Forest Fury', runs: 3, game: true });
+    expect(game.find((e) => e.key === 'sk3_raid_epic')).toMatchObject({ name: 'Doomtree Invasion', runs: 1 });
+    expect(sk.units.eventRuns).toBe(4);
+    const by = (id: number) => sk.members.find((m) => m.memberId === id)!.signals.events;
+    // Each event counts the same: Forest Fury's three runs are one half, Doomtree's one run the other.
+    // Top: Forest Fury 200% (scores 150%), Doomtree 0 → share (2 + 0) / 2, value (1.5 + 0) / 2.
+    expect(by(top)).toMatchObject({ units: 4, hits: 3 });
+    expect(by(top).share).toBeCloseTo(1);
+    expect(by(top).value).toBeCloseTo(0.75);
+    // Mid: 100% of the median in both.
+    expect(by(mid)).toMatchObject({ units: 4, hits: 4, share: 1, value: 1 });
+    // Low: half the median in Forest Fury's three runs, Doomtree sat out.
+    expect(by(low).share).toBeCloseTo(0.25);
+    expect(by(away)).toMatchObject({ units: 4, hits: 0, value: 0 });
+
+    // A normal kingdom has no season events, and its runs count one by one.
+    const normal = await report('month', false);
+    expect(normal.events.some((e) => e.game)).toBe(false);
+    expect(normal.scoring.eventAveraging).toBe('run');
   });
 
   it('gives a Seasonal Kingdom season-sized timeframes, falling back to its month', async () => {

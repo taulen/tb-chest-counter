@@ -15,7 +15,7 @@
  * (event-mapping.ts catalogKeyForEventTitle), as everywhere else.
  */
 import { catalogKeyForEventTitle } from '../game-protocol/event-mapping.js';
-import { getEventStandings, listEventRuns, type StoredEventRun } from './repositories/game-event-repo.js';
+import { getEventStandings, listEventRuns, type EventRunKey, type StoredEventRun } from './repositories/game-event-repo.js';
 import { gamePlayerNames } from './game-player-names.js';
 import { isPartialResult } from './repositories/event-result-repo.js';
 import { cached } from '../utils/ttl-cache.js';
@@ -51,15 +51,25 @@ export function gameRunRanking(clanId: number, key: string, from: string, to: st
   for (const run of runsByEvent(clanId).get(key) ?? []) {
     if (run.startsAt === null || run.startsAt < fromS || run.startsAt >= toS) continue;
     if (isPartialResult(clanId, run)) return null;
-    const scored = getEventStandings(clanId, run).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);
-    if (!scored.length) continue;
-    const names = gamePlayerNames(clanId, scored.map((s) => s.playerId));
-    const byMember = new Map<number, { rank: number; points: number }>();
-    scored.forEach((s, i) => {
-      const memberId = names.get(s.playerId)?.memberId;
-      if (memberId != null && !byMember.has(memberId)) byMember.set(memberId, { rank: i + 1, points: s.points });
-    });
-    return { byMember, participants: scored.length };
+    const ranked = rankGameRun(clanId, run);
+    if (ranked) return ranked;
   }
   return null;
+}
+
+/**
+ * One stored run's standings as a ranking: members with points, best first.
+ * Null when nobody has points in it. Also read for the events the site has no
+ * tab for (the Performance page's season events, data/performance.ts).
+ */
+export function rankGameRun(clanId: number, run: EventRunKey): GameRunRanking | null {
+  const scored = getEventStandings(clanId, run).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);
+  if (!scored.length) return null;
+  const names = gamePlayerNames(clanId, scored.map((s) => s.playerId));
+  const byMember = new Map<number, { rank: number; points: number }>();
+  scored.forEach((s, i) => {
+    const memberId = names.get(s.playerId)?.memberId;
+    if (memberId != null && !byMember.has(memberId)) byMember.set(memberId, { rank: i + 1, points: s.points });
+  });
+  return { byMember, participants: scored.length };
 }

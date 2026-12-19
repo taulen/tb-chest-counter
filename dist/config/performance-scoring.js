@@ -25,8 +25,9 @@
  *
  * A Seasonal Kingdom clan is scored by SEASONAL_KINGDOM_PERFORMANCE_CONFIG:
  * the same signals and weights, but Tin Man against each run's median player
- * (an SK sets no targets) and timeframes that fit a 90-day season. See its
- * comment for why.
+ * (an SK sets no targets), the SK's own events (its forest hunts and
+ * tournaments included) each counting the same, and timeframes that fit a
+ * 90-day season. See its comment for why.
  *
  * Later, admins may get to set weights per clan. `resolvePerformanceConfig` is
  * the one place that would merge such an override over these defaults (e.g. a
@@ -37,6 +38,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SEASONAL_KINGDOM_PERFORMANCE_CONFIG = exports.DEFAULT_PERFORMANCE_CONFIG = exports.PERFORMANCE_SIGNALS = void 0;
 exports.resolvePerformanceConfig = resolvePerformanceConfig;
+const season_events_js_1 = require("./season-events.js");
 exports.PERFORMANCE_SIGNALS = ['goalHits', 'goalPoints', 'tinman', 'events'];
 exports.DEFAULT_PERFORMANCE_CONFIG = {
     weights: {
@@ -73,6 +75,8 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
         'ancients', 'ragnarok', 'olympus', 'dark-omens',
         'doomsday', 'arachnes-swarm', 'hell-forge', 'sands-of-eternity',
     ],
+    participationGameEvents: [],
+    eventAveraging: 'run',
     assumedGuardsLevel: 7,
     tinmanBenchmark: 'target',
     tinmanMedianFallback: false,
@@ -80,7 +84,7 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
 };
 /**
  * A Seasonal Kingdom clan's scoring (Dec 19 2026). Weights and thresholds are
- * the defaults; three things differ.
+ * the defaults; four things differ.
  *
  *  - Tin Man against the run's median player (`tinmanBenchmark: 'median'`).
  *    An SK sets no Tin Man targets: the clan's flat 100,000 for every tier
@@ -93,8 +97,17 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
  *    skewed than a normal kingdom's (Dec 3 backup: per run about a tenth of
  *    SK7 at 400%+ of the median and a fifth under half, as in SIK), so the
  *    reason the median fallback is off for targeted clans doesn't apply.
- *  - No Ancients among the events: it is scored by its Tin Man totals against
- *    the same median, so it would count the same number a second time.
+ *  - The events are the SK's own. No Ancients: it is scored by its Tin Man
+ *    totals against the same median, so it would count the same number a
+ *    second time. Armageddon and Shadow Invasion, which run every few days
+ *    there (13 and 6 runs in SK7's first month). And the season's own events,
+ *    the forest hunts and tournaments (Doomtree Invasion, Forest Fury, Forest
+ *    Renegades … config/season-events.ts), on the game's Clan members tab,
+ *    each run read in its last minutes for its final points.
+ *  - Each event counts the same, however often it runs (`eventAveraging:
+ *    'event'`). Run by run, the eight season events (~24 runs a month each)
+ *    would be ~80% of the signal, and Doomsday's 12 runs a month would count
+ *    twice what Ragnarök's 6 do.
  *  - Timeframes for a 90-day season. Three, six and twelve months and All
  *    time all showed the same window, the whole season; a fortnight is the
  *    short view instead (two clan weeks, two or three 5-day Tin Man
@@ -104,7 +117,12 @@ exports.DEFAULT_PERFORMANCE_CONFIG = {
 exports.SEASONAL_KINGDOM_PERFORMANCE_CONFIG = {
     ...exports.DEFAULT_PERFORMANCE_CONFIG,
     tinmanBenchmark: 'median',
-    participationEvents: exports.DEFAULT_PERFORMANCE_CONFIG.participationEvents.filter((key) => key !== 'ancients'),
+    participationEvents: [
+        ...exports.DEFAULT_PERFORMANCE_CONFIG.participationEvents.filter((key) => key !== 'ancients'),
+        'armageddon', 'shadow-invasion',
+    ],
+    participationGameEvents: season_events_js_1.SEASON_EVENT_CODES,
+    eventAveraging: 'event',
     timeframes: [
         { key: 'fortnight', days: 14, minCoverage: 0.75, minUnits: { tinman: 2 } },
         { key: 'month', days: 30, minCoverage: 0.75, minUnits: { tinman: 3 } },

@@ -450,7 +450,16 @@ function howCardHtml(r) {
   const s = r.scoring;
   const total = Object.values(s.weights).reduce((a, b) => a + b, 0) || 1;
   const weight = (key) => t('weight {pct}', { pct: pct(s.weights[key] / total) });
-  const events = r.events.map((e) => esc(tGame(e.name))).join(', ');
+  // The events that ran in this timeframe, with their runs; all of them when none did.
+  const ran = r.events.filter((e) => e.runs > 0);
+  const events = ran.length
+    ? ran.map((e) => tn(e.runs, '{name} ({n} run)', '{name} ({n} runs)', { name: esc(tGame(e.name)), n: e.runs })).join(', ')
+    : r.events.map((e) => esc(tGame(e.name))).join(', ');
+  const eventsText = [t('points in each finished run of {events} against the median participant. A run sat out counts as 0.', { events })];
+  if (s.eventAveraging === 'event') eventsText.push(t('Each event counts the same, however often it runs.'));
+  if (r.events.some((e) => e.game)) {
+    eventsText.push(t('A run of the Seasonal Kingdom’s own events counts once it was read in its last minutes, when its points are final.'));
+  }
   const goal = r.weeklyGoal ? r.weeklyGoal.toLocaleString() : '—';
   const item = (key, text) => `<li><strong>${esc(signalLabel(key, r))}</strong> <span class="perf-dim">(${weight(key)})</span> — ${text}</li>`;
   const tinman = esc(tGame('Tin Man'));
@@ -477,7 +486,7 @@ function howCardHtml(r) {
           ? t('points each week as a share of that goal, so going over it counts: a week at 150% of the goal lifts the score as much as a {tinman} run at 150% of the median player.', { tinman })
           : t('points each week as a share of that goal, so going over it counts: a week at 150% of the goal lifts the score as much as a {tinman} run at 150% of its target.', { tinman }))}
         ${item('tinman', tinmanText.join(' '))}
-        ${item('events', t('points in each finished run of {events} against the median participant. A run sat out counts as 0.', { events }))}
+        ${item('events', eventsText.join(' '))}
       </ul>
       <p>${s.overCurve
         ? t('A week or run only counts if the member was in the clan for all of it. Up to {from} of the goal or target, a share counts as it is; above that, every doubling adds {step}: {twice} scores {twiceScore}, and {capAt} or more scores {cap}, the most one week or run can count, so a single huge week can’t hide empty ones. The columns show the real shares.', {

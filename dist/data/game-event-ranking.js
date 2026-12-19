@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.gameRunRanking = gameRunRanking;
+exports.rankGameRun = rankGameRun;
 /**
  * A catalog event's run ranked by the game: for a run window as the Events
  * page shows it ([from, to), an occurrence), the members' own points in the
@@ -48,18 +49,28 @@ function gameRunRanking(clanId, key, from, to) {
             continue;
         if ((0, event_result_repo_js_1.isPartialResult)(clanId, run))
             return null;
-        const scored = (0, game_event_repo_js_1.getEventStandings)(clanId, run).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);
-        if (!scored.length)
-            continue;
-        const names = (0, game_player_names_js_1.gamePlayerNames)(clanId, scored.map((s) => s.playerId));
-        const byMember = new Map();
-        scored.forEach((s, i) => {
-            const memberId = names.get(s.playerId)?.memberId;
-            if (memberId != null && !byMember.has(memberId))
-                byMember.set(memberId, { rank: i + 1, points: s.points });
-        });
-        return { byMember, participants: scored.length };
+        const ranked = rankGameRun(clanId, run);
+        if (ranked)
+            return ranked;
     }
     return null;
+}
+/**
+ * One stored run's standings as a ranking: members with points, best first.
+ * Null when nobody has points in it. Also read for the events the site has no
+ * tab for (the Performance page's season events, data/performance.ts).
+ */
+function rankGameRun(clanId, run) {
+    const scored = (0, game_event_repo_js_1.getEventStandings)(clanId, run).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);
+    if (!scored.length)
+        return null;
+    const names = (0, game_player_names_js_1.gamePlayerNames)(clanId, scored.map((s) => s.playerId));
+    const byMember = new Map();
+    scored.forEach((s, i) => {
+        const memberId = names.get(s.playerId)?.memberId;
+        if (memberId != null && !byMember.has(memberId))
+            byMember.set(memberId, { rank: i + 1, points: s.points });
+    });
+    return { byMember, participants: scored.length };
 }
 //# sourceMappingURL=game-event-ranking.js.map

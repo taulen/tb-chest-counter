@@ -20,7 +20,10 @@
  *    own result when there is one (member-events.ts eventRunRanking: the
  *    scores of Olympus, Ragnarok and Dark Omens, the game's standings of the
  *    others — the epic events' from the journal), else on chests, against the
- *    run's median participant. Sitting a run out is 0.
+ *    run's median participant. Sitting a run out is 0. A Seasonal Kingdom's
+ *    own events (its forest hunts and tournaments) have no tab: each of their
+ *    runs is the game's run of that code, on its Clan members tab, counted
+ *    only when read in its last minutes (config/season-events.ts).
  *
  * A unit is "in" a timeframe when it ENDED inside it, and counts for a member
  * only if they were in the clan for the whole of it — so a member who joined
@@ -47,6 +50,9 @@ import { ancientTierOn, getGuardsLevels, type MemberGuards } from './repositorie
 import * as tinmanRepo from './repositories/tinman-repo.js';
 import { eventScoreDates, getEventScores } from './event-scores.js';
 import { eventRunRanking } from './member-events.js';
+import { rankGameRun } from './game-event-ranking.js';
+import { lastEventReadMs, listRunsByCode } from './repositories/game-event-repo.js';
+import { FINAL_READ_WITHIN_S } from '../config/season-events.js';
 import { getEventOccurrences } from '../external/event-calendar.js';
 import { daysBetweenGameDates, gameDateFor, gameWindow, type WeekStart } from '../utils/game-day.js';
 import { cached, invalidate } from '../utils/ttl-cache.js';
@@ -126,11 +132,14 @@ export interface PerformanceReport {
     tinmanRunsWithTargets: number;
     eventRuns: number;
   };
-  /** Finished runs counted per event, in config order. */
-  events: Array<{ key: string; name: string; runs: number }>;
+  /**
+   * Finished runs counted per event, in config order. `game`: an event the
+   * site has no tab for (participationGameEvents), keyed by the game's code.
+   */
+  events: Array<{ key: string; name: string; runs: number; game?: boolean }>;
   /** As used for THIS timeframe: `minUnits` already carries its overrides. */
   scoring: Pick<PerformanceConfig, 'weights' | 'minUnits' | 'overCurve' | 'ratioCap' | 'overThreshold' | 'underThreshold'
-    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanBenchmark' | 'tinmanMedianFallback'>;
+    | 'assumedGuardsLevel' | 'goalNearMiss' | 'tinmanBenchmark' | 'tinmanMedianFallback' | 'eventAveraging'>;
   members: PerformanceMemberRow[];
   tooNew: PerformanceTooNewRow[];
 }
@@ -347,7 +356,7 @@ function tinmanUnits(
 
 interface EventResult {
   units: Map<number, PerformanceUnit[]>;
-  perEvent: Array<{ key: string; name: string; runs: number }>;
+  perEvent: PerformanceReport['events'];
 }
 
 async function eventUnits(
@@ -383,10 +392,38 @@ async function eventUnits(
       for (const m of members) {
         if (m.tenureStart > firstDay) continue;
         const actual = ranked.byMember.get(m.id)?.points ?? 0;
-        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0 });
+        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: key });
       }
     }
     perEvent.push({ key, name: def.name, runs });
+  }
+
+  // Events the site has no tab for, by the game's code: a Seasonal Kingdom's
+  // own (config/season-events.ts). A run is the game's own run, on its Clan
+  // members tab, and counts only when read within FINAL_READ_WITHIN_S of its
+  // end — a read further from it has only part of the run's points.
+  for (const code of config.participationGameEvents) {
+    const all = listRunsByCode(input.clanId, code);
+    if (!all.length) continue;
+    let runs = 0;
+    for (const run of all) {
+      const firstDay = gameDateFor(run.startsAt! * 1000, rollover);
+      const lastDay = gameDateFor(run.endsAt! * 1000 - 1, rollover);
+      if (lastDay >= today || lastDay < windowFrom || firstDay < dataStart) continue;
+      const readMs = lastEventReadMs(input.clanId, run);
+      if (readMs === null || readMs < (run.endsAt! - FINAL_READ_WITHIN_S) * 1000) continue;
+      const ranked = rankGameRun(input.clanId, run);
+      const typical = ranked ? median([...ranked.byMember.values()].map((v) => v.points)) : null;
+      if (!ranked || !typical) continue;
+      runs++;
+      for (const m of members) {
+        if (m.tenureStart > firstDay) continue;
+        const actual = ranked.byMember.get(m.id)?.points ?? 0;
+        units.get(m.id)!.push({ ratio: unitRatio(actual, typical), hit: actual > 0, group: `game:${code}` });
+      }
+    }
+    // The game's title, from the clan's newest run of it.
+    perEvent.push({ key: code, name: all[0].title || code, runs, game: true });
   }
   return { units, perEvent };
 }
@@ -425,6 +462,7 @@ async function buildReport(input: PerformanceInput, nowMs: number): Promise<Perf
       goalNearMiss: config.goalNearMiss,
       tinmanBenchmark: config.tinmanBenchmark,
       tinmanMedianFallback: config.tinmanMedianFallback,
+      eventAveraging: config.eventAveraging,
     },
     members: [],
     tooNew: [],
