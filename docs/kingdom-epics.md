@@ -93,7 +93,7 @@ What most players want is to **hit an epic once it has lost stacks** (the user, 
 
 ### The settings card
 
-The Discord card (Clans → Integrations) is grouped (Dec 19 2026, the user: "extremely chaotic"): **Connection** (enabled, token, server, channel, reload), **What the bot posts** — one row each, same shape: its switch and name, what it does, an inline option, its own channel on the right (`discordPostRowHtml` in clans.js, `.dsc-*` in style.css) — and **Digest DM recipients**.
+The Discord card (Clans → Integrations) is grouped (Dec 19 2026, the user: "extremely chaotic"): **Connection** (enabled, token, server, channel, reload), **What the bot posts** — one row each, same shape: its switch and name, what it does, an inline option, its own channel on the right (`discordPostRowHtml` in clans.js, `.dsc-*` in style.css). The digest DM recipients went the same day (v162: not used any more).
 
 ## Not known yet
 

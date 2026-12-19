@@ -71,7 +71,7 @@ describe('announcementEmbed', () => {
 describe('the switch-on time', () => {
   const base: DiscordSettings = {
     enabled: true, token: 't', channelId: '1', guildId: '2', scanReportsEnabled: false, onlyNewChests: false,
-    dailyDigestEnabled: false, dailyDigestShareUserId: '', commandsEnabled: false, weeklyDigestEnabled: false,
+    dailyDigestEnabled: false, commandsEnabled: false, weeklyDigestEnabled: false,
     announcementsEnabled: false, announcementsChannelId: '',
   };
 

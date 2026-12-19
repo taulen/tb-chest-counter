@@ -19,7 +19,7 @@ import {
   reloadLoginSession,
   pasteIntoLoginSession,
 } from '../lib/login-bridge.js';
-import { t, tn, tGame, playerName } from '../lib/i18n.js';
+import { t, tn, tGame } from '../lib/i18n.js';
 import { attachChatDigest, chatDigestSectionHtml } from './clan-chat-digest.js';
 import { attachAccountInvites, accountInvitesSectionHtml } from './clan-account-invites.js';
 import { attachChatCommands, chatCommandsSectionHtml } from './clan-chat-commands.js';
@@ -400,9 +400,6 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         onlyNewChests: el.querySelector(`#clan-discord-onlynew-${clanId}`).checked,
         dailyDigestEnabled: el.querySelector(`#clan-discord-digest-${clanId}`).checked,
         weeklyDigestEnabled: el.querySelector(`#clan-discord-weekly-${clanId}`).checked,
-        // One input per recipient on the page; the server still stores (and
-        // normalises) a comma-separated list.
-        dailyDigestShareUserId: readRecipientIds(el, clanId).join(', '),
         commandsEnabled: el.querySelector(`#clan-discord-cmds-${clanId}`).checked,
         announcementsEnabled: el.querySelector(`#clan-discord-ann-${clanId}`).checked,
         announcementsChannelId: el.querySelector(`#clan-discord-ann-channel-${clanId}`).value,
@@ -421,31 +418,11 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         });
         const j = await r.json();
         if (!r.ok) return notify(j.error || t('Discord save failed'), t('Discord'));
-        // The recipient list is normalised server-side (mentions unwrapped,
-        // duplicates and non-IDs dropped). Write it back so a silently
-        // discarded entry is visible instead of looking saved.
-        if (typeof j.digestShareUserId === 'string') {
-          const submitted = body.dailyDigestShareUserId;
-          setRecipientRows(el, clanId, j.digestShareUserId);
-          if (submitted !== j.digestShareUserId) {
-            notify(
-              j.digestShareUserId
-                ? t('Saved. DM recipients read as: {ids}', { ids: j.digestShareUserId })
-                : t('Saved, but no valid Discord user ID was found — DM recipients are now empty.'),
-              t('Discord'),
-            );
-            return;
-          }
-        }
         if (j.warning) notify(j.warning, t('Discord'));
         else notify(t('Discord settings saved.'), t('Discord'));
       } catch {
         notify(t('Discord save failed.'), t('Discord'));
       }
-    } else if (action === 'clan-discord-add-recipient-row' && clanId) {
-      addRecipientRow(el, clanId, '');
-    } else if (action === 'clan-discord-remove-recipient' && clanId) {
-      target.closest('.digest-recipient-row')?.remove();
     } else if (action === 'clan-discord-test' && clanId) {
       try {
         const r = await fetch(`/api/clans/${clanId}/discord/test`, { method: 'POST' });
@@ -453,16 +430,6 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         notify(j.ok ? t('Test message sent.') : t('Test failed: {error}', { error: j.error || t('unknown') }), t('Discord test'));
       } catch {
         notify(t('Test failed.'), t('Discord test'));
-      }
-    } else if (action === 'clan-discord-digest-dm-test' && clanId) {
-      try {
-        const r = await fetch(`/api/clans/${clanId}/discord/digest-dm-test`, { method: 'POST' });
-        const j = await r.json();
-        notify(j.ok
-          ? (j.message || t('Digest DM sent.'))
-          : t('DM test failed: {error}', { error: j.error || t('unknown') }), t('Digest DM test'));
-      } catch {
-        notify(t('DM test failed.'), t('Digest DM test'));
       }
     } else if (action === 'clan-discord-announcement-test' && clanId) {
       try {
@@ -757,26 +724,9 @@ export async function renderClans(el, refreshClanIndicator, requested) {
       const epicChannel = el.querySelector(`#clan-discord-epic-channel-${clanId}`);
       if (epicChannel) epicChannel.value = '';
       await loadDiscordDirectory(el, clanId, target.value || undefined);
-    } else if (action === 'clan-discord-add-recipient') {
-      const picked = target.value;
-      target.value = '';
-      if (!picked) return;
-      if (readRecipientIds(el, clanId).includes(picked)) return;
-      addRecipientRow(el, clanId, picked);
     }
   };
   el.addEventListener('change', el._clanChangeHandler);
-
-  // Recipient rows come and go after render (Add / Remove), so their name
-  // lookup listens on `el` rather than on each input.
-  if (el._clanInputHandler) el.removeEventListener('input', el._clanInputHandler);
-  el._clanInputHandler = (ev) => {
-    const input = ev.target;
-    if (!(input instanceof HTMLInputElement) || !input.classList.contains('digest-recipient-input')) return;
-    const clanId = Number.parseInt(input.getAttribute('data-clan-id') || '', 10);
-    if (clanId) updateRecipientNames(el, clanId);
-  };
-  el.addEventListener('input', el._clanInputHandler);
 
   // The in-game chat digest section loads when opened (fresh element per render).
   for (const clan of clans) attachChatDigest(el, clan.id);
@@ -874,12 +824,8 @@ function updateGoalPreview(el, clanId) {
  * Mirrors the existing chest-type pill style:
  *   - empty (no run yet) → muted "never run" line so admins know
  *     the bar exists but isn't broken
- *   - both errors empty → green pill with relative timestamp
- *   - either step failed → red pill listing each step's error
- *
- * Channel and DM are tracked independently because their failure
- * modes have different remediations (bad channel id / lost
- * permission vs recipient blocking DMs).
+ *   - no error → green pill with relative timestamp
+ *   - the channel post failed → red pill with its error
  */
 function renderDigestStatus(clan) {
   if (!clan.discordEnabled) return '';
@@ -892,16 +838,10 @@ function renderDailyDigestStatus(clan) {
     return `<p class="muted-copy digest-status-line">${t('Last digest: never run yet — sends after the first scan following the next rollover.')}</p>`;
   }
   const when = formatRelativeTime(clan.lastDigestAt);
-  const channelOk = !clan.lastDigestChannelError;
-  const dmConfigured = !!clan.discordDailyDigestShareUserId;
-  const dmOk = !dmConfigured || !clan.lastDigestDmError;
-  const allOk = channelOk && dmOk;
-  if (allOk) {
+  if (!clan.lastDigestChannelError) {
     return `<p class="digest-status-line"><span class="chest-type uncommon">${t('Last digest: ✓ {when}', { when: escapeHtml(when) })}</span></p>`;
   }
-  const parts = [];
-  if (!channelOk) parts.push(t('Channel post failed — {error}', { error: escapeHtml(clan.lastDigestChannelError) }));
-  if (dmConfigured && !dmOk) parts.push(t('DM failed — {error}', { error: escapeHtml(clan.lastDigestDmError) }));
+  const parts = [t('Channel post failed — {error}', { error: escapeHtml(clan.lastDigestChannelError) })];
   return `
     <p class="digest-status-line">
       <span class="chest-type common">${t('Last digest: ⚠ {when}', { when: escapeHtml(when) })}</span>
@@ -1001,12 +941,11 @@ function renderAuthCopy(clan) {
   return t('No login saved yet. Sign in below before activating this clan for scans.');
 }
 
-// ─── Discord server / channel / member pickers ───
+// ─── Discord server / channel pickers ───
 //
-// The three Discord fields (guild, channel, digest DM recipients) are all
-// snowflakes, and the old form asked the operator to produce them by hand:
-// switch Developer Mode on, right-click the server icon, right-click the
-// channel, right-click each recipient. Every one of those is an 18-digit
+// The Discord fields (guild, channels) are all snowflakes, and the old form
+// asked the operator to produce them by hand: switch Developer Mode on,
+// right-click the server icon, right-click the channel. Every one of those is an 18-digit
 // number with no feedback if it lands in the wrong field — the bot connects
 // happily and simply never posts.
 //
@@ -1090,81 +1029,8 @@ function epicChannelPickerHtml(clanId, value, channels) {
   return renderDiscordPicker(clanId, 'epic-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
 }
 
-// ─── Digest DM recipients: one input per person ───
-//
-// Stored server-side as one comma-separated string (normalised by
-// digest-recipients.ts); on the page each recipient is its own row with its
-// own resolved name and Remove button, so twenty IDs are no longer one
-// unreadable line to edit by cursor.
-
-function splitRecipientIds(raw) {
-  return String(raw || '')
-    .split(/[\s,;]+/)
-    .map((s) => s.replace(/^<@!?/, '').replace(/>$/, '').trim())
-    .filter(Boolean);
-}
-
-function renderRecipientRow(clanId, id) {
-  return `<div class="digest-recipient-row">
-    <input class="input digest-recipient-input" type="text" inputmode="numeric" data-clan-id="${clanId}"
-      value="${escapeHtml(id)}" placeholder="${t('Discord user ID, e.g. 123456789012345678')}" aria-label="${t('Discord user ID')}">
-    <span class="muted-copy hint-text digest-recipient-name"></span>
-    <button type="button" class="btn btn-sm btn-danger" data-action="clan-discord-remove-recipient" data-clan-id="${clanId}">${t('Remove')}</button>
-  </div>`;
-}
-
-function renderRecipientRows(clanId, raw) {
-  return splitRecipientIds(raw).map((id) => renderRecipientRow(clanId, id)).join('');
-}
-
-/** Every non-blank recipient input, in order, mentions unwrapped. */
-function readRecipientIds(el, clanId) {
-  const inputs = el.querySelectorAll(`#clan-discord-recipients-${clanId} .digest-recipient-input`);
-  return splitRecipientIds(Array.from(inputs, (i) => i.value).join(','));
-}
-
-function setRecipientRows(el, clanId, raw) {
-  const list = el.querySelector(`#clan-discord-recipients-${clanId}`);
-  if (!list) return;
-  list.innerHTML = renderRecipientRows(clanId, raw);
-  updateRecipientNames(el, clanId);
-}
-
-/** Append a row (filling the first blank one instead, if there is one). */
-function addRecipientRow(el, clanId, id) {
-  const list = el.querySelector(`#clan-discord-recipients-${clanId}`);
-  if (!list) return;
-  const blank = id ? Array.from(list.querySelectorAll('.digest-recipient-input')).find((i) => !i.value.trim()) : null;
-  if (blank) {
-    blank.value = id;
-  } else {
-    list.insertAdjacentHTML('beforeend', renderRecipientRow(clanId, id));
-  }
-  updateRecipientNames(el, clanId);
-  if (!id) list.querySelector('.digest-recipient-row:last-child .digest-recipient-input')?.focus();
-}
-
 /**
- * The "add a DM recipient" dropdown. Picking a name adds a recipient row
- * holding that ID; the rows stay plain inputs because they are also the
- * escape hatch for someone who is in the server but whom the member lookup
- * can't see (no privileged intent).
- */
-function renderRecipientPicker(clanId, dir, manual) {
-  if (manual || !dir) return '';
-  if (dir.membersUnavailable) {
-    return `<p class="muted-copy mt-4 hint-text">${escapeHtml(dir.membersUnavailable)}</p>`;
-  }
-  if (!dir.members || !dir.members.length) return '';
-  const options = dir.members
-    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(playerName(m.name))}${m.username && m.username !== m.name ? ` (@${escapeHtml(m.username)})` : ''}</option>`)
-    .join('');
-  return `<select class="input mt-4" data-action="clan-discord-add-recipient" data-clan-id="${clanId}">`
-    + `<option value="">${t('+ Add a recipient from {server}…', { server: escapeHtml(dir.guildName || t('the server')) })}</option>${options}</select>`;
-}
-
-/**
- * Re-render the three pickers in place from the cached directory, keeping
+ * Re-render the pickers in place from the cached directory, keeping
  * whatever the form currently holds. Deliberately NOT a full renderClans():
  * that would blow away a bot token typed but not yet saved, which is exactly
  * the moment the operator is most likely to hit "load from Discord".
@@ -1192,35 +1058,6 @@ function syncDiscordPickers(el, clanId) {
   if (epicField) {
     const epicValue = el.querySelector(`#clan-discord-epic-channel-${clanId}`)?.value ?? '';
     epicField.innerHTML = epicChannelPickerHtml(clanId, epicValue, channels);
-  }
-  const memberField = el.querySelector(`#clan-discord-member-field-${clanId}`);
-  if (memberField) {
-    const forThisGuild = dir && dir.guildId && dir.guildId === guildValue ? dir : null;
-    memberField.innerHTML = renderRecipientPicker(clanId, forThisGuild, manual);
-  }
-  updateRecipientNames(el, clanId);
-}
-
-/**
- * Resolve each recipient row's ID to a name beside it. An ID that resolves to
- * nothing is called out rather than left looking configured — a mistyped
- * digit otherwise costs a silent daily DM.
- */
-function updateRecipientNames(el, clanId) {
-  const rows = el.querySelectorAll(`#clan-discord-recipients-${clanId} .digest-recipient-row`);
-  const dir = discordDirectories.get(clanId);
-  const byId = dir?.members?.length ? new Map(dir.members.map((m) => [m.id, m.name])) : null;
-  for (const row of rows) {
-    const out = row.querySelector('.digest-recipient-name');
-    if (!out) continue;
-    const id = splitRecipientIds(row.querySelector('.digest-recipient-input')?.value)[0] || '';
-    if (!id || !byId) {
-      out.textContent = '';
-    } else if (byId.has(id)) {
-      out.textContent = byId.get(id);
-    } else {
-      out.innerHTML = `<span class="warning-text">${t('not found in this server')}</span>`;
-    }
   }
 }
 
@@ -1445,31 +1282,9 @@ ${battleReportsSectionHtml(clan.id)}
             hint: t('Each epic once, the first time it has this many stacks fewer than it started with — the ones worth hitting. Epics that get there together go out in one message, in the epics channel.'),
             extra: `<label class="dsc-inline">${t('Stacks fewer than it started with')} <input type="number" class="input dsc-num" id="clan-discord-epic-drop-${clan.id}" min="1" max="15" step="1" value="${clan.discordEpicAlertDrop ?? 1}"></label>` })}
         </div>
-        <h4 class="dsc-group-title">${t('Digest DM recipients (optional)')}</h4>
-        <div class="inline-form-row">
-          <div class="form-row-grow">
-            <div id="clan-discord-recipients-${clan.id}" class="digest-recipient-list">${renderRecipientRows(clan.id, clan.discordDailyDigestShareUserId)}</div>
-            <div class="digest-recipient-add">
-              <button type="button" class="btn btn-sm" data-action="clan-discord-add-recipient-row" data-clan-id="${clan.id}">${t('+ Add recipient by ID')}</button>
-              <div id="clan-discord-member-field-${clan.id}" class="form-row-grow">${renderRecipientPicker(clan.id, cachedChannels ? cachedDir : null, discordManualMode.has(clan.id))}</div>
-            </div>
-            <p class="muted-copy mt-4 hint-text">${t("The bot DMs each of these users a plain-text version of every digest (daily and weekly) that pastes cleanly into in-game chat — up to 20 recipients, none means no DMs. Each must share a server with the bot and allow DMs from server members — one who doesn't still gets flagged, and everyone else's DM goes out.")}</p>
-          </div>
-        </div>
-        <details class="mb-12 mt-8">
-          <summary class="collapse-toggle">${t('How do I find a Discord user ID?')}</summary>
-          <ol class="muted-copy help-list">
-            <li>${t("Normally you don't: pick them from the <strong>Add a recipient</strong> dropdown above, which lists the selected server's members. It needs <strong>Developer Portal → Bot → Privileged Gateway Intents → SERVER MEMBERS INTENT</strong> switched on; without it the dropdown says so and you can fall back to IDs.")}</li>
-            <li>${t("By hand: <strong>User Settings → Advanced → Developer Mode</strong> = ON, right-click the recipient's name → <strong>Copy User ID</strong>.")}</li>
-            <li>${t('Click <strong>+ Add recipient by ID</strong>, paste the 17–19 digit ID into the new row and click <strong>Save Discord</strong>. One row per recipient.')}</li>
-            <li>${t('Each recipient must share at least one server with this clan\'s bot, and have <strong>Privacy Settings → "Direct messages from server members"</strong> enabled for that server.')}</li>
-            <li>${t("Click <strong>Send test DM</strong> to confirm — they should each get a DM titled with <code>[TEST DM — current game day so far]</code>, and the toast names anyone it couldn't reach.")}</li>
-          </ol>
-        </details>
         <div class="actions">
           <button class="btn btn-primary" data-action="clan-discord-save" data-clan-id="${clan.id}">${t('Save Discord')}</button>
           <button class="btn" data-action="clan-discord-test" data-clan-id="${clan.id}">${t('Send test message')}</button>
-          <button class="btn" data-action="clan-discord-digest-dm-test" data-clan-id="${clan.id}" title="${t("Save first, then send a DM with today's data so far to verify delivery")}">${t('Send test DM')}</button>
           <button class="btn" data-action="clan-discord-announcement-test" data-clan-id="${clan.id}" title="${t('Save first, then post the newest announcement to its channel, marked as a test')}">${t('Test announcement post')}</button>
           <button class="btn" data-action="clan-discord-epic-test" data-clan-id="${clan.id}" title="${t('Save first, then post the newest epic on the map to its channel, marked as a test')}">${t('Test epic post')}</button>
         </div>

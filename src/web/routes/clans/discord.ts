@@ -5,10 +5,9 @@ import {
 } from '../../../data/repositories/clan-repo.js';
 import { logAction } from '../../../data/repositories/user-repo.js';
 import { requireClanAdmin } from '../../middleware/auth.js';
-import { reloadClanBot, sendClanTestMessage, sendClanDigestDmTest, sendClanAnnouncementTest, sendClanEpicTest, isClanBotConnected } from '../../../discord/bot.js';
+import { reloadClanBot, sendClanTestMessage, sendClanAnnouncementTest, sendClanEpicTest, isClanBotConnected } from '../../../discord/bot.js';
 import { retryAnnouncementPosts } from '../../../data/repositories/clan-announcement-repo.js';
 import { retryEpicAlerts, retryEpicPosts } from '../../../data/repositories/kingdom-epic-repo.js';
-import { normalizeDigestRecipients } from '../../../discord/digest-recipients.js';
 import { fetchDiscordDirectory, fetchBotGuilds, describeDiscordError } from '../../../discord/directory.js';
 import { loadConfig } from '../../../config/index.js';
 import { childLogger } from '../../../utils/logger.js';
@@ -41,13 +40,6 @@ export function createDiscordRouter(): Router {
       return;
     }
     const body = req.body ?? {};
-    // Stored as a comma-separated list; normalised here so the field the
-    // admin gets back is exactly what the bot will DM. A dropped entry
-    // must not be silent, so the normalised list rides back on the
-    // response and the page reflects it.
-    const digestShareUserId = typeof body.dailyDigestShareUserId === 'string'
-      ? normalizeDigestRecipients(body.dailyDigestShareUserId)
-      : existing.discordDailyDigestShareUserId;
     setClanDiscordSettings(id, {
       enabled: !!body.enabled,
       token: typeof body.token === 'string' ? body.token : existing.discordToken,
@@ -56,7 +48,6 @@ export function createDiscordRouter(): Router {
       scanReportsEnabled: body.scanReportsEnabled ?? existing.discordScanReportsEnabled,
       onlyNewChests: body.onlyNewChests ?? existing.discordOnlyNewChests,
       dailyDigestEnabled: body.dailyDigestEnabled ?? existing.discordDailyDigestEnabled,
-      dailyDigestShareUserId: digestShareUserId,
       commandsEnabled: body.commandsEnabled ?? existing.discordCommandsEnabled,
       weeklyDigestEnabled: body.weeklyDigestEnabled ?? existing.discordWeeklyDigestEnabled,
       announcementsEnabled: typeof body.announcementsEnabled === 'boolean'
@@ -86,7 +77,7 @@ export function createDiscordRouter(): Router {
     // the user has navigated away. Hot-reload runs as a background task;
     // operators read the resulting state via the connection-status
     // indicator the UI polls.
-    res.json({ ok: true, applying: true, connected: isClanBotConnected(id), digestShareUserId });
+    res.json({ ok: true, applying: true, connected: isClanBotConnected(id) });
 
     void (async () => {
       try {
@@ -109,22 +100,6 @@ export function createDiscordRouter(): Router {
       return;
     }
     res.status(400).json({ error: result.error || 'Test failed' });
-  });
-
-  /**
-   * Send a test plain-text digest DM to the configured recipient,
-   * using the current game day's data so far. Lets the operator
-   * verify the recipient's DM settings without waiting for the
-   * scheduled daily digest.
-   */
-  router.post('/:clanId/discord/digest-dm-test', requireClanAdmin, async (req, res) => {
-    const id = req.parsedClanId!;
-    const result = await sendClanDigestDmTest(id);
-    if (result.ok) {
-      res.json({ ok: true, message: result.message });
-      return;
-    }
-    res.status(400).json({ error: result.error || 'DM test failed' });
   });
 
   /**
@@ -194,9 +169,8 @@ export function createDiscordRouter(): Router {
       //
       // The guild list is a property of the TOKEN, not of the clan: a bot
       // invited to two servers reports both, so without this an admin of one
-      // clan could open the other clan's channel list and — via the recipient
-      // picker — its member roster, then point their own clan's reports at a
-      // channel over there. Pinning them to the guild their clan already uses
+      // clan could open the other clan's channel list, then point their own
+      // clan's reports at a channel over there. Pinning them to the guild their clan already uses
       // stops the sideways browse.
       //
       // It is a speed bump, NOT a security boundary, and must not be mistaken

@@ -93,7 +93,6 @@ function rowToClan(row) {
         discordScanReportsEnabled: !!row.discord_scan_reports_enabled,
         discordOnlyNewChests: !!row.discord_only_new_chests,
         discordDailyDigestEnabled: !!row.discord_daily_digest_enabled,
-        discordDailyDigestShareUserId: row.discord_daily_digest_share_user_id || '',
         discordCommandsEnabled: !!row.discord_commands_enabled,
         discordWeeklyDigestEnabled: !!row.discord_weekly_digest_enabled,
         discordAnnouncementsEnabled: !!row.discord_announcements_enabled,
@@ -114,7 +113,6 @@ function rowToClan(row) {
         ctBackfillWeeks: row.ct_backfill_weeks ?? null,
         lastDigestAt: row.last_digest_at || '',
         lastDigestChannelError: row.last_digest_channel_error || '',
-        lastDigestDmError: row.last_digest_dm_error || '',
         lastDigestGameDay: row.last_digest_game_day || '',
         lastWeeklyDigestAt: row.last_weekly_digest_at || '',
         lastWeeklyDigestWeek: row.last_weekly_digest_week || '',
@@ -383,13 +381,12 @@ function setClanDiscordSettings(id, s, nowMs = Date.now()) {
       discord_scan_reports_enabled = ?,
       discord_only_new_chests = ?,
       discord_daily_digest_enabled = ?,
-      discord_daily_digest_share_user_id = ?,
       discord_commands_enabled = ?,
       discord_weekly_digest_enabled = ?,
       discord_announcements_enabled = ?,
       discord_announcements_channel_id = ?
     WHERE id = ?
-  `).run(announcing, Math.floor(nowMs / 1000), s.enabled ? 1 : 0, s.token, s.channelId, s.guildId, s.scanReportsEnabled ? 1 : 0, s.onlyNewChests ? 1 : 0, s.dailyDigestEnabled ? 1 : 0, s.dailyDigestShareUserId, s.commandsEnabled ? 1 : 0, s.weeklyDigestEnabled ? 1 : 0, s.announcementsEnabled ? 1 : 0, s.announcementsChannelId, id);
+  `).run(announcing, Math.floor(nowMs / 1000), s.enabled ? 1 : 0, s.token, s.channelId, s.guildId, s.scanReportsEnabled ? 1 : 0, s.onlyNewChests ? 1 : 0, s.dailyDigestEnabled ? 1 : 0, s.commandsEnabled ? 1 : 0, s.weeklyDigestEnabled ? 1 : 0, s.announcementsEnabled ? 1 : 0, s.announcementsChannelId, id);
 }
 /** The last announcement re-post attempt, for the clan card: error '' = it went out. */
 function setClanAnnouncementPostStatus(id, status) {
@@ -397,14 +394,9 @@ function setClanAnnouncementPostStatus(id, status) {
         .run(status.at, status.error, id);
 }
 /**
- * Persist the outcome of a scheduled daily-digest run. Called once
- * per run after both the channel post and DM steps complete (or
- * fail). Empty error strings mean the step succeeded; non-empty =
- * a short, human-readable reason surfaced on the clan card.
- *
- * Test-DM does NOT call this — it stays isolated so a successful
- * test doesn't paper over a real digest-time failure recorded
- * earlier.
+ * Persist the outcome of a scheduled daily-digest run. An empty error means
+ * the channel post went out; non-empty = a short, human-readable reason
+ * surfaced on the clan card.
  */
 function setClanLastDigestStatus(id, status) {
     const db = (0, database_js_1.getDb)();
@@ -412,15 +404,14 @@ function setClanLastDigestStatus(id, status) {
     UPDATE clans SET
       last_digest_at = ?,
       last_digest_game_day = ?,
-      last_digest_channel_error = ?,
-      last_digest_dm_error = ?
+      last_digest_channel_error = ?
     WHERE id = ?
-  `).run(status.at, status.gameDay, status.channelError, status.dmError, id);
+  `).run(status.at, status.gameDay, status.channelError, id);
 }
 /**
  * Persist the outcome of a weekly-digest run — the weekly twin of
  * setClanLastDigestStatus. `week` is the reported week's first game day;
- * `error` is '' on full delivery, else the channel and/or DM failure.
+ * `error` is '' on delivery, else the channel failure.
  */
 function setClanLastWeeklyDigestStatus(id, status) {
     (0, database_js_1.getDb)().prepare(`

@@ -82,8 +82,8 @@ runs in one container.
   at `/<key>`, each with its own visit counter and an optional vanity key; no
   login required. A built-in FAQ explains the points and how to get access.
 - **Discord bot** — per-clan `/leaderboard`, `/me` and `/status` commands, scan
-  reports, and daily and weekly digests, optionally DM'd to chosen members as
-  text ready to paste into in-game chat.
+  reports, daily and weekly digests, in-game announcements, and new epics and
+  epics that lost stacks in the clan's kingdom.
 - **Accounts from the game** (opt-in per clan) — players get their account
   with a one-time code from the clan's scanner account in the game chat: they
   DM it the word `code`, or (its own setting) every member is sent one — all
@@ -467,9 +467,9 @@ clans, container restart, log viewer).
 
 ## Discord bot
 
-Configured **per clan from the Clans page** (token, then server, channel and
-DM recipients picked by name) — not via environment variables. Clans sharing a
-token share one gateway connection.
+Configured **per clan from the Clans page** (token, then server and channels
+picked by name) — not via environment variables. Clans sharing a token share
+one gateway connection.
 
 - **`/leaderboard [period]`** — `daily | weekly | monthly | all` (default
   weekly).
@@ -478,10 +478,9 @@ token share one gateway connection.
 
 Commands are locked to the one configured channel. The bot also posts scan
 reports, a **daily digest** after the first scan following the game-day reset,
-and an optional **weekly digest** at the end of the clan's week. Each digest
-can also be DM'd to up to 20 members as plain text ready to paste into in-game
-chat. Leaderboard tables are sent as plain-message **code blocks**, not embeds,
-because embeds are too narrow.
+and an optional **weekly digest** at the end of the clan's week. Leaderboard
+tables are sent as plain-message **code blocks**, not embeds, because embeds
+are too narrow.
 
 ## Scoring & game day
 

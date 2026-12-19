@@ -39,8 +39,6 @@ exports.formatLeaderboardMessage = formatLeaderboardMessage;
 exports.createStatsEmbed = createStatsEmbed;
 exports.formatDailyDigestMessage = formatDailyDigestMessage;
 exports.formatWeeklyDigestMessage = formatWeeklyDigestMessage;
-exports.formatDailyDigestShareText = formatDailyDigestShareText;
-exports.formatWeeklyDigestShareText = formatWeeklyDigestShareText;
 const discord_js_1 = require("discord.js");
 const chestRepo = __importStar(require("../data/repositories/chest-repo.js"));
 /**
@@ -336,22 +334,6 @@ function formatDigestMessage(data, options) {
     return lines.join('\n');
 }
 /**
- * Plain-text version of the daily digest leaderboard for in-game chat.
- * The Discord embed table only looks aligned inside Discord's monospace
- * code fence — the moment a player copy-pastes it into the variable-width
- * in-game chat, the column padding turns to mush and the medal emoji and
- * dashed separator come along as noise. This format drops perfect
- * alignment in favor of dot leaders that look tidy in the chat font.
- *
- * Capped at top 20: the desktop in-game chat fits the message
- * comfortably, and the visual-width heuristic we tried for tighter
- * mobile alignment turned out to misjudge the mobile chat font in
- * the opposite direction. Char-count-based dot padding is the
- * version that read best on both clients during testing.
- */
-const DM_MESSAGE_MAX = 1900;
-const SHARE_TEXT_TOP_N = 20;
-/**
  * Format a YYYY-MM-DD game-day key as "19 May" / "1 June" — day +
  * full month, no year. Matches the chat-friendly style the user
  * asked for, while the caller keeps passing the canonical key
@@ -380,69 +362,5 @@ function formatGameDayRange(firstDay, lastDay) {
     if (firstMonth.join(' ') === lastMonth.join(' '))
         return `${firstNum}–${lastNum} ${lastMonth.join(' ')}`;
     return `${first} – ${last}`;
-}
-function formatDailyDigestShareText(data, options = {}) {
-    // Day + month label (e.g. "19 May") so the recipient can cross-
-    // reference the DM with the site's daily leaderboard for the same
-    // game day. Year intentionally omitted to keep the title compact.
-    const dateLabel = options.gameDayDate ? ` — ${formatGameDayLabel(options.gameDayDate)}` : '';
-    return formatDigestShareText(data, `Daily Digest${dateLabel}`, 'No chests collected in the past 24 hours.');
-}
-/** Plain-text weekly digest for in-game chat — see formatDailyDigestShareText. */
-function formatWeeklyDigestShareText(data, options) {
-    return formatDigestShareText(data, `Weekly Digest — ${formatGameDayRange(options.firstDay, options.lastDay)}`, 'No chests collected this week.');
-}
-function formatDigestShareText(data, header, emptyText) {
-    if (data.topContributors.length === 0) {
-        return `${header}\n${emptyText}`;
-    }
-    // Trim to the top N before rendering. The in-game chat character
-    // cap is shorter than Discord's, and a full digest gets truncated
-    // mid-line when pasted there.
-    const contributors = data.topContributors.slice(0, SHARE_TEXT_TOP_N);
-    // Two-line header: date on its own line, then the "Our top N crypters"
-    // tagline. Mirrors the format the team has been pasting manually.
-    const subheader = `Our top ${contributors.length} crypters`;
-    const lines = [header, subheader];
-    let totalLen = header.length + subheader.length + 2;
-    // Left-pad rank to the width of the largest rank with a plain
-    // ASCII space. We previously used FIGURE SPACE (U+2007, digit-
-    // width) for tighter alignment in variable-width fonts, but the
-    // in-game chat font lacks a glyph for it and rendered a blank
-    // box. Plain space is universally available; the slight shift
-    // between single- and double-digit rows is absorbed by the dot
-    // leaders below.
-    //
-    // Use `N)` instead of `N.` because Discord auto-renders `1. `,
-    // `2. `, … as a Markdown ordered list — the rendered numbers
-    // become non-selectable so a copy-paste loses the ranks. `N)`
-    // is plain text and survives copy intact.
-    const rankWidth = String(contributors.length).length;
-    // Two-pass layout: compute the widest "rank) name" prefix so each
-    // row gets dot leaders out to the same character column. Middle
-    // dot (U+00B7) is in Latin-1 Supplement and rendered by every
-    // common font, including the in-game chat one.
-    const prefixes = contributors.map((p, idx) => {
-        const r = String(idx + 1).padStart(rankWidth, ' ');
-        return `${r}) ${p.memberName}`;
-    });
-    const maxPrefixLen = Math.max(...prefixes.map((s) => s.length));
-    const LEADER = '·';
-    for (let i = 0; i < contributors.length; i++) {
-        const p = contributors[i];
-        const chestsLabel = p.chests === 1 ? 'chest' : 'chests';
-        const prefix = prefixes[i];
-        // 2-char buffer so even the longest name still gets a couple of
-        // dots after it; shorter names get more, all ending at the same
-        // character column.
-        const dotCount = Math.max(2, maxPrefixLen - prefix.length + 2);
-        const leaders = LEADER.repeat(dotCount);
-        const line = `${prefix} ${leaders} ${p.chests} ${chestsLabel} (${p.points.toLocaleString('en-US')})`;
-        if (totalLen + line.length + 1 > DM_MESSAGE_MAX)
-            break;
-        lines.push(line);
-        totalLen += line.length + 1;
-    }
-    return lines.join('\n');
 }
 //# sourceMappingURL=embeds.js.map

@@ -52,9 +52,7 @@ vi.mock('../../../src/discord/directory.js', () => ({
       { id: GUILD_OTHER, name: 'Someone Elses Server' },
     ],
     channels: guildId ? [{ id: '55', name: 'general', categoryName: null }] : [],
-    members: guildId ? [{ id: '77', name: 'Someone', username: 'someone' }] : [],
     guildId,
-    membersUnavailable: null,
   })),
   describeDiscordError: vi.fn((err: unknown) => String(err)),
 }));
@@ -92,7 +90,6 @@ function configureClan1(guildId: string): void {
     onlyNewChests: false,
     dailyDigestEnabled: false,
     weeklyDigestEnabled: false,
-    dailyDigestShareUserId: '',
     commandsEnabled: false,
     announcementsEnabled: false,
     announcementsChannelId: '',
@@ -145,7 +142,7 @@ describe('POST /api/clans/:id/discord/directory — role scoping', () => {
     expect(res.status).toBe(200);
     // The lookup itself must run against the pinned guild — filtering only
     // the guild list would still have returned the other server's channels
-    // and members in the same response.
+    // in the same response.
     expect(vi.mocked(fetchDiscordDirectory)).toHaveBeenCalledWith(expect.any(String), GUILD_OWN);
     expect(res.body.guilds.map((g: { id: string }) => g.id)).toEqual([GUILD_OWN]);
   });

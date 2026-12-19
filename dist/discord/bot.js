@@ -43,7 +43,6 @@ exports.postClanAnnouncements = postClanAnnouncements;
 exports.sendClanAnnouncementTest = sendClanAnnouncementTest;
 exports.postKingdomEpics = postKingdomEpics;
 exports.sendClanEpicTest = sendClanEpicTest;
-exports.sendClanDigestDmTest = sendClanDigestDmTest;
 exports.isClanBotConnected = isClanBotConnected;
 exports.postReauthRequiredNotice = postReauthRequiredNotice;
 exports.postReauthResolvedNotice = postReauthResolvedNotice;
@@ -52,7 +51,6 @@ exports.onClanScanCompleted = onClanScanCompleted;
 const discord_js_1 = require("discord.js");
 const commands_js_1 = require("./commands.js");
 const embeds_js_1 = require("./embeds.js");
-const digest_recipients_js_1 = require("./digest-recipients.js");
 const announcement_posts_js_1 = require("./announcement-posts.js");
 const epic_posts_js_1 = require("./epic-posts.js");
 const clan_announcement_repo_js_1 = require("../data/repositories/clan-announcement-repo.js");
@@ -238,7 +236,6 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
         epicsSince: clan.discordEpicsSince,
         epicAlertsEnabled: clan.discordEpicAlertsEnabled,
         epicAlertDrop: clan.discordEpicAlertDrop,
-        digestShareUserIds: (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId),
         digestUtcHour: gameDayRolloverUtcHour,
         digestTimer: null,
         pendingDigest: null,
@@ -388,7 +385,6 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         existing.epicsSince = clan.discordEpicsSince;
         existing.epicAlertsEnabled = clan.discordEpicAlertsEnabled;
         existing.epicAlertDrop = clan.discordEpicAlertDrop;
-        existing.digestShareUserIds = (0, digest_recipients_js_1.parseDigestRecipients)(clan.discordDailyDigestShareUserId);
         existing.digestUtcHour = gameDayRolloverUtcHour;
         // Commands may have been toggled or the guild changed; the digest
         // schedule may have been enabled/disabled or the recipient changed.
@@ -590,85 +586,6 @@ async function sendClanEpicTest(clanId) {
     catch (err) {
         return { ok: false, error: shortenError(err) };
     }
-}
-/**
- * DM digest messages (one or more, sent in order) to every configured
- * recipient.
- *
- * Sequential and individually caught on purpose: recipients share one
- * REST rate limit, and one person with DMs closed must not cost everyone
- * else their digest.
- */
-async function dmDigestToRecipients(shared, ctx, texts) {
-    const outcomes = [];
-    for (const userId of ctx.digestShareUserIds) {
-        try {
-            const user = await shared.client.users.fetch(userId);
-            for (const text of texts)
-                await user.send(text);
-            outcomes.push({ userId, label: user.tag || userId });
-        }
-        catch (err) {
-            outcomes.push({ userId, label: userId, error: shortenError(err) });
-        }
-    }
-    return outcomes;
-}
-/**
- * Send the latest daily digest on demand to the clan's configured
- * digest-share recipients — the same completed game day the scheduled
- * digest posts. Used by the admin UI to verify each recipient has DMs
- * from server members allowed without waiting for the cron, and as a
- * manual re-send.
- */
-async function sendClanDigestDmTest(clanId) {
-    const ctx = clans.get(clanId);
-    if (!ctx) {
-        return { ok: false, error: 'Discord bot is not running for this clan. Enable it and save first.' };
-    }
-    if (ctx.digestShareUserIds.length === 0) {
-        return { ok: false, error: 'No DM recipients configured. Set at least one Discord user ID and save first.' };
-    }
-    const shared = clients.get(ctx.token);
-    if (!shared || !shared.ready) {
-        return { ok: false, error: 'Discord client is not connected yet. Try again in a few seconds.' };
-    }
-    const now = new Date();
-    const { fromIso, toIso, gameDayKey } = resolveCompletedGameDay(now, ctx.digestUtcHour);
-    const data = chestRepo.getDailyDigestData(fromIso, toIso, clanId);
-    const texts = [`[Test DM]\n${(0, embeds_js_1.formatDailyDigestShareText)(data, { gameDayDate: gameDayKey })}`];
-    // With the weekly digest on, the test also sends the last completed week, so
-    // its layout can be checked without waiting for the week to end. A second
-    // message, not appended: each one alone can run close to the 2000-char cap.
-    if (ctx.weeklyDigestEnabled) {
-        const week = (0, game_day_js_1.gameWindow)('weekly', 1, ctx.digestUtcHour, (0, clan_repo_js_1.getClanWeekStart)(clanId), now.getTime());
-        if (week) {
-            const weekly = (0, embeds_js_1.formatWeeklyDigestShareText)(chestRepo.getDailyDigestData(week.from, week.to, clanId), {
-                firstDay: (0, game_day_js_1.gameDateFor)(Date.parse(week.from), ctx.digestUtcHour),
-                lastDay: (0, game_day_js_1.gameDateFor)(Date.parse(week.to) - 1, ctx.digestUtcHour),
-            });
-            texts.push(`[Test DM]\n${weekly}`);
-        }
-    }
-    const outcomes = await dmDigestToRecipients(shared, ctx, texts);
-    const sent = outcomes.filter((o) => !o.error);
-    const failed = outcomes.filter((o) => o.error);
-    if (failed.length === 0) {
-        return { ok: true, message: `DM sent to ${sent.map((o) => o.label).join(', ')}.` };
-    }
-    // Partial success is still success worth reporting: the admin needs to
-    // know exactly which recipients to chase, not just that "the DM failed".
-    const detail = failed.map((o) => `${o.label} (${o.error})`).join('; ');
-    if (sent.length > 0) {
-        return {
-            ok: true,
-            message: `DM sent to ${sent.map((o) => o.label).join(', ')}. Failed for ${detail}.`,
-        };
-    }
-    return {
-        ok: false,
-        error: `Couldn't DM ${failed.length === 1 ? 'that user' : 'those users'} — they may not share a server with the bot, or have DMs from server members disabled. ${detail}`,
-    };
 }
 /**
  * True when this clan's underlying Client is logged in and ready. Used
@@ -1105,7 +1022,7 @@ function resolveCompletedGameDay(now, rolloverHour) {
     };
 }
 /**
- * Post (and DM) the daily digest for one clan.
+ * Post the daily digest for one clan.
  *
  * `windowRef` selects which game day is reported. Every scheduled path
  * (armDigest, via the rollover timer or the boot catch-up) passes the exact
@@ -1136,14 +1053,9 @@ async function sendDailyDigestForClan(clanId, windowRef) {
     const { fromIso, toIso, gameDayKey } = resolveCompletedGameDay(windowRef ?? now, ctx.digestUtcHour);
     const data = chestRepo.getDailyDigestData(fromIso, toIso, clanId);
     log.info(`Clan #${clanId}: digest for game day ${gameDayKey} (window ${fromIso} → ${toIso})`);
-    // Channel post and DM are tracked independently. Each step gets
-    // its own try/catch so a failure in one doesn't block the other —
-    // partial success is real (channel post worked, DM recipient
-    // blocked DMs → still useful for everyone in the channel). The
-    // outcomes are persisted at the end so the clan card can surface
+    // The outcome is persisted at the end so the clan card can surface
     // "Last digest: ✓" or "Last digest: ⚠ — <reason>".
     let channelError = '';
-    let dmError = '';
     try {
         const channel = (await shared.client.channels.fetch(ctx.channelId));
         if (!channel) {
@@ -1162,27 +1074,11 @@ async function sendDailyDigestForClan(clanId, windowRef) {
         channelError = shortenError(err);
         log.error(`Clan #${clanId}: failed to post daily digest: ${channelError}`);
     }
-    if (ctx.digestShareUserIds.length > 0) {
-        const text = (0, embeds_js_1.formatDailyDigestShareText)(data, { gameDayDate: gameDayKey });
-        const outcomes = await dmDigestToRecipients(shared, ctx, [text]);
-        const sent = outcomes.filter((o) => !o.error);
-        const failed = outcomes.filter((o) => o.error);
-        if (sent.length > 0) {
-            log.info(`Clan #${clanId} digest shared via DM to ${sent.length}/${outcomes.length} recipient(s): ${sent.map((o) => o.label).join(', ')}`);
-        }
-        if (failed.length > 0) {
-            // One line per failing recipient would burn the 20-entry ring
-            // buffer on a bad paste, so the whole batch coalesces into one.
-            dmError = shortenError(failed.map((o) => `${o.label}: ${o.error}`).join('; '), 400);
-            log.warn(`Clan #${clanId}: failed to DM digest to ${failed.length}/${outcomes.length} recipient(s) — ${dmError}`);
-        }
-    }
     try {
         (0, clan_repo_js_1.setClanLastDigestStatus)(clanId, {
             at: now.toISOString(),
             gameDay: gameDayKey,
             channelError,
-            dmError,
         });
     }
     catch (err) {
@@ -1192,7 +1088,7 @@ async function sendDailyDigestForClan(clanId, windowRef) {
     }
 }
 /**
- * Post (and DM) the weekly digest for the week that ended at `rollover`.
+ * Post the weekly digest for the week that ended at `rollover`.
  *
  * The week follows the clan's Week setting — Sunday to Sunday, or Tinman to
  * Tinman (6 days) — read at send time. If the setting changed while this was
@@ -1244,16 +1140,6 @@ async function sendWeeklyDigestForClan(clanId, rollover) {
         const msg = shortenError(err);
         errors.push(`Channel post failed — ${msg}`);
         log.error(`Clan #${clanId}: failed to post weekly digest: ${msg}`);
-    }
-    if (ctx.digestShareUserIds.length > 0) {
-        const text = (0, embeds_js_1.formatWeeklyDigestShareText)(data, { firstDay: week.firstDay, lastDay: week.lastDay });
-        const outcomes = await dmDigestToRecipients(shared, ctx, [text]);
-        const failed = outcomes.filter((o) => o.error);
-        if (failed.length > 0) {
-            const detail = shortenError(failed.map((o) => `${o.label}: ${o.error}`).join('; '), 400);
-            errors.push(`DM failed — ${detail}`);
-            log.warn(`Clan #${clanId}: failed to DM weekly digest to ${failed.length}/${outcomes.length} recipient(s) — ${detail}`);
-        }
     }
     try {
         (0, clan_repo_js_1.setClanLastWeeklyDigestStatus)(clanId, { at: now.toISOString(), week: week.firstDay, error: errors.join(' · ') });

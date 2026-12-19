@@ -3507,6 +3507,20 @@ const MIGRATIONS: Migration[] = [
       if (!cols.has('discord_epic_alert_drop')) database.exec('ALTER TABLE clans ADD COLUMN discord_epic_alert_drop INTEGER NOT NULL DEFAULT 1');
     },
   },
+  {
+    // v162 — the digest DMs are gone (Dec 19 2026, the user: "not used
+    // anymore"): the bot no longer DMs each recipient a plain-text copy of the
+    // daily and weekly digests, and the Discord card lost its recipient list,
+    // the member picker (the one lookup that needed the SERVER MEMBERS intent)
+    // and "Send test DM". Their columns go with them. Guarded: runMigrations
+    // may replay this.
+    version: 162,
+    run: (database): void => {
+      const cols = new Set((database.prepare('PRAGMA table_info(clans)').all() as { name: string }[]).map((c) => c.name));
+      if (cols.has('discord_daily_digest_share_user_id')) database.exec('ALTER TABLE clans DROP COLUMN discord_daily_digest_share_user_id');
+      if (cols.has('last_digest_dm_error')) database.exec('ALTER TABLE clans DROP COLUMN last_digest_dm_error');
+    },
+  },
 ];
 
 /**

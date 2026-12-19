@@ -149,7 +149,7 @@ describe('posting', () => {
 describe('the switch', () => {
   const base: DiscordSettings = {
     enabled: true, token: 't', channelId: 'c', guildId: 'g', scanReportsEnabled: false, onlyNewChests: false,
-    dailyDigestEnabled: false, dailyDigestShareUserId: '', commandsEnabled: false, weeklyDigestEnabled: false,
+    dailyDigestEnabled: false, commandsEnabled: false, weeklyDigestEnabled: false,
     announcementsEnabled: false, announcementsChannelId: '',
   };
 

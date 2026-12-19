@@ -45,12 +45,6 @@ export interface Clan {
   discordScanReportsEnabled: boolean;
   discordOnlyNewChests: boolean;
   discordDailyDigestEnabled: boolean;
-  /**
-   * Comma-separated Discord user IDs (singular column name predates
-   * multi-recipient support; a bare legacy ID parses as a one-element
-   * list). Parse with `parseDigestRecipients` — never split by hand.
-   */
-  discordDailyDigestShareUserId: string;
   discordCommandsEnabled: boolean;
   /**
    * Post a weekly digest after the rollover that ends the clan's week (see
@@ -99,15 +93,14 @@ export interface Clan {
   // clan card can surface "Last digest: failed — <reason>".
   lastDigestAt: string;
   lastDigestChannelError: string;
-  lastDigestDmError: string;
   // The completed game day (YYYY-MM-DD) the last digest reported. Empty
   // until the first digest sent by a build that tracks it. Used by the
   // boot-time catch-up to tell whether the most recent elapsed rollover
   // was already digested.
   lastDigestGameDay: string;
   // Same record for the weekly digest. lastWeeklyDigestWeek is the reported
-  // week's first game day (YYYY-MM-DD); lastWeeklyDigestError is '' when both
-  // the channel post and every DM went out.
+  // week's first game day (YYYY-MM-DD); lastWeeklyDigestError is '' when the
+  // channel post went out.
   lastWeeklyDigestAt: string;
   lastWeeklyDigestWeek: string;
   lastWeeklyDigestError: string;
@@ -222,7 +215,6 @@ function rowToClan(row: Record<string, unknown>): Clan {
     discordScanReportsEnabled: !!(row.discord_scan_reports_enabled as number),
     discordOnlyNewChests: !!(row.discord_only_new_chests as number),
     discordDailyDigestEnabled: !!(row.discord_daily_digest_enabled as number),
-    discordDailyDigestShareUserId: (row.discord_daily_digest_share_user_id as string) || '',
     discordCommandsEnabled: !!(row.discord_commands_enabled as number),
     discordWeeklyDigestEnabled: !!(row.discord_weekly_digest_enabled as number),
     discordAnnouncementsEnabled: !!(row.discord_announcements_enabled as number | undefined),
@@ -243,7 +235,6 @@ function rowToClan(row: Record<string, unknown>): Clan {
     ctBackfillWeeks: (row.ct_backfill_weeks as number | null) ?? null,
     lastDigestAt: (row.last_digest_at as string) || '',
     lastDigestChannelError: (row.last_digest_channel_error as string) || '',
-    lastDigestDmError: (row.last_digest_dm_error as string) || '',
     lastDigestGameDay: (row.last_digest_game_day as string) || '',
     lastWeeklyDigestAt: (row.last_weekly_digest_at as string) || '',
     lastWeeklyDigestWeek: (row.last_weekly_digest_week as string) || '',
@@ -534,8 +525,6 @@ export interface DiscordSettings {
   scanReportsEnabled: boolean;
   onlyNewChests: boolean;
   dailyDigestEnabled: boolean;
-  /** Comma-separated user IDs — see `Clan.discordDailyDigestShareUserId`. */
-  dailyDigestShareUserId: string;
   commandsEnabled: boolean;
   weeklyDigestEnabled: boolean;
   announcementsEnabled: boolean;
@@ -604,7 +593,6 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = D
       discord_scan_reports_enabled = ?,
       discord_only_new_chests = ?,
       discord_daily_digest_enabled = ?,
-      discord_daily_digest_share_user_id = ?,
       discord_commands_enabled = ?,
       discord_weekly_digest_enabled = ?,
       discord_announcements_enabled = ?,
@@ -620,7 +608,6 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = D
     s.scanReportsEnabled ? 1 : 0,
     s.onlyNewChests ? 1 : 0,
     s.dailyDigestEnabled ? 1 : 0,
-    s.dailyDigestShareUserId,
     s.commandsEnabled ? 1 : 0,
     s.weeklyDigestEnabled ? 1 : 0,
     s.announcementsEnabled ? 1 : 0,
@@ -642,34 +629,28 @@ export interface ChestTrackerSettings {
 }
 
 /**
- * Persist the outcome of a scheduled daily-digest run. Called once
- * per run after both the channel post and DM steps complete (or
- * fail). Empty error strings mean the step succeeded; non-empty =
- * a short, human-readable reason surfaced on the clan card.
- *
- * Test-DM does NOT call this — it stays isolated so a successful
- * test doesn't paper over a real digest-time failure recorded
- * earlier.
+ * Persist the outcome of a scheduled daily-digest run. An empty error means
+ * the channel post went out; non-empty = a short, human-readable reason
+ * surfaced on the clan card.
  */
 export function setClanLastDigestStatus(
   id: number,
-  status: { at: string; gameDay: string; channelError: string; dmError: string },
+  status: { at: string; gameDay: string; channelError: string },
 ): void {
   const db = getDb();
   db.prepare(`
     UPDATE clans SET
       last_digest_at = ?,
       last_digest_game_day = ?,
-      last_digest_channel_error = ?,
-      last_digest_dm_error = ?
+      last_digest_channel_error = ?
     WHERE id = ?
-  `).run(status.at, status.gameDay, status.channelError, status.dmError, id);
+  `).run(status.at, status.gameDay, status.channelError, id);
 }
 
 /**
  * Persist the outcome of a weekly-digest run — the weekly twin of
  * setClanLastDigestStatus. `week` is the reported week's first game day;
- * `error` is '' on full delivery, else the channel and/or DM failure.
+ * `error` is '' on delivery, else the channel failure.
  */
 export function setClanLastWeeklyDigestStatus(
   id: number,

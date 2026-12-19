@@ -6,10 +6,8 @@
  * Everything here runs off the clan's own bot token. There is no OAuth flow
  * and no extra scope: a bot token can already read the guilds it is in
  * (`/users/@me/guilds`) and their channel list (`/guilds/{id}/channels`).
- * The member list is the one exception — it needs the GUILD_MEMBERS
- * privileged intent switched on in the Developer Portal — so it is fetched
- * separately and a failure there degrades to "type the ID yourself" rather
- * than failing the whole lookup.
+ * (The member list went with the digest DMs, Dec 19 2026: it was their
+ * recipient picker, and the one lookup that needed a privileged intent.)
  *
  * These calls are NOT made through the gateway Client in bot.ts. That client
  * only identifies with the Guilds intent, is shared per-token, and may not be
@@ -20,9 +18,6 @@
 
 import { createHash } from 'node:crypto';
 import { REST, Routes } from 'discord.js';
-import { childLogger } from '../utils/logger.js';
-
-const log = childLogger('discord-directory');
 
 export interface DiscordGuildOption {
   id: string;
@@ -36,26 +31,11 @@ export interface DiscordChannelOption {
   categoryName: string | null;
 }
 
-export interface DiscordMemberOption {
-  id: string;
-  /** Server nickname, else global display name, else username. */
-  name: string;
-  username: string;
-}
-
 export interface DiscordDirectory {
   guilds: DiscordGuildOption[];
   channels: DiscordChannelOption[];
-  members: DiscordMemberOption[];
-  /** The guild the channels/members belong to, echoed back. */
+  /** The guild the channels belong to, echoed back. */
   guildId: string | null;
-  /**
-   * Why the member list is empty, when it is. Almost always the missing
-   * privileged intent; surfaced verbatim next to the recipient field so the
-   * operator knows the dropdown is absent for a fixable reason rather than
-   * because the server has nobody in it.
-   */
-  membersUnavailable: string | null;
 }
 
 /** Channel types that can receive a plain message from a bot. */
@@ -64,9 +44,6 @@ const TEXT_CHANNEL_TYPES = new Set([
   5, // GuildAnnouncement
 ]);
 const CATEGORY_CHANNEL_TYPE = 4;
-
-/** One page is 1000; a clan Discord well under that, so one page is the cap. */
-const MEMBER_PAGE_LIMIT = 1000;
 
 /**
  * Discord is the slow, rate-limited dependency here and the clans page
@@ -189,60 +166,17 @@ export async function fetchGuildChannels(token: string, guildId: string): Promis
 }
 
 /**
- * Guild members, for the digest DM recipient picker.
- *
- * Requires the SERVER MEMBERS privileged intent to be enabled on the
- * application — without it Discord answers 403 no matter what permissions the
- * bot has in the server. That is a portal toggle the operator can flip, so it
- * gets its own message rather than being folded into the generic 403.
- */
-export async function fetchGuildMembers(token: string, guildId: string): Promise<DiscordMemberOption[]> {
-  return cachedFetch(`members:${tokenKey(token)}:${guildId}`, async () => {
-    const raw = (await restFor(token).get(Routes.guildMembers(guildId), {
-      query: new URLSearchParams({ limit: String(MEMBER_PAGE_LIMIT) }),
-    })) as Array<{ user?: { id: string; username?: string; global_name?: string | null; bot?: boolean }; nick?: string | null }>;
-    return raw
-      .filter((m) => m.user?.id && !m.user.bot)
-      .map((m) => ({
-        id: String(m.user!.id),
-        name: String(m.nick || m.user!.global_name || m.user!.username || m.user!.id),
-        username: String(m.user!.username ?? ''),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  });
-}
-
-/**
  * One round trip for the whole form: the server list always, and the
- * channel/member lists for whichever guild is selected.
- *
- * A member-list failure is caught and reported in-band. It is the only part
- * that depends on a privileged intent, and letting it take the channel
- * dropdown down with it would mean one unticked portal checkbox costs the
- * operator the entire feature.
+ * channel list for whichever guild is selected.
  */
 export async function fetchDiscordDirectory(token: string, guildId: string | null): Promise<DiscordDirectory> {
   const guilds = await fetchBotGuilds(token);
-  // A stored guild the bot has since been removed from would 404 both
-  // follow-up calls; treat it as "nothing selected" so the server dropdown
+  // A stored guild the bot has since been removed from would 404 the
+  // channel call; treat it as "nothing selected" so the server dropdown
   // still renders and the operator can pick a live one.
   const selected = guildId && guilds.some((g) => g.id === guildId) ? guildId : null;
   if (!selected) {
-    return { guilds, channels: [], members: [], guildId: null, membersUnavailable: null };
+    return { guilds, channels: [], guildId: null };
   }
-
-  const channels = await fetchGuildChannels(token, selected);
-
-  let members: DiscordMemberOption[] = [];
-  let membersUnavailable: string | null = null;
-  try {
-    members = await fetchGuildMembers(token, selected);
-  } catch (err) {
-    membersUnavailable = httpStatus(err) === 403
-      ? 'Member list unavailable — switch on Developer Portal → Bot → Privileged Gateway Intents → SERVER MEMBERS INTENT, then reload this page.'
-      : describeDiscordError(err);
-    log.warn({ noAlert: true, guildId: selected }, `Discord member lookup failed: ${String(err)}`);
-  }
-
-  return { guilds, channels, members, guildId: selected, membersUnavailable };
+  return { guilds, channels: await fetchGuildChannels(token, selected), guildId: selected };
 }
