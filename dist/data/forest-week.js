@@ -56,9 +56,10 @@ function forestWeek(clanId, rollover, window) {
      GROUP BY rt.member_id
   `).all(...params);
     const sent = new Map(sentRows.map((r) => [r.memberId, r.sent]));
-    const active = (0, database_js_1.getDb)().prepare('SELECT id FROM members WHERE clan_id = ? AND is_active = 1')
+    const members = (0, database_js_1.getDb)().prepare('SELECT id, name, is_active AS active FROM members WHERE clan_id = ?')
         .all(clanId);
-    const ids = new Set([...active.map((m) => m.id), ...sent.keys()]);
+    const nameOf = new Map(members.map((m) => [m.id, m.name]));
+    const ids = new Set([...members.filter((m) => m.active === 1).map((m) => m.id), ...sent.keys()]);
     const judged = window.isRun && from !== undefined && toDay !== null;
     const levels = judged ? (0, guards_repo_js_1.getGuardsLevels)(clanId) : null;
     // The game day before the run's first: the level going into the week.
@@ -66,7 +67,7 @@ function forestWeek(clanId, rollover, window) {
     const seeds = [...ids].map((memberId) => {
         const g = levels?.get(memberId);
         const full = g && dayBefore ? (0, forest_pass_js_1.magicSeedsForWeek)((0, performance_score_js_1.guardsLevelOn)(dayBefore, g.level, g.levelUps)) : null;
-        return { memberId, sent: sent.get(memberId) ?? 0, full };
+        return { memberId, name: nameOf.get(memberId) ?? '', sent: sent.get(memberId) ?? 0, full };
     });
     return { chestLimit: forest_pass_js_1.FOREST_CHEST_WEEKLY_LIMIT, judged, seeds };
 }

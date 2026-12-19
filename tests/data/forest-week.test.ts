@@ -87,14 +87,14 @@ describe("a Gifts of the Forest week's Magic Seeds", () => {
     ]);
 
     const byId = new Map(forestWeek(CLAN, ROLLOVER, { ...WEEK, isRun: true }).seeds.map((s) => [s.memberId, s]));
-    expect(byId.get(g7)).toEqual({ memberId: g7, sent: 8_600, full: 25_800 });
+    expect(byId.get(g7)).toEqual({ memberId: g7, name: 'Seven', sent: 8_600, full: 25_800 });
     // Held to G5's 13,200 — the level they started the week at — not G6's 18,600.
-    expect(byId.get(climber)).toEqual({ memberId: climber, sent: 16_800, full: 13_200 });
+    expect(byId.get(climber)).toEqual({ memberId: climber, name: 'Climber', sent: 16_800, full: 13_200 });
     // Held to G6's 18,600, which they more than sent; at G7 it read 23,400 of 25,800.
-    expect(byId.get(mozuru)).toEqual({ memberId: mozuru, sent: 23_400, full: 18_600 });
+    expect(byId.get(mozuru)).toEqual({ memberId: mozuru, name: 'Mozuru', sent: 23_400, full: 18_600 });
     // A level-up seen before the week began counts for all of it.
-    expect(byId.get(levelledLastWeek)).toEqual({ memberId: levelledLastWeek, sent: 25_800, full: 25_800 });
-    expect(byId.get(unread)).toEqual({ memberId: unread, sent: 0, full: null });
+    expect(byId.get(levelledLastWeek)).toEqual({ memberId: levelledLastWeek, name: 'Earlier', sent: 25_800, full: 25_800 });
+    expect(byId.get(unread)).toEqual({ memberId: unread, name: 'Unread', sent: 0, full: null });
   });
 
   it('judges nothing outside one of the game\'s runs (All time, or a window that is no run)', () => {
@@ -104,7 +104,7 @@ describe("a Gifts of the Forest week's Magic Seeds", () => {
 
     const all = forestWeek(CLAN, ROLLOVER, { isRun: false });
     expect(all.judged).toBe(false);
-    expect(all.seeds).toEqual([{ memberId: g7, sent: 51_600, full: null }]);
+    expect(all.seeds).toEqual([{ memberId: g7, name: 'Seven', sent: 51_600, full: null }]);
 
     const notRun = forestWeek(CLAN, ROLLOVER, { ...WEEK, isRun: false });
     expect(notRun.judged).toBe(false);
@@ -116,9 +116,12 @@ describe("a Gifts of the Forest week's Magic Seeds", () => {
     const gone = member('Gone', false);
     const goneQuiet = member('Gone quiet', false);
     ledger([[gone, '2026-12-09', 8_600]]);
-    const ids = forestWeek(CLAN, ROLLOVER, { ...WEEK, isRun: true }).seeds.map((s) => s.memberId);
+    const seeds = forestWeek(CLAN, ROLLOVER, { ...WEEK, isRun: true }).seeds;
+    const ids = seeds.map((s) => s.memberId);
     expect(ids).toContain(here);
     expect(ids).toContain(gone);
     expect(ids).not.toContain(goneQuiet);
+    // Named, so the tab can list a departed member who sent seeds and bought no chest.
+    expect(seeds.find((s) => s.memberId === gone)?.name).toBe('Gone');
   });
 });

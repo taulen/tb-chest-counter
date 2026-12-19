@@ -28,6 +28,8 @@ export const MAGIC_SEEDS_SLUG = 'magic-seeds';
 
 export interface ForestSeedsRow {
   memberId: number;
+  /** The member's name (the tab lists a member with seeds and no chest too, departed or not). */
+  name: string;
   /** Magic Seeds the member sent the clan in the window. */
   sent: number;
   /** The week's full amount at their guards level; null when not judged. */
@@ -70,9 +72,10 @@ export function forestWeek(
   `).all(...params) as Array<{ memberId: number; sent: number }>;
   const sent = new Map(sentRows.map((r) => [r.memberId, r.sent]));
 
-  const active = getDb().prepare('SELECT id FROM members WHERE clan_id = ? AND is_active = 1')
-    .all(clanId) as Array<{ id: number }>;
-  const ids = new Set([...active.map((m) => m.id), ...sent.keys()]);
+  const members = getDb().prepare('SELECT id, name, is_active AS active FROM members WHERE clan_id = ?')
+    .all(clanId) as Array<{ id: number; name: string; active: number }>;
+  const nameOf = new Map(members.map((m) => [m.id, m.name]));
+  const ids = new Set([...members.filter((m) => m.active === 1).map((m) => m.id), ...sent.keys()]);
 
   const judged = window.isRun && from !== undefined && toDay !== null;
   const levels = judged ? getGuardsLevels(clanId) : null;
@@ -81,7 +84,7 @@ export function forestWeek(
   const seeds = [...ids].map((memberId): ForestSeedsRow => {
     const g = levels?.get(memberId);
     const full = g && dayBefore ? magicSeedsForWeek(guardsLevelOn(dayBefore, g.level, g.levelUps)) : null;
-    return { memberId, sent: sent.get(memberId) ?? 0, full };
+    return { memberId, name: nameOf.get(memberId) ?? '', sent: sent.get(memberId) ?? 0, full };
   });
   return { chestLimit: FOREST_CHEST_WEEKLY_LIMIT, judged, seeds };
 }

@@ -751,7 +751,17 @@ function paint() {
   // Gifts of the Forest: the week's store limit and Magic Seeds column.
   const forest = seedsById ? cache.forest : null;
   const showSeeds = !!forest;
-  const players = Array.isArray(cache.players) ? cache.players : [];
+  const chestPlayers = Array.isArray(cache.players) ? cache.players : [];
+  // Gifts of the Forest: a member who sent Magic Seeds but bought no Forest
+  // Chest took part too — a row of their own, no chests.
+  const listed = new Set(chestPlayers.map((p) => p.memberId));
+  const seedOnly = forest
+    ? asList(forest.seeds).filter((s) => s.sent > 0 && !listed.has(s.memberId))
+      .map((s) => ({ memberId: s.memberId, memberName: s.name || '', counts: {}, countableChests: 0, countablePoints: 0 }))
+    : [];
+  const players = seedOnly.length ? [...chestPlayers, ...seedOnly] : chestPlayers;
+  // Who took part: the server's count of members with chests, plus those.
+  const participantCount = (cache.uniqueParticipants || 0) + seedOnly.length;
   // Alias the backend's countable chest total (used for cells, rank, the
   // "total" sort, and the Avg/Participant summary).
   players.forEach((p) => { p._ctotal = p.countableChests || 0; });
@@ -778,6 +788,19 @@ function paint() {
   /** The event has chests of its own to count (Armageddon and Shadow Invasion have none). */
   const hasChests = matrixColumns.length > 0;
   const totalTitle = t('Sum of: {columns}', { columns: countableCols.map((c) => tGame(c.label)).join(', ') || '—' });
+  // The site's chest points say nothing when the run's chests are worth none
+  // in this clan: a 0 on every row. Then the chest table drops its Points
+  // column and the tile, and ranks by chests. Gifts of the Forest never shows
+  // them: it scores nothing in the game, and its tab is what members bought
+  // and sent, not points (the user, Dec 19 2026). An event's own points (a
+  // scores card, the game's ranking) are another matter and stay.
+  const chestPointsShown = !forest && !(hasChests && (cache.totalChests || 0) > 0 && (cache.totalPoints || 0) === 0);
+  if (!chestPointsShown && sort.key === 'points') sort = { key: 'total', dir: 'desc' };
+  // Gifts of the Forest has one chest, so a Total column would only repeat
+  // its Forest Chest column (the user, Dec 19 2026): none, and that column
+  // takes the Total's sort.
+  const totalShown = !forest;
+  if (!totalShown && sort.key === 'total' && countableCols[0]) sort = { key: `col:${countableCols[0].key}`, dir: sort.dir };
 
   const all = merged ? sortedCombined(merged, matrixColumns) : sortedForDisplay(ranked, matrixColumns);
   const total = all.length;
@@ -798,8 +821,8 @@ function paint() {
   // Avg/Participant matches what the table shows (lower than grand total
   // for Ancients, where Vault + Golden Guardian don't count as participation).
   const tableTotal = players.reduce((s, p) => s + (p._ctotal || 0), 0);
-  const avgPer = cache.uniqueParticipants > 0
-    ? Math.round((tableTotal / cache.uniqueParticipants) * 10) / 10
+  const avgPer = participantCount > 0
+    ? Math.round((tableTotal / participantCount) * 10) / 10
     : 0;
   // A stat tile (kit: .ui-tile + .ui-stat-label / .ui-big / .ui-sub). `label`
   // and `sub` are HTML; `lead` marks the event's own headline (gold edge).
@@ -930,8 +953,8 @@ function paint() {
       ${goldPassCard}
       ${forestCards}
       ${hasChests ? stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString()) : ''}
-      ${stat(t('Participants'), scoresMerged ? '—' : (merged ? merged.length : (cache.uniqueParticipants || 0)).toLocaleString(), { key: 'participants' })}
-      ${stat(t('Total Points'), scoresMerged ? '—' : (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString(), { key: 'points' })}
+      ${stat(t('Participants'), scoresMerged ? '—' : (merged ? merged.length : participantCount).toLocaleString(), { key: 'participants' })}
+      ${scoresMerged || merged || chestPointsShown ? stat(t('Total Points'), scoresMerged ? '—' : (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString(), { key: 'points' }) : ''}
       ${hasChests ? stat(t('Avg / Participant'), avgPer.toLocaleString()) : ''}
     </div>`;
 
@@ -973,7 +996,7 @@ function paint() {
     ${matrixColumns.map(() => '<col class="col-num">').join('')}
     ${showEssence ? '<col class="col-num">' : ''}
     ${showSeeds ? '<col class="col-num">' : ''}
-    <col class="col-num"><col class="col-num">
+    ${totalShown ? '<col class="col-num">' : ''}${chestPointsShown ? '<col class="col-num">' : ''}
   </colgroup>`;
 
   const unresolvedTitle = (c) =>
@@ -1017,7 +1040,7 @@ function paint() {
     return `<td data-label="${esc(seedsLabel)}" class="col-num ev-seeds-cell" data-role="metric" title="${esc(title)}">${esc(formatResourceCompact(SEEDS_SLUG, sent))}${mark}</td>`;
   };
 
-  const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0) + (showSeeds ? 1 : 0);
+  const colspan = matrixColumns.length + 3 + (totalShown ? 1 : 0) + (chestPointsShown ? 1 : 0) + (showEssence ? 1 : 0) + (showSeeds ? 1 : 0);
   // One member's chest cells, a column each.
   const cellsFor = (row) => matrixColumns
             .map((c) => {
@@ -1132,8 +1155,8 @@ function paint() {
             ${cells}
             ${essenceCell}
             ${seedsCell}
-            <td data-label="${t('Total')}" class="col-num" data-role="hidden">${(row._ctotal || 0).toLocaleString()}</td>
-            <td data-label="${t('Points')}" class="col-num" data-role="${showSeeds ? 'hidden' : 'metric'}">${(row.countablePoints || 0).toLocaleString()}</td>
+            ${totalShown ? `<td data-label="${t('Total')}" class="col-num" data-role="${chestPointsShown || showSeeds ? 'hidden' : 'metric'}">${(row._ctotal || 0).toLocaleString()}</td>` : ''}
+            ${chestPointsShown ? `<td data-label="${t('Points')}" class="col-num" data-role="${showSeeds ? 'hidden' : 'metric'}">${(row.countablePoints || 0).toLocaleString()}</td>` : ''}
           </tr>`;
   };
   const body = pageRows.length === 0
@@ -1149,7 +1172,7 @@ function paint() {
     : '';
 
   // ── did-not-participate: active members with no chests in this event/window ──
-  const participantIds = new Set((merged || players).map((p) => p.memberId));
+  const participantIds = new Set((merged || chestPlayers).map((p) => p.memberId));
   const nonParticipants = activeMembers.filter((m) => !participantIds.has(m.id));
   const npBody = nonParticipants.length
     ? `<div class="events-np-list">${nonParticipants
@@ -1194,7 +1217,7 @@ function paint() {
     ${eventSeriesCardHtml()}
     ${levelCardHtml}
     <section class="ev-section" aria-labelledby="ev-players-title">
-      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: cache.uniqueParticipants || 0 })}</h2>
+      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: participantCount })}</h2>
       <div class="ui-table-card">
         <table class="table-responsive ui-table events-table">
           ${colGroup}
@@ -1205,8 +1228,8 @@ function paint() {
             ${headCols}
             ${essenceHead}
             ${seedsHead}
-            ${th('total', t('Total'), 'num', totalTitle)}
-            ${th('points', t('Points'), 'num')}
+            ${totalShown ? th('total', t('Total'), 'num', totalTitle) : ''}
+            ${chestPointsShown ? th('points', t('Points'), 'num') : ''}
           </tr></thead>
           <tbody>${body}</tbody>
         </table>
@@ -1233,7 +1256,7 @@ function paint() {
     // Damage, Restoration of Balance) since Dec 2026.
     scoresMerged
       ? { value: 'scores', label: t('Scores') }
-      : { value: 'participants', label: t('Participants ({count})', { count: cache.uniqueParticipants || 0 }) },
+      : { value: 'participants', label: t('Participants ({count})', { count: participantCount }) },
     ...(hasVaults ? [{ value: 'vaults', label: t('Vaults ({count})', { count: vaultsCount(vaultsData) }) }] : []),
     ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitsCount(hitsData) }) }] : []),
   ];
