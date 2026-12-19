@@ -233,7 +233,8 @@ function stackAlertEmbed(lines, realm, drop, clanName, atMs) {
     const body = lines.map((l) => {
         const stacks = `${l.alive} of ${l.total} stacks`;
         const parts = [`**${l.name}**`, `K:${l.epic.realm} X:${l.epic.x} Y:${l.epic.y}`,
-            l.nextStack !== undefined && l.nextStack < 0.995 ? `${stacks} (next at ${stackShare(l.nextStack)})` : stacks];
+            // "weakest stack", not "next at": that read as the next chest's mark (the user, Dec 19 2026).
+            l.nextStack !== undefined && l.nextStack < 0.995 ? `${stacks} · weakest stack: ${stackShare(l.nextStack)} left` : stacks];
         if (l.points && l.pointsLeft !== undefined)
             parts.push(`${compactNumber(l.pointsLeft)} / ${compactNumber(l.points)} points`);
         if (l.chests && l.chestsLeft !== undefined)

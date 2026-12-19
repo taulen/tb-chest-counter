@@ -275,7 +275,7 @@ describe('stack alerts', () => {
     await postStackAlerts(2, 1071, { drop: 1, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
     expect(embeds).toHaveLength(1);
     expect(embeds[0].split('\n')[0]).toBe('🎯 1 epic down 1 stack or about to be in K1071');
-    expect(embeds[0]).toContain('K:1071 X:101 Y:201 · 4 of 4 stacks (next at 8%)');
+    expect(embeds[0]).toContain('K:1071 X:101 Y:201 · 4 of 4 stacks · weakest stack: 8% left');
     expect(embeds[0]).not.toContain('X:102');
     // Once only: the stack going later posts nothing more.
     const e1 = liveKingdomEpics(1071).find((x) => x.x === 101)!;
@@ -294,7 +294,7 @@ describe('stack alerts', () => {
     epicHitTo(2, 0.05, 3);
     await postStackAlerts(2, 1071, { drop: 2, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
     expect(embeds).toHaveLength(1);
-    expect(embeds[0]).toContain('X:102 Y:202 · 3 of 4 stacks (next at 5%)');
+    expect(embeds[0]).toContain('X:102 Y:202 · 3 of 4 stacks · weakest stack: 5% left');
     expect(embeds[0]).not.toContain('X:101');
   });
 

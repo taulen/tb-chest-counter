@@ -144,7 +144,7 @@ function stacksHtml(e) {
   const of = e.stacksTotal ? `<span class="ui-big-of"> / ${e.stacksTotal}</span>` : '';
   const lost = e.stacksTotal ? e.stacksTotal - e.stacksAlive : 0;
   const next = e.nextStack !== null && e.nextStack !== undefined && e.nextStack < 0.995 && e.stacksAlive > 0
-    ? `<span class="epic-cell-sub" title="${esc(t('The next stack to go has {pct} of its units left', { pct: stackShare(e.nextStack) }))}">${esc(t('next stack at {pct}', { pct: stackShare(e.nextStack) }))}</span>`
+    ? `<span class="epic-cell-sub" title="${esc(t('The next stack to go has {pct} of its units left', { pct: stackShare(e.nextStack) }))}">${esc(t('weakest: {pct} left', { pct: stackShare(e.nextStack) }))}</span>`
     : '';
   if (lost <= 0) return `${e.stacksAlive}${of}${next}`;
   const words = tn(lost, '{n} stack lost', '{n} stacks lost');

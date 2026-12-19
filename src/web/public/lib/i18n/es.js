@@ -1959,7 +1959,7 @@ export const ui = {
   "Health": "Salud",
   "{pct} of its health left": "le queda {pct} de su salud",
   "The next stack to go has {pct} of its units left": "A la siguiente pila en caer le queda el {pct} de sus unidades",
-  "next stack at {pct}": "siguiente al {pct}",
+  "weakest: {pct} left": "la más débil: queda {pct}",
   "{n} stacks lost": { one: "{n} pila perdida", other: "{n} pilas perdidas" },
   "next at {amount}": "siguiente en {amount}",
   "{gap} to go": "faltan {gap}",

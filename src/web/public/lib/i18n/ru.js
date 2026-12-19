@@ -1959,7 +1959,7 @@ export const ui = {
   "Health": "Здоровье",
   "{pct} of its health left": "осталось {pct} здоровья",
   "The next stack to go has {pct} of its units left": "В следующем отряде осталось {pct} бойцов",
-  "next stack at {pct}": "следующий: {pct}",
+  "weakest: {pct} left": "слабейший: осталось {pct}",
   "{n} stacks lost": { one: "потерян {n} отряд", few: "потеряно {n} отряда", many: "потеряно {n} отрядов", other: "потеряно {n} отряда" },
   "next at {amount}": "следующий на {amount}",
   "{gap} to go": "ещё {gap}",
