@@ -24,7 +24,7 @@ Shares are recorded where chat is saved (`saveChatMessages` → `recordReportSha
 | Method | Arguments | Answer |
 |---|---|---|
 | `1129936016` | `[journalV2EntryId]` | A shared entry: `[unix seconds, type, [bin]]`. Works for **any player's** shared report, across realms (a realm 289 session opened realm 1071's). |
-| `2663587727` | `[entryId, [itemId]]` | Journal items by id: `{itemId: [bin]}`. A battle's strike log is one. |
+| `2663587727` | `[entryId, [itemId]]` | Journal items by id: `{itemId: [bin]}`. A battle's strike log is one; so is a tournament result's whole ranking ([game-protocol.md](game-protocol.md#tournament-results)). |
 | `1778507014` | `[category, cursor, 0, false, limit, null]` | Pages the account's **own** journal, newest first: `[[entry…], 0]`, entry = `[entryId, unix seconds, cursor, type, [bin], read, …]`; the next page passes the last entry's cursor (null = the newest). Categories (the service's unread-count reply, `560829470`): ALL `…0001`, FAVORITE `…0002`, SYSTEM `…0003`, ALL_BUT_FAVORITE `…0004` (the client's default list; it asks 21, then 10 a page). Clan announcements are read from it. |
 | `2485168634` | `[]` | Keep-alive, every 15 s (a short session needs none). |
 

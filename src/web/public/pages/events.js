@@ -33,7 +33,7 @@
 // Scores | Participants segmented control, and the tables in .ui-table-card.
 
 import { api } from '../lib/api.js';
-import { esc, memberLink, formatDate, chestHash, sourceLink, parseHashRoute } from '../lib/ui.js';
+import { esc, memberLink, formatDate, formatRelativeTime, chestHash, sourceLink, parseHashRoute } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { nameWithGoldPassHtml } from '../lib/guards-format.js';
 import {
@@ -43,7 +43,9 @@ import { formatResourceAmount, formatResourceCompact } from '../lib/resource-for
 import { mountTinmanScores, prefetchTinmanScores } from './tinman-scores.js';
 import { fetchVaults, mountVaults, vaultsCount, resetVaultsPage } from './ancients-vaults.js';
 import { fetchHits, mountHits, hitsCount, resetHitsPage } from './ancients-hits.js';
-import { fetchGameStandings, mountGameStandings, renderGameRankings } from './game-standings.js';
+import {
+  fetchGameStandings, mountGameStandings, renderGameRankings, placeText, rankingCopy, runChangeHtml, runStatusHtml, showsRunChange,
+} from './game-standings.js';
 import {
   subTabsHtml, segHtml, periodScrubberHtml, wirePeriodScrubber, setPageActions, tileHtml,
   notesHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, asList, centreCurrentSubTab,
@@ -485,6 +487,56 @@ function sortedForDisplay(players, columns) {
   return arr;
 }
 
+// ─── The game's ranking with the chests beside it ───────────────────────────
+// When the game has the event's own points for the run on screen (its Clan
+// members tab, or — the epic events — its result in the journal), the table
+// is that ranking: every member the game ranked, best first, each with the
+// chests they collected in the run; then members with chests but no points.
+// Chests were the only proof of taking part before the game's own numbers
+// were read. Members with neither are the "did not participate" fold.
+
+function combinedRows(players, standings) {
+  const byMember = new Map(players.filter((p) => p.memberId != null).map((p) => [p.memberId, p]));
+  const used = new Set();
+  const rows = [];
+  for (const s of standings) {
+    const p = s.memberId != null ? byMember.get(s.memberId) : undefined;
+    if (!(s.points > 0) && !p) continue;
+    if (p) used.add(p.memberId);
+    rows.push({
+      memberId: s.memberId ?? null,
+      memberName: s.name || p?.memberName || '',
+      counts: p?.counts || {},
+      breakdown: p?.breakdown || null,
+      _ctotal: p?._ctotal || 0,
+      game: s,
+    });
+  }
+  for (const p of players) if (!used.has(p.memberId)) rows.push({ ...p, game: null });
+  return rows;
+}
+
+/** The combined rows in the current sort: Points (and Rank) by the game's points, chests by count. */
+function sortedCombined(rows, columns) {
+  const { key, dir } = sort;
+  const mul = dir === 'asc' ? 1 : -1;
+  const colKey = key.startsWith('col:') ? key.slice(4) : null;
+  const colValid = colKey !== null && columns.some((c) => c.key === colKey);
+  const pts = (r) => r.game?.points || 0;
+  return [...rows].sort((a, b) => {
+    if (key === 'name') return (a.memberName || '').localeCompare(b.memberName || '') * mul;
+    let av;
+    let bv;
+    // Rank ascending is the best first: the most points.
+    let m = mul;
+    if (colValid) { av = a.counts[colKey] || 0; bv = b.counts[colKey] || 0; }
+    else if (key === 'total') { av = a._ctotal; bv = b._ctotal; }
+    else { av = pts(a); bv = pts(b); if (key === 'rank') m = -mul; }
+    if (av !== bv) return (av < bv ? -1 : 1) * m;
+    return (pts(b) - pts(a)) || (b._ctotal - a._ctotal);
+  });
+}
+
 // Tooltip text for an aggregated column's cell — "Minor Omen: 2 · Major Omen: 3
 // · Epic Omen: 1", in the column's declared part order. Returns '' for
 // single-chest columns or when this player has no split for it.
@@ -668,6 +720,15 @@ function paint() {
   // "total" sort, and the Avg/Participant summary).
   players.forEach((p) => { p._ctotal = p.countableChests || 0; });
   const ranked = rankPlayers(players);
+  // One run on screen and the game's own points for it: one table — the
+  // game's ranking with each member's chests beside it (combinedRows), no
+  // separate standings card and none of the site's chest points.
+  const hasScores = SCORES_EVENT_KEYS.has(currentEventKey);
+  const win = periodWindow();
+  const gameRows = asList(gameStandings?.standings);
+  const gameRun = !hasScores && win.from && win.to && gameStandings?.run && gameRows.some((r) => r.points > 0)
+    ? gameStandings.run : null;
+  const merged = gameRun ? combinedRows(ranked, gameRows) : null;
   const th = (key, labelHtml, className = '', title = '') => sortableThHtml({
     key, labelHtml, sortState: sort, title,
     className: [className, sort.key === key ? 'is-sorted' : ''].filter(Boolean).join(' '),
@@ -675,7 +736,7 @@ function paint() {
   const countableCols = matrixColumns.filter((c) => c.countInTotal !== false);
   const totalTitle = t('Sum of: {columns}', { columns: countableCols.map((c) => tGame(c.label)).join(', ') || '—' });
 
-  const all = sortedForDisplay(ranked, matrixColumns);
+  const all = merged ? sortedCombined(merged, matrixColumns) : sortedForDisplay(ranked, matrixColumns);
   const total = all.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (page > totalPages) page = totalPages;
@@ -789,8 +850,8 @@ function paint() {
       ${vaultsCard}
       ${goldPassCard}
       ${stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString())}
-      ${stat(t('Participants'), (cache.uniqueParticipants || 0).toLocaleString())}
-      ${stat(t('Total Points'), (cache.totalPoints || 0).toLocaleString())}
+      ${stat(t('Participants'), (merged ? merged.length : (cache.uniqueParticipants || 0)).toLocaleString())}
+      ${stat(t('Total Points'), (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString())}
       ${stat(t('Avg / Participant'), avgPer.toLocaleString())}
     </div>`;
 
@@ -822,7 +883,19 @@ function paint() {
   }
 
   // ── per-player matrix ──
-  const colGroup = `<colgroup>
+  // Merged (gameRun): Rank, Player, the game's Points, Place (a run read from
+  // the journal), the change against the run before (once the run is over),
+  // then the chests and their total.
+  const showPlace = !!gameRun?.fromJournal;
+  const showChange = !!gameRun && showsRunChange(gameRun);
+  const colGroup = merged
+    ? `<colgroup>
+    <col class="col-caret"><col class="col-rank"><col class="col-member">
+    <col class="col-gpoints">${showPlace ? '<col class="col-place">' : ''}${showChange ? '<col class="col-change">' : ''}
+    ${matrixColumns.map(() => '<col class="col-num">').join('')}
+    <col class="col-num">
+  </colgroup>`
+    : `<colgroup>
     <col class="col-caret"><col class="col-rank"><col class="col-member">
     ${matrixColumns.map(() => '<col class="col-num">').join('')}
     ${showEssence ? '<col class="col-num">' : ''}
@@ -849,12 +922,11 @@ function paint() {
     ? th('essence', t('Essence'), 'num', t('{resource} donated (from Resources) — informational, not counted in Points', { resource: tGame('Omen Essence') }))
     : '';
 
-  const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0);
-  const body = pageRows.length === 0
-    ? `<tr><td colspan="${colspan}" class="empty-state-cell">${t('No participation in this timeframe.')}</td></tr>`
-    : pageRows
-        .map((row) => {
-          const cells = matrixColumns
+  const colspan = merged
+    ? matrixColumns.length + 5 + (showPlace ? 1 : 0) + (showChange ? 1 : 0)
+    : matrixColumns.length + 5 + (showEssence ? 1 : 0);
+  // One member's chest cells, a column each.
+  const cellsFor = (row) => matrixColumns
             .map((c) => {
               const v = row.counts[c.key] || 0;
               // Unmarked: on mobile these per-chest-type columns are exactly
@@ -878,6 +950,33 @@ function paint() {
               return `<td data-label="${esc(tGame(c.label))}" class="col-num">${cell}</td>`;
             })
             .join('');
+  const none = '<span class="events-zero">—</span>';
+  const nameHtml = (row) => nameWithGoldPassHtml(
+    row.memberId != null ? memberLink(row.memberId, row.memberName) : esc(playerName(row.memberName) || t('Unknown player')),
+    goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle,
+  );
+  // A row of the game's ranking: its points, place and change, then the chests.
+  const mergedRowHtml = (row) => {
+    const g = row.game;
+    const scored = (g?.points || 0) > 0;
+    const place = scored ? placeText(g) : '';
+    const change = scored && showChange ? runChangeHtml(g, gameRun) : '';
+    const sub = [place ? esc(place) : '', change, esc(tn(row._ctotal || 0, '{n} chest', '{n} chests'))].filter(Boolean).join(' · ');
+    // Only a member on the roster opens the chest drill-down.
+    const drill = row.memberId != null;
+    return `<tr class="${drill ? 'events-row' : ''}${youRowClass({ memberId: row.memberId })}"${drill ? ` data-member-id="${row.memberId}" data-member-name="${esc(row.memberName)}"` : ''}>
+            <td class="caret-col" data-role="hidden">${drill ? '<span class="caret">▸</span>' : ''}</td>
+            <td data-label="${t('Rank')}" data-role="lead">${scored && g.rank ? `<span class="rank rank-${g.rank}">#${g.rank}</span>` : none}</td>
+            <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameHtml(row)}</span><span class="mrow-sub">${sub}</span></td>
+            <td data-label="${t('Points')}" class="col-num" data-role="metric">${scored ? g.points.toLocaleString() : none}</td>
+            ${showPlace ? `<td data-label="${t('Place')}" class="col-num" data-role="hidden">${place ? esc(place) : none}</td>` : ''}
+            ${showChange ? `<td data-label="${t('Change')}" class="col-num" data-role="hidden">${change || none}</td>` : ''}
+            ${cellsFor(row)}
+            <td data-label="${t('Chests')}" class="col-num">${row._ctotal ? row._ctotal.toLocaleString() : none}</td>
+          </tr>`;
+  };
+  const classicRowHtml = (row) => {
+          const cells = cellsFor(row);
           let essenceCell = '';
           if (showEssence) {
             const ev = essenceByMember.get(row.memberId) || 0;
@@ -894,8 +993,10 @@ function paint() {
             <td data-label="${t('Total')}" class="col-num" data-role="hidden">${(row._ctotal || 0).toLocaleString()}</td>
             <td data-label="${t('Points')}" class="col-num" data-role="metric">${(row.countablePoints || 0).toLocaleString()}</td>
           </tr>`;
-        })
-        .join('');
+  };
+  const body = pageRows.length === 0
+    ? `<tr><td colspan="${colspan}" class="empty-state-cell">${t('No participation in this timeframe.')}</td></tr>`
+    : pageRows.map((row) => (merged ? mergedRowHtml(row) : classicRowHtml(row))).join('');
 
   const pagination = total > PAGE_SIZE
     ? `<div class="pagination">
@@ -906,7 +1007,7 @@ function paint() {
     : '';
 
   // ── did-not-participate: active members with no chests in this event/window ──
-  const participantIds = new Set(players.map((p) => p.memberId));
+  const participantIds = new Set((merged || players).map((p) => p.memberId));
   const nonParticipants = activeMembers.filter((m) => !participantIds.has(m.id));
   const npBody = nonParticipants.length
     ? `<div class="events-np-list">${nonParticipants
@@ -925,18 +1026,21 @@ function paint() {
     ${eventSeriesCardHtml()}
     ${levelCardHtml}
     <section class="ev-section" aria-labelledby="ev-players-title">
-      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: cache.uniqueParticipants || 0 })}</h2>
+      <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: merged ? merged.length : (cache.uniqueParticipants || 0) })}</h2>
+      ${merged ? `<p class="ui-sub">${runStatusHtml(gameRun)} · <span title="${esc(formatDate(gameRun.readAt))}">${esc(t('Read {time}', { time: formatRelativeTime(gameRun.readAt) }))}</span></p>
+      <p class="ui-copy">${esc(rankingCopy(gameRun))}</p>` : ''}
       <div class="ui-table-card">
-        <table class="table-responsive ui-table events-table">
+        <table class="table-responsive ui-table events-table${merged ? ' is-ranked' : ''}">
           ${colGroup}
           <thead><tr>
             <th class="caret-col"></th>
             ${th('rank', t('Rank'))}
             ${th('name', t('Player'))}
+            ${merged ? `${th('points', t('Points'), 'num')}${showPlace ? `<th scope="col" class="num">${t('Place')}</th>` : ''}${showChange ? `<th scope="col" class="num">${t('Change')}</th>` : ''}` : ''}
             ${headCols}
-            ${essenceHead}
+            ${merged ? th('total', t('Chests'), 'num', totalTitle) : `${essenceHead}
             ${th('total', t('Total'), 'num', totalTitle)}
-            ${th('points', t('Points'), 'num')}
+            ${th('points', t('Points'), 'num')}`}
           </tr></thead>
           <tbody>${body}</tbody>
         </table>
@@ -948,7 +1052,6 @@ function paint() {
   // Events with their own scores split the page: Scores (the card plus Ancients'
   // "Below target") and Participants (everything chest-based), one choice of
   // two — the kit's segmented control — so neither has to be scrolled past.
-  const hasScores = SCORES_EVENT_KEYS.has(currentEventKey);
   // The scores card is the game's per-summon / per-day view of the run
   // (data/event-scores.ts), so a scores event has no separate game card.
   const hasVaults = currentEventKey === VAULTS_EVENT_KEY;
@@ -971,7 +1074,7 @@ function paint() {
       <div class="ev-panel" data-ev-panel="participants"${eventsView === 'participants' ? '' : ' hidden'}>${participantsHtml}</div>
       ${hasVaults ? `<div class="ev-panel ev-vaults" data-ev-panel="vaults"${eventsView === 'vaults' ? '' : ' hidden'}></div>` : ''}
       ${hasVaults ? `<div class="ev-panel ev-hits" data-ev-panel="hits"${eventsView === 'hits' ? '' : ' hidden'}></div>` : ''}`
-    : `<div class="game-standings-mount"></div>${participantsHtml}`;
+    : `${merged ? '' : '<div class="game-standings-mount"></div>'}${participantsHtml}`;
 
   // The event's own name and line, with the timeframe control beside them;
   // the page title above stays the shell's ("Events").
@@ -992,7 +1095,9 @@ function paint() {
   centreCurrentTab(el);
   wire(el);
   wireViews(el);
-  if (!hasScores) mountGameStandings(el.querySelector('.game-standings-mount'), gameStandings);
+  // Not merged (All time, or a window the game has no points for): the newest
+  // run's standings card, while it has points — a run of zeros says nothing.
+  if (!hasScores && !merged && gameRows.some((r) => r.points > 0)) mountGameStandings(el.querySelector('.game-standings-mount'), gameStandings);
   if (hasVaults) mountVaults(el.querySelector('.ev-vaults'), { data: vaultsData, members: activeMembers, to: periodWindow().to });
   if (hasVaults) mountHits(el.querySelector('.ev-hits'), { data: hitsData, members: activeMembers, to: periodWindow().to });
   if (hasScores) {

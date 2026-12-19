@@ -1529,11 +1529,19 @@ its type); Olympus's overall ranking keeps the code `multistage` and each stage
 is its own event by title (`multistage.trial-of-the-chimera`), since they share
 it.
 
-Shown: a "Standings from the game" card on the event's page (the run the
-selected timeframe covers) for events without a scores card — Ancients,
-Olympus, Ragnarok and Dark Omens show their per-summon / per-day table
-instead ([tinman-scores.md](tinman-scores.md); pasting was removed Nov 25
-2026) — and **Events → In-game rankings** (Nov 24 2026; one tile per event had grown to
+Shown: on an event's tab without a scores card (Ancients, Olympus, Ragnarok
+and Dark Omens show their per-summon / per-day table instead,
+[tinman-scores.md](tinman-scores.md); pasting was removed Nov 25 2026), **the
+participants table is the game's ranking** when one run is on screen and the
+game has points for it (Dec 19 2026, user: chests were only ever the proof of
+taking part): Rank, Player, the event's Points, Place (a run read from the
+journal, [below](#tournament-results)), the change against the event's run
+before (once the run is over; `previousRunPoints`), then the chest columns and
+their count — none of the site's chest points; members with chests but no
+points after, members with neither in the "did not participate" fold
+(events.js `combinedRows`). Otherwise (All time, a live epic run, Citadels) the
+chest table as before, under a "Standings from the game" card while that run
+has points — and **Events → In-game rankings** (Nov 24 2026; one tile per event had grown to
 ~40 a clan after a week). Three addresses: `#events/in-game` is a Week/Day
 window (the kit scrubber) — live now, the short rotating tournaments (runs
 under 12 h, `isShortRun`: War Tools, Battle Training…) folded one row per
@@ -1715,6 +1723,67 @@ DARK OMENS through readEventStandings (230002) and readOlympusMatchup
 (`talents: false`), Spoils of Dread and Restoration of Balance as
 matchup-ranked runs (isMatchupRankedRun), Spoils' base standings from 210200
 (`damageOf`).
+
+### Tournament results
+
+The epic events' points (v160, Dec 19 2026).
+
+The epic events — Doomsday, Hellforge, Armageddon, Shadow Invasion, Arachne's
+Swarm (type 1007) — answer their Clan members tab (38003) with **every member
+at 0**, and their Ranking tab (24003) is a top 100 of every kingdom. They are
+personal rankings split into **divisions, one per kingdom** (T44 f8
+`usersRewards`, f9 `divisions` with `IsCurrentRealm(1054…1080)`), where
+Ragnarök and Rise of the Ancients have `clansRewards` and a working Clan
+members tab.
+
+When a tournament ends, the game writes its result into the journal of the
+players it concerns (T44 f10 `journal_users_result_titles`: "The Doomsday
+tournament is over. Here are the best fighters from division I!") — recorded
+Dec 19 2026 from taulen's journal
+([tournament-results.ts](../src/game-protocol/tournament-results.ts)):
+
+- **The entry**, type `global_tournament_user_result`:
+  `["global_tournament_user_result", null, [type, run], flag]` (flag 0; 1 for
+  Rise of the Ancients, not decoded). The row's 9th field is its one journal
+  item's id (`JournalEntry.itemId`). Written a minute after the run's end
+  (Doomsday [1007, 15]: ended 17:00:00, entry 17:00:53). Rotating tournaments
+  ([1015, n]) and Rise of the Ancients get one too; `global_tournament_clan_result`
+  is the clan ranking's, not read.
+- **The item** (`2663587727 [entryId, [itemId]]`, as a battle's strike log):
+  `["global_tournament_user_result", [type, run], 0, [division…]]`, division =
+  `[division, subdivision, [[[playerId], points]…], rewardTier…]` — **every
+  player who scored, best first**, not the top 100 the game's window shows.
+  Hellforge had 27 divisions (kingdoms 1054–1080); SK7's (1071) held 384
+  players, Doomsday's 601. A member's place is their row's index + 1: DragonFly
+  #31 of 384 with 24,763,113, RAINKILLER #40, taulen #107 — exactly what other
+  tools show. Ties keep the game's order.
+
+Read by the scanner account's journal sweep
+([clan-announcements.ts](../src/scheduler/clan-announcements.ts) →
+[event-results.ts](../src/scheduler/event-results.ts)), on its session: an
+entry is read when the scans saw its run (type + run, ended at most 6 h before
+the entry) and **nobody has points in the run's standings** — so a run whose
+Clan members tab worked is never fetched — and not read before. Then our
+players' lines (the run's Clan members roster, else the clan's players now)
+are stored (`game_event_results`: points, place, division, division size;
+`game_event_result_reads`: one per run) and become the run's standings: points,
+rank among the clan, rank 0 for a member who didn't play. The division(s) our
+players were in are archived raw (`event_result`). v160 cleared
+`clan_journal_reads`, so the sweep re-read the last 90 days once for the runs
+read since Nov 17.
+
+Open: whether a scanner account that didn't play gets the entry (taulen's
+journal had it for events taulen played). The sweep's note says how many it
+read ("tournament results: N read").
+
+Shown on the event's tab (above) and Events → In-game rankings (`?run=`):
+the clan rank, points, **place of the division** ("#31 of 384"), the change
+against the event's run before (the newest earlier one with points, in
+percent; "Not in the run before"), and the members who didn't play, folded
+(`GET /api/game/events/standings`: `run.fromJournal`, `run.previousRun`, per
+row `place`, `of`, `previousRunPoints`). Hellforge's tab was "Hell Forge"
+(the feed's spelling, kept in `calendarNames`); it is the game's "Hellforge"
+since, so its runs map onto it.
 
 ## Names (static data)
 

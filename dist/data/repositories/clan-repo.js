@@ -713,6 +713,9 @@ function deleteClan(id) {
         db.prepare('DELETE FROM game_event_reads WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM game_event_standing_history WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM game_event_standings WHERE clan_id = ?').run(id);
+        // Tournament results from the journal (v160).
+        db.prepare('DELETE FROM game_event_results WHERE clan_id = ?').run(id);
+        db.prepare('DELETE FROM game_event_result_reads WHERE clan_id = ?').run(id);
         db.prepare('DELETE FROM game_event_runs WHERE clan_id = ?').run(id);
         // The scanner account (v118).
         db.prepare('DELETE FROM clan_scan_accounts WHERE clan_id = ?').run(id);

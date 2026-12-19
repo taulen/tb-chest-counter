@@ -136,6 +136,9 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'game_event_matchup_clans.clan_id',
     'game_event_matchups.clan_id',
     'game_event_reads.clan_id',
+    // Tournament results from the journal (v160).
+    'game_event_result_reads.clan_id',
+    'game_event_results.clan_id',
     'game_event_runs.clan_id',
     'game_event_standing_history.clan_id',
     'game_event_standings.clan_id',
@@ -512,6 +515,12 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
   db.prepare(
     `INSERT INTO game_event_reads (clan_id, event_type, run, occurrence, read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id) VALUES (?, 1024, 1, 242, ?, 'poll', 99, 52586600, 1, 1, 2, 1, 6130)`,
   ).run(clanId, now);
+  db.prepare(
+    `INSERT INTO game_event_result_reads (clan_id, event_type, run, occurrence, entry_id, entry_at, players, read_at) VALUES (?, 1007, 19, 99, 'a2b64e53-b2f1-4ee9-8011-2a8efcf665ee', 1797699660, 1, ?)`,
+  ).run(clanId, now);
+  db.prepare(
+    `INSERT INTO game_event_results (clan_id, event_type, run, occurrence, player_id, points, place, division, division_size) VALUES (?, 1007, 19, 99, 1, 24763113, 31, 18, 384)`,
+  ).run(clanId);
   db.prepare(
     `INSERT INTO game_event_matchups (clan_id, event_type, run, occurrence, group_id, reward_min_points, read_at) VALUES (?, 1032, 1, 23, 590, 600000, ?)`,
   ).run(clanId, now);

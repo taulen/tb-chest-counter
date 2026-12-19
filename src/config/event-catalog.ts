@@ -420,14 +420,16 @@ export const EVENT_CATALOG: EventDefinition[] = [
   },
   {
     key: 'hell-forge',
-    name: 'Hell Forge',
+    name: 'Hellforge',
     order: 7,
-    description: "Hell Forge — Hell's Blacksmith's chests from Epic Inferno squads.",
+    description: "Hellforge — Hell's Blacksmith's chests from Epic Inferno squads.",
     columnMode: 'chest',
     showLevelCard: false,
     // Two days ("Day 1/2", "Day 2/2"), every 24 days. The Epic Inferno squad
     // also drops Fire Hydra Chests, but those come on other days too, so only
     // the Blacksmith's chest marks the event.
+    // The game's name is "Hellforge" (its runs map by it, event-mapping.ts);
+    // the tbclanportal feed writes "Hell Forge".
     calendarNames: ['Hell Forge'],
     rules: [{ chestName: "Hell's Blacksmith's chest", label: "Hell's Blacksmith" }],
   },

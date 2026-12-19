@@ -3399,6 +3399,51 @@ const MIGRATIONS = [
             add('last_epic_post_error', "TEXT NOT NULL DEFAULT ''");
         },
     },
+    {
+        // Tournament results from the journal (Dec 19 2026, event-result-repo.ts,
+        // docs/game-protocol.md#tournament-results):
+        // the epic events (Doomsday, Hellforge, Armageddon, Shadow Invasion,
+        // Arachne's Swarm) answer their Clan members tab with every member at 0;
+        // their points and each member's place in the division are in the result
+        // the game writes into the journal when the run ends.
+        //   game_event_result_reads  one row per run read: the journal entry, its
+        //                            time, how many of our players it ranked.
+        //   game_event_results       our players' lines: points, place, division,
+        //                            division size ("#31 of 384").
+        // The journal sweep starts over (clan_journal_reads cleared) so the results
+        // already in the scanner accounts' journals are read: announcements are
+        // keyed by entry id, so re-reading them adds nothing.
+        // Replay-safe: IF NOT EXISTS; clearing the sweep again only re-reads.
+        version: 160,
+        run: (database) => {
+            database.exec(`
+        CREATE TABLE IF NOT EXISTS game_event_result_reads (
+          clan_id INTEGER NOT NULL REFERENCES clans(id),
+          event_type INTEGER NOT NULL,
+          run INTEGER NOT NULL,
+          occurrence INTEGER NOT NULL,
+          entry_id TEXT NOT NULL,
+          entry_at INTEGER NOT NULL,
+          players INTEGER NOT NULL,
+          read_at TEXT NOT NULL,
+          PRIMARY KEY (clan_id, event_type, run, occurrence)
+        );
+        CREATE TABLE IF NOT EXISTS game_event_results (
+          clan_id INTEGER NOT NULL REFERENCES clans(id),
+          event_type INTEGER NOT NULL,
+          run INTEGER NOT NULL,
+          occurrence INTEGER NOT NULL,
+          player_id INTEGER NOT NULL,
+          points INTEGER NOT NULL,
+          place INTEGER NOT NULL,
+          division INTEGER NOT NULL,
+          division_size INTEGER NOT NULL,
+          PRIMARY KEY (clan_id, event_type, run, occurrence, player_id)
+        );
+        UPDATE clan_journal_reads SET stop_cursor = NULL, resume_cursor = NULL, sweep_top = NULL, checked_at = NULL;
+      `);
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

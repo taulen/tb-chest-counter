@@ -51,7 +51,7 @@ function liveBadgeHtml() {
   return `<span class="game-run-badge is-live"><span aria-hidden="true">●</span> ${esc(t('Live now'))}</span>`;
 }
 
-function runStatusHtml(run) {
+export function runStatusHtml(run) {
   if (run.live) {
     return `${liveBadgeHtml()}${run.endsAt ? ` <span class="muted-copy">${esc(t('Ends {date}', { date: formatDate(run.endsAt).slice(0, 16) }))}</span>` : ''}`;
   }
@@ -68,7 +68,79 @@ function paginationHtml(page, pages, count) {
     </div>`;
 }
 
-function standingsTableHtml(rows, page) {
+// ─── A run read from the journal (the epic events) ──────────────────────────
+// Its points are the game's own ranking when the run ended: each member's
+// place among every player of their division, and the change against the
+// event's run before, instead of a change between reads. The place and the
+// run-to-run change are also the event tabs' (events.js: one table of the
+// game's ranking with each member's chests).
+
+/** "#31 of 384": the member's place in their division. */
+export function placeText(row) {
+  return row.place ? t('#{place} of {n}', { place: row.place, n: Number(row.of).toLocaleString() }) : '';
+}
+
+/** Whether a run is compared with its run before: one there is, and the run is over (a live one is still counting). */
+export function showsRunChange(run) {
+  return !!run.previousRun && !run.live;
+}
+
+/** The change against the event's run before, in percent, or why there is none. */
+export function runChangeHtml(row, run) {
+  if (!showsRunChange(run)) return '';
+  const was = row.previousRunPoints;
+  if (!was) return `<span class="muted-copy">${esc(t('Not in the run before'))}</span>`;
+  const pct = Math.round(((row.points - was) / was) * 100);
+  const title = ` title="${esc(t('{points} in the run before', { points: Number(was).toLocaleString() }))}"`;
+  if (!pct) return `<span class="muted-copy"${title}>±0%</span>`;
+  return `<span class="${pct > 0 ? 'progress-up' : 'progress-down'}"${title}>${pct > 0 ? '▲ +' : '▼ '}${Math.abs(pct).toLocaleString()}%</span>`;
+}
+
+function journalTableHtml(rows, page, run) {
+  const none = '<span class="muted-copy">—</span>';
+  const played = rows.filter((r) => r.rank);
+  const idle = rows.filter((r) => !r.rank);
+  const pages = Math.max(1, Math.ceil(played.length / PAGE_SIZE));
+  const p = Math.min(Math.max(1, page), pages);
+  const body = played.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE).map((r) => {
+    const place = placeText(r);
+    const change = runChangeHtml(r, run);
+    const sub = [place ? esc(place) : '', change].filter(Boolean).join(' · ');
+    return `<tr${youRowAttr({ memberId: r.memberId, playerId: r.playerId })}>
+      <td data-label="${t('Rank')}" data-role="lead"><span class="rank rank-${r.rank}">#${r.rank}</span></td>
+      <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${whoCell(r)}</span>${sub ? `<span class="mrow-sub">${sub}</span>` : ''}</td>
+      <td data-label="${t('Points')}" class="num" data-role="metric">${Number(r.points).toLocaleString()}</td>
+      <td data-label="${t('Place')}" class="num" data-role="hidden">${place ? esc(place) : none}</td>
+      <td data-label="${t('Change')}" class="num" data-role="hidden">${change || none}</td>
+    </tr>`;
+  }).join('');
+  const table = played.length
+    ? `<div class="ui-table-card">
+        <table class="table-responsive ui-table game-standings-table is-journal">
+          <colgroup><col class="col-rank"><col><col class="col-points"><col class="col-place"><col class="col-change"></colgroup>
+          <thead><tr>
+            <th scope="col">${t('Rank')}</th><th scope="col">${t('Member')}</th>
+            <th scope="col" class="num">${t('Points')}</th><th scope="col" class="num">${t('Place')}</th>
+            <th scope="col" class="num">${t('Change')}</th>
+          </tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+        ${paginationHtml(p, pages, tn(played.length, '{n} member played', '{n} members played', { n: played.length }))}
+      </div>`
+    : emptyHtml(t('Nobody in the clan played this run.'));
+  const idleFold = idle.length
+    ? foldHtml({
+      key: 'game-standings-idle',
+      title: `${esc(t('Did not play'))}<span class="gr-fold-n">${esc(idle.length.toLocaleString())}</span>`,
+      body: `<p class="ui-copy gs-idle">${idle.map((r) => `<span class="gs-idle-name">${whoCell(r)}</span>`).join(', ')}</p>`,
+      inset: true,
+    })
+    : '';
+  return `${table}${idleFold}`;
+}
+
+function standingsTableHtml(rows, page, run = null) {
+  if (run?.fromJournal) return journalTableHtml(rows, page, run);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const p = Math.min(Math.max(1, page), pages);
   const slice = rows.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
@@ -94,8 +166,26 @@ function standingsTableHtml(rows, page) {
     </div>`;
 }
 
+/** A run read from the journal: where its points come from, and what its change is against. */
+function journalCopy(run) {
+  const copy = t("The game's own ranking when the event ended, read from its journal: points and each member's place among every player of their division — the whole ranking, not only the top 100 the game shows.");
+  return showsRunChange(run) && run.previousRun.startsAt
+    ? `${copy} ${t('The change is against the run of {date}.', { date: formatDateShort(run.previousRun.startsAt) })}`
+    : copy;
+}
+
+/** An event tab's table (events.js): what it is ranked on, and what its change is against. */
+export function rankingCopy(run) {
+  if (run.fromJournal) return journalCopy(run);
+  const copy = t("Ranked on the event's own points: the event window's Clan members tab, read from the game every scan.");
+  return showsRunChange(run) && run.previousRun.startsAt
+    ? `${copy} ${t('The change is against the run of {date}.', { date: formatDateShort(run.previousRun.startsAt) })}`
+    : copy;
+}
+
 /** What the standings are: the Clan members tab, or (a run ranked across its matchup) our members' places in the Ranking tab. */
 function standingsCopy(run) {
+  if (run.fromJournal) return journalCopy(run);
   return run.matchupRanked
     ? t("The event window's Ranking tab, read from the game every scan: our members' official places among every clan of the matchup. Members outside its top 100 have no rank.")
     : t("The event window's Clan members tab, read from the game every scan. The change is since the read before the points last moved.");
@@ -116,7 +206,7 @@ export function mountGameStandings(el, data) {
         </div>
         <p class="ui-sub">${esc(tGame(run.title || ''))} · ${runStatusHtml(run)}</p>
         <p class="ui-copy">${esc(standingsCopy(run))}</p>
-        ${standingsTableHtml(standings, page)}
+        ${standingsTableHtml(standings, page, run)}
       </section>`;
     el.querySelectorAll('[data-gs-page]').forEach((b) => b.addEventListener('click', () => {
       page = Number(b.dataset.gsPage) || 1;
@@ -446,7 +536,7 @@ async function renderRunView(el, key) {
           ${status ? `<p class="ui-sub">${status}</p>` : ''}
           <div class="gr-links">${links}</div>
           <p class="ui-copy">${esc(standingsCopy(run))}</p>
-          ${standingsTableHtml(standings, page)}
+          ${standingsTableHtml(standings, page, run)}
         </section>
       </div>`;
     wirePicker(el);

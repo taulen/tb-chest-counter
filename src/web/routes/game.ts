@@ -72,6 +72,7 @@ import {
   eventGroupKey, getEventRun, getEventStandings, groupEventRuns, isShortRun, listableEventRuns, listEventRuns, summarizeEventRuns,
   type StoredEventRun,
 } from '../../data/repositories/game-event-repo.js';
+import { getEventResults, runHasPoints } from '../../data/repositories/event-result-repo.js';
 import { heroLevelView } from '../../game-protocol/hero-levels.js';
 import { hallOfFameView } from '../../game-protocol/factions.js';
 import { dragonView } from '../../game-protocol/dragon.js';
@@ -514,16 +515,38 @@ export function createGameRouter(): Router {
     }
     const standings = getEventStandings(clanId, run);
     const names = playerNames(clanId, standings.map((s) => s.playerId));
+    // Every run: each member's points in the event's run before — the newest
+    // earlier one with points — for the change from one run to the next (the
+    // event tabs). A run whose points came from its result in the journal (the
+    // epic events) also gives each member's place in their division; it has no
+    // change between reads (there was only the one).
+    const results = getEventResults(clanId, run);
+    const key = eventGroupKey(run);
+    const startedAt = run.startsAt ?? 0;
+    const before = listEventRuns(clanId)
+      .find((r) => eventGroupKey(r) === key && (r.startsAt ?? 0) < startedAt && runHasPoints(clanId, r)) ?? null;
+    const beforePoints = before ? new Map(getEventStandings(clanId, before).map((s) => [s.playerId, s.points])) : null;
     res.json({
-      run: eventRunApi(run, nowSec),
-      standings: standings.map((s) => ({
-        // 0 = no rank (outside a matchup-ranked run's top 100).
-        rank: s.rank || null,
-        points: s.points,
-        previousPoints: s.previousPoints,
-        changedAt: s.changedAt,
-        ...names.get(s.playerId),
-      })),
+      run: {
+        ...eventRunApi(run, nowSec),
+        fromJournal: !!results,
+        previousRun: before ? { startsAt: before.startsAt ? new Date(before.startsAt * 1000).toISOString() : null } : null,
+      },
+      standings: standings.map((s) => {
+        const line = results?.lines.get(s.playerId);
+        const was = beforePoints?.get(s.playerId) ?? 0;
+        return {
+          // 0 = no rank (outside a matchup-ranked run's top 100; didn't play an event read from the journal).
+          rank: s.rank || null,
+          points: s.points,
+          previousPoints: results ? null : s.previousPoints,
+          changedAt: results ? null : s.changedAt,
+          ...(results ? { place: line?.place ?? null, of: line?.divisionSize ?? null } : {}),
+          // null: not in the run before (or no run before to compare with).
+          previousRunPoints: beforePoints && was > 0 ? was : null,
+          ...names.get(s.playerId),
+        };
+      }),
     });
   });
 

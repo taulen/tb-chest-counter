@@ -791,6 +791,16 @@
   },
   {
     "type": "table",
+    "name": "game_event_result_reads",
+    "sql": "CREATE TABLE game_event_result_reads ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, entry_id TEXT NOT NULL, entry_at INTEGER NOT NULL, players INTEGER NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY (clan_id, event_type, run, occurrence) )"
+  },
+  {
+    "type": "table",
+    "name": "game_event_results",
+    "sql": "CREATE TABLE game_event_results ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, player_id INTEGER NOT NULL, points INTEGER NOT NULL, place INTEGER NOT NULL, division INTEGER NOT NULL, division_size INTEGER NOT NULL, PRIMARY KEY (clan_id, event_type, run, occurrence, player_id) )"
+  },
+  {
+    "type": "table",
     "name": "game_event_runs",
     "sql": "CREATE TABLE game_event_runs ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', starts_at INTEGER, ends_at INTEGER, first_seen TEXT NOT NULL, last_read TEXT NOT NULL, PRIMARY KEY (clan_id, event_type, run, occurrence) )"
   },

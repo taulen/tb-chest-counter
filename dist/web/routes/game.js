@@ -42,6 +42,7 @@ const equipment_js_1 = require("../../game-protocol/equipment.js");
 const event_mapping_js_1 = require("../../game-protocol/event-mapping.js");
 const olympus_js_1 = require("../../game-protocol/olympus.js");
 const game_event_repo_js_1 = require("../../data/repositories/game-event-repo.js");
+const event_result_repo_js_1 = require("../../data/repositories/event-result-repo.js");
 const hero_levels_js_1 = require("../../game-protocol/hero-levels.js");
 const factions_js_1 = require("../../game-protocol/factions.js");
 const dragon_js_1 = require("../../game-protocol/dragon.js");
@@ -475,16 +476,38 @@ function createGameRouter() {
         }
         const standings = (0, game_event_repo_js_1.getEventStandings)(clanId, run);
         const names = playerNames(clanId, standings.map((s) => s.playerId));
+        // Every run: each member's points in the event's run before — the newest
+        // earlier one with points — for the change from one run to the next (the
+        // event tabs). A run whose points came from its result in the journal (the
+        // epic events) also gives each member's place in their division; it has no
+        // change between reads (there was only the one).
+        const results = (0, event_result_repo_js_1.getEventResults)(clanId, run);
+        const key = (0, game_event_repo_js_1.eventGroupKey)(run);
+        const startedAt = run.startsAt ?? 0;
+        const before = (0, game_event_repo_js_1.listEventRuns)(clanId)
+            .find((r) => (0, game_event_repo_js_1.eventGroupKey)(r) === key && (r.startsAt ?? 0) < startedAt && (0, event_result_repo_js_1.runHasPoints)(clanId, r)) ?? null;
+        const beforePoints = before ? new Map((0, game_event_repo_js_1.getEventStandings)(clanId, before).map((s) => [s.playerId, s.points])) : null;
         res.json({
-            run: eventRunApi(run, nowSec),
-            standings: standings.map((s) => ({
-                // 0 = no rank (outside a matchup-ranked run's top 100).
-                rank: s.rank || null,
-                points: s.points,
-                previousPoints: s.previousPoints,
-                changedAt: s.changedAt,
-                ...names.get(s.playerId),
-            })),
+            run: {
+                ...eventRunApi(run, nowSec),
+                fromJournal: !!results,
+                previousRun: before ? { startsAt: before.startsAt ? new Date(before.startsAt * 1000).toISOString() : null } : null,
+            },
+            standings: standings.map((s) => {
+                const line = results?.lines.get(s.playerId);
+                const was = beforePoints?.get(s.playerId) ?? 0;
+                return {
+                    // 0 = no rank (outside a matchup-ranked run's top 100; didn't play an event read from the journal).
+                    rank: s.rank || null,
+                    points: s.points,
+                    previousPoints: results ? null : s.previousPoints,
+                    changedAt: results ? null : s.changedAt,
+                    ...(results ? { place: line?.place ?? null, of: line?.divisionSize ?? null } : {}),
+                    // null: not in the run before (or no run before to compare with).
+                    previousRunPoints: beforePoints && was > 0 ? was : null,
+                    ...names.get(s.playerId),
+                };
+            }),
         });
     });
     /**

@@ -21,7 +21,10 @@
  *                                     opened realm 1071's, Nov 27 2026).
  *   2663587727  [entryId, [itemId]]   journal items by id → {itemId: [bin]}.
  *                                     A battle's strike log is one: its id is
- *                                     in the report (battle-report.ts).
+ *                                     in the report (battle-report.ts). So is
+ *                                     a tournament result's whole ranking:
+ *                                     its id is the entry row's 9th field
+ *                                     (tournament-results.ts).
  *   1778507014  [category, cursor,    the account's OWN journal, newest first →
  *                0, false, limit,     [[entry…], 0]; entry = [entryId, unix
  *                null]                seconds, cursor, type, [bin], read, …].
@@ -194,7 +197,7 @@ export async function fetchSharedEntry(session: JournalSession, entryId: string)
 }
 
 /** One journal item (a battle's strike log) by id, or null when the reply has none. */
-export async function fetchJournalItem(session: JournalSession, entryId: string, itemId: string): Promise<Buffer | null> {
+export async function fetchJournalItem(session: Pick<JournalSession, 'call'>, entryId: string, itemId: string): Promise<Buffer | null> {
   const reply = await session.call(JOURNAL_METHOD.items, [entryId, [itemId]]);
   const map = reply.status === 0 && Array.isArray(reply.body) ? reply.body[0] : null;
   if (!isRecord(map)) return null;
@@ -214,6 +217,12 @@ export interface JournalEntry {
   type: string;
   /** The entry's content (the same bytes a shared entry holds), or null when it carries none. */
   payload: Buffer | null;
+  /**
+   * The id of the entry's journal item (the row's 9th field), fetched with
+   * fetchJournalItem: a tournament result's whole ranking
+   * (tournament-results.ts). Null when the row has none.
+   */
+  itemId: string | null;
 }
 
 export type JournalPageResult = { ok: true; entries: JournalEntry[] } | { ok: false; status: number; error: string };
@@ -233,7 +242,7 @@ export async function fetchJournalPage(
     if (typeof c !== 'number' && typeof c !== 'string') continue;
     const first = Array.isArray(r[4]) ? r[4][0] : null;
     const payload = first && typeof first === 'object' && 'hex' in first ? Buffer.from((first as BinValue).hex, 'hex') : null;
-    entries.push({ entryId: r[0], at: r[1], cursor: c, type: r[3], payload });
+    entries.push({ entryId: r[0], at: r[1], cursor: c, type: r[3], payload, itemId: typeof r[8] === 'string' && r[8] ? r[8] : null });
   }
   return { ok: true, entries };
 }

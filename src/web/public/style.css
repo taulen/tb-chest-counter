@@ -5381,6 +5381,13 @@ details > table {
    right-aligned .col-num cells (headers default to left otherwise). */
 .events-table th.num,
 .events-level-table th.num { text-align: right; }
+/* The game's ranking with the chests beside it (events.js combinedRows): its
+   points, the place in the division ("#107 of 384") and the change against
+   the run before, each on one line. */
+.events-table col.col-gpoints { width: 130px; }
+.events-table col.col-place { width: 120px; }
+.events-table col.col-change { width: 190px; }
+.events-table.is-ranked td.col-num { white-space: nowrap; }
 .events-level-table .col-level { width: 48%; }
 /* Ancients → Vaults (pages/ancients-vaults.js): who raised a vault. */
 .events-vaults-table { table-layout: fixed; width: 100%; }
@@ -12349,6 +12356,12 @@ table.cb-altar-table { min-width: 0; }
 .game-standings-table col.col-rank { width: 72px; }
 .game-standings-table col.col-points { width: 150px; }
 .game-standings-table col.col-change { width: 130px; }
+/* A run read from the journal (the epic events): the place in the division
+   ("#107 of 384") and a change against the run before that can read "Not in
+   the run before" on one line. */
+.game-standings-table.is-journal col.col-place { width: 130px; }
+.game-standings-table.is-journal col.col-change { width: 200px; }
+.gs-idle { line-height: 1.8; }
 .game-run-badge {
   display: inline-block;
   padding: 1px 8px;

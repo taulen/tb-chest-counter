@@ -20,12 +20,17 @@ exports.readJournalAnnouncements = readJournalAnnouncements;
  *     or was a player of the clan: an account that changed clans still holds
  *     its old clan's announcements.
  *   - Another account's journal (the clan's login changed) starts over.
+ *   - A tournament's result entry (`global_tournament_user_result`) goes to
+ *     event-results.ts, which reads it when its run's Clan members tab had no
+ *     points (the epic events) — on this session, in the same pass.
  *
  * Read-only in the game; never throws.
  */
 const journal_js_1 = require("../game-protocol/journal.js");
 const journal_token_js_1 = require("../game-protocol/journal-token.js");
 const battle_report_js_1 = require("../game-protocol/battle-report.js");
+const tournament_results_js_1 = require("../game-protocol/tournament-results.js");
+const event_results_js_1 = require("./event-results.js");
 const clan_announcement_repo_js_1 = require("../data/repositories/clan-announcement-repo.js");
 const logger_js_1 = require("../utils/logger.js");
 const log_throttle_js_1 = require("../utils/log-throttle.js");
@@ -89,6 +94,8 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
         let done = false;
         let added = 0;
         let otherClan = 0;
+        let results = 0;
+        let resultsFailed = 0;
         for (let page = 0; page < exports.PAGES_PER_RUN && !done; page++) {
             const tab = defaultTabOnly.has(clanId) ? journal_js_1.JOURNAL_CATEGORY.allButFavorite : journal_js_1.JOURNAL_CATEGORY.all;
             let r = await (0, journal_js_1.fetchJournalPage)(session, tab, cursor === null ? null : wire(cursor), exports.PAGE_SIZE);
@@ -120,6 +127,15 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
                     break;
                 }
                 last = e;
+                if (e.type === tournament_results_js_1.USER_RESULT_ENTRY) {
+                    // A tournament's result (event-results.ts): read when its run needs it.
+                    const outcome = await (0, event_results_js_1.readEventResult)(clanId, session, e, now);
+                    if (outcome === 'saved')
+                        results++;
+                    else if (outcome === 'failed')
+                        resultsFailed++;
+                    continue;
+                }
                 if (e.type !== 'clan_announcement' || !e.payload)
                     continue;
                 const a = (0, battle_report_js_1.parseAnnouncement)(e.payload);
@@ -140,7 +156,12 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
             : { ...state, playerId: playerId ?? state.playerId, resumeCursor: cursor, sweepTop: top, checkedAt: now };
         (0, clan_announcement_repo_js_1.setJournalRead)(clanId, finished);
         const parts = [added ? `${added} new` : '', otherClan ? `${otherClan} from another clan skipped` : ''].filter(Boolean);
-        return { note: parts.length ? `announcements: ${parts.join(', ')}` : '', tokenBad: false };
+        const resultParts = [results ? `${results} read` : '', resultsFailed ? `${resultsFailed} unreadable` : ''].filter(Boolean);
+        const notes = [
+            parts.length ? `announcements: ${parts.join(', ')}` : '',
+            resultParts.length ? `tournament results: ${resultParts.join(', ')}` : '',
+        ].filter(Boolean);
+        return { note: notes.join('; '), tokenBad: false };
     }
     catch (err) {
         // The connection went: the sweep resumes where it last stood.
