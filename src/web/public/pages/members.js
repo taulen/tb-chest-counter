@@ -601,9 +601,9 @@ function eventRunPointsText(run) {
   return run.source === 'scores' && run.points >= 1_000_000 ? formatCompact(run.points) : run.points.toLocaleString();
 }
 
-/** The Points cell's tooltip for a run ranked by the event's own ranking. */
+/** The Points cell's tooltip for a run ranked by the event's own ranking: where the points come from, and the chests it paid out. */
 function eventRunScoreTitle(run) {
-  return t('From the event\'s own ranking · {points} chest points', { points: run.chestPoints.toLocaleString() });
+  return `${t("From the event's own ranking")} · ${tn(run.chests, '{n} chest', '{n} chests')}`;
 }
 
 /**

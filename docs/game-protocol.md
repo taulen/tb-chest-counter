@@ -1772,9 +1772,23 @@ players were in are archived raw (`event_result`). v160 cleared
 `clan_journal_reads`, so the sweep re-read the last 90 days once for the runs
 read since Nov 17.
 
-Open: whether a scanner account that didn't play gets the entry (taulen's
-journal had it for events taulen played). The sweep's note says how many it
-read ("tournament results: N read").
+**A normal kingdom's result is cut** (CWB, Dec 19 2026): its epic events are
+leagues by strength (divisions 9, 10, 12), each split into groups mixing
+200–300 kingdoms, and a group of divisions 9 and 10 lists exactly its top
+1,000 (`RESULT_LIST_CAP`). CWB's Doomsday of Dec 13: 6 of its 100 members
+listed (#641–#956 of 1,000, one #307 of 412). A member below #1,000 can't be
+told from one who didn't play, so such a run (`isPartialResult`) shows "of
+1,000+" and a note on the event tab, and the profile and Performance keep
+chests for it (game-event-ranking.ts). SK7's divisions are one kingdom each
+and whole. CWB's scanner account's journal had them too (the first sweep
+after v160 read 7 for CWB and 9 for SIN CITY, whose scanner is taulen);
+whether an account that never plays gets them is still open.
+
+Used site-wide since Dec 19 2026: the profile's Events card and the
+Performance page rank a run by the event's own result
+(member-events.ts `eventRunRanking`: scores for Olympus, Ragnarok, Dark
+Omens; the game's standings for the others but Ancients; else chests), and
+the event tab's run-over-run chart counts chests, not the site's points.
 
 Shown on the event's tab (above) and Events → In-game rankings (`?run=`):
 the clan rank, points, **place of the division** ("#31 of 384"), the change

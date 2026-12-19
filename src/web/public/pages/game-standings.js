@@ -75,9 +75,14 @@ function paginationHtml(page, pages, count) {
 // run-to-run change are also the event tabs' (events.js: one table of the
 // game's ranking with each member's chests).
 
-/** "#31 of 384": the member's place in their division. */
+/** The most rows the game lists for one group (tournament-results.ts RESULT_LIST_CAP). */
+const RESULT_LIST_CAP = 1000;
+
+/** "#31 of 384": the member's place in their division; "#956 of 1,000+" in a group the game cut at its top 1,000. */
 export function placeText(row) {
-  return row.place ? t('#{place} of {n}', { place: row.place, n: Number(row.of).toLocaleString() }) : '';
+  if (!row.place) return '';
+  const vars = { place: row.place, n: Number(row.of).toLocaleString() };
+  return row.of >= RESULT_LIST_CAP ? t('#{place} of {n}+', vars) : t('#{place} of {n}', vars);
 }
 
 /** Whether a run is compared with its run before: one there is, and the run is over (a live one is still counting). */
@@ -131,7 +136,8 @@ function journalTableHtml(rows, page, run) {
   const idleFold = idle.length
     ? foldHtml({
       key: 'game-standings-idle',
-      title: `${esc(t('Did not play'))}<span class="gr-fold-n">${esc(idle.length.toLocaleString())}</span>`,
+      // A list the game cut at its top 1,000: someone missing from it may have played.
+      title: `${esc(run.partial ? t("Not on the game's list") : t('Did not play'))}<span class="gr-fold-n">${esc(idle.length.toLocaleString())}</span>`,
       body: `<p class="ui-copy gs-idle">${idle.map((r) => `<span class="gs-idle-name">${whoCell(r)}</span>`).join(', ')}</p>`,
       inset: true,
     })
@@ -166,12 +172,12 @@ function standingsTableHtml(rows, page, run = null) {
     </div>`;
 }
 
-/** A run read from the journal: where its points come from, and what its change is against. */
+/** A run read from the journal: where its points come from, what its change is against, and whether it lists only part of the clan. */
 function journalCopy(run) {
-  const copy = t("The game's own ranking when the event ended, read from its journal: points and each member's place among every player of their division — the whole ranking, not only the top 100 the game shows.");
-  return showsRunChange(run) && run.previousRun.startsAt
-    ? `${copy} ${t('The change is against the run of {date}.', { date: formatDateShort(run.previousRun.startsAt) })}`
-    : copy;
+  const parts = [t("The game's own ranking when the event ended, read from its journal: points and each member's place among every player of their division — the whole ranking, not only the top 100 the game shows.")];
+  if (showsRunChange(run) && run.previousRun.startsAt) parts.push(t('The change is against the run of {date}.', { date: formatDateShort(run.previousRun.startsAt) }));
+  if (run.partial) parts.push(t('In a normal kingdom the game lists only the top 1,000 of each group, so members below that show only their chests.'));
+  return parts.join(' ');
 }
 
 /** An event tab's table (events.js): what it is ranked on, and what its change is against. */

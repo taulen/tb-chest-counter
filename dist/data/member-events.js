@@ -34,6 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.rankedRun = rankedRun;
+exports.eventRunRanking = eventRunRanking;
 exports.getMemberEventsOverview = getMemberEventsOverview;
 /**
  * One member's event record, for the Events card on their profile: their
@@ -51,17 +52,21 @@ exports.getMemberEventsOverview = getMemberEventsOverview;
  * ranking is cached per clan, not per member, so paging through profiles pays
  * for it once; a chest write drops the cache (notifyChestDataChanged).
  *
- * Olympus, Ragnarok and Dark Omens also have the event's own ranking, day by
- * day (Events → Scores; read from the game, or pasted before it was —
- * event-scores.ts). A run that has one is ranked by it — that is the event's
- * result; chests are only what it paid out — and a run without one falls back
- * to the chest ranking. Ancients' scores have their own card (Tin Man scores),
- * so its row stays on chests.
+ * A run is ranked by the event's own result when there is one
+ * (eventRunRanking) — that is the event's result; chests are only what it
+ * paid out: Olympus, Ragnarok and Dark Omens by their scores, day by day
+ * (Events → Scores; read from the game, or pasted before it was —
+ * event-scores.ts); every other event by the game's standings for the run
+ * (game-event-ranking.ts: its Clan members tab, or the epic events' result
+ * from the journal, Dec 2026). A run without one falls back to the chest
+ * ranking. Ancients' scores have their own card (Tin Man scores), so its row
+ * stays on chests.
  */
 const event_catalog_js_1 = require("../config/event-catalog.js");
 const eventRepo = __importStar(require("./repositories/event-repo.js"));
 const tinmanRepo = __importStar(require("./repositories/tinman-repo.js"));
 const event_scores_js_1 = require("./event-scores.js");
+const game_event_ranking_js_1 = require("./game-event-ranking.js");
 const guards_repo_js_1 = require("./repositories/guards-repo.js");
 const tinman_parse_js_1 = require("./tinman-parse.js");
 const clan_repo_js_1 = require("./repositories/clan-repo.js");
@@ -103,18 +108,29 @@ function isScoreRankingEvent(key) {
     return SCORE_RANKING_EVENTS.has(key);
 }
 /**
- * The member's line in a run's scores (from the game, or pasted before it was
- * read), filed under the run's first game day (its runDay) as the Events page
- * files them. The players come in ranking order.
+ * One run of a catalog event ranked by the event's own result when there is
+ * one (see the file header), else by chests the Events page's way. `runDay`
+ * is the run's first game day, where its scores are filed. Read by the
+ * profile's Events card and the Performance page's event runs.
  */
-function scoredRun(key, clanId, runDay, memberId) {
-    const players = (0, event_scores_js_1.getEventScores)(clanId, key, runDay).players;
-    const i = players.findIndex((p) => p.memberId === memberId);
-    return {
-        points: i >= 0 ? players[i].total : 0,
-        rank: i >= 0 ? i + 1 : null,
-        participants: players.length,
-    };
+function eventRunRanking(key, clanId, w) {
+    if (isScoreRankingEvent(key) && (0, event_scores_js_1.eventScoreDates)(clanId, key, SCORE_DATES_LOOKUP).includes(w.runDay)) {
+        // The game's table, or pasted before it was read; players in ranking order.
+        const players = (0, event_scores_js_1.getEventScores)(clanId, key, w.runDay).players;
+        const byMember = new Map();
+        players.forEach((p, i) => {
+            if (p.memberId !== null && !byMember.has(p.memberId))
+                byMember.set(p.memberId, { rank: i + 1, points: p.total });
+        });
+        return { byMember, participants: players.length, source: 'scores' };
+    }
+    if (key !== 'ancients') {
+        const game = (0, game_event_ranking_js_1.gameRunRanking)(clanId, key, w.from, w.to);
+        if (game)
+            return { ...game, source: 'scores' };
+    }
+    const chests = rankedRun(key, clanId, w.from, w.to);
+    return { byMember: chests.byMember, participants: chests.participants, source: 'chests' };
 }
 async function runWindows(key, clanId, rollover) {
     const def = (0, event_catalog_js_1.getEventDef)(key);
@@ -182,24 +198,18 @@ async function getMemberEventsOverview(clanId, memberId, rollover) {
     const today = (0, game_day_js_1.gameDateFor)(Date.now(), rollover);
     const events = await Promise.all((0, event_catalog_js_1.getEventCatalogSummary)().map(async (e) => {
         const { mode, windows } = await runWindows(e.key, clanId, rollover);
-        const scoreKey = isScoreRankingEvent(e.key) ? e.key : null;
-        const scored = scoreKey ? new Set((0, event_scores_js_1.eventScoreDates)(clanId, scoreKey, SCORE_DATES_LOOKUP)) : null;
         const runs = windows.map((w) => {
-            const ranked = rankedRun(e.key, clanId, w.from, w.to);
-            const mine = ranked.byMember.get(memberId);
-            const chestPoints = mine?.points ?? 0;
-            const chests = mine?.chests ?? 0;
-            if (scoreKey && scored?.has(w.runDay)) {
-                return { ...w, ...scoredRun(scoreKey, clanId, w.runDay, memberId), chests, source: 'scores', chestPoints };
-            }
+            const mine = rankedRun(e.key, clanId, w.from, w.to).byMember.get(memberId);
+            const ranking = eventRunRanking(e.key, clanId, w);
+            const line = ranking.byMember.get(memberId);
             return {
                 ...w,
-                points: chestPoints,
-                chests,
-                source: 'chests',
-                rank: mine?.rank ?? null,
-                participants: ranked.participants,
-                chestPoints,
+                points: line?.points ?? 0,
+                chests: mine?.chests ?? 0,
+                source: ranking.source,
+                rank: line?.rank ?? null,
+                participants: ranking.participants,
+                chestPoints: mine?.points ?? 0,
             };
         });
         return { key: e.key, name: e.name, mode, runs };

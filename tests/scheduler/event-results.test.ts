@@ -215,6 +215,16 @@ describe('/api/game/events/standings for a run read from the journal', () => {
     ]);
   });
 
+  it('says when the game cut the list at its top 1,000 (a normal kingdom), and not otherwise', async () => {
+    const full = await request(app).get('/api/game/events/standings?type=1007&run=19&occurrence=99')
+      .set('Accept', 'application/json').set('Cookie', cookie);
+    expect(full.body.run.partial).toBe(false); // SK7's division: 384, whole
+    getDb().prepare("UPDATE game_event_results SET division_size = 1000 WHERE clan_id = 1 AND player_id = ?").run(RAINKILLER);
+    const cut = await request(app).get('/api/game/events/standings?type=1007&run=19&occurrence=99')
+      .set('Accept', 'application/json').set('Cookie', cookie);
+    expect(cut.body.run.partial).toBe(true);
+  });
+
   it('leaves a run without a journal result as it was', async () => {
     const r = await request(app).get('/api/game/events/standings?type=1007&run=19&occurrence=98')
       .set('Accept', 'application/json').set('Cookie', cookie);

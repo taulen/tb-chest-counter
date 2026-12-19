@@ -13,7 +13,7 @@
  * player's place among the clan (by points), 0 for a member who didn't play.
  */
 import { getDb } from '../database.js';
-import type { PlayerResult } from '../../game-protocol/tournament-results.js';
+import { RESULT_LIST_CAP, type PlayerResult } from '../../game-protocol/tournament-results.js';
 import { saveEventStandings, type EventRunKey, type StoredEventRun } from './game-event-repo.js';
 
 /** How long before a result entry its run may have ended (the entry is written within a minute or two). */
@@ -98,6 +98,19 @@ export function saveEventResult(
       playerId: p, points: byPlayer.get(p)?.points ?? 0, rank: clanRank.get(p) ?? 0,
     })), now);
   })();
+}
+
+/**
+ * Whether the run's result lists only part of the clan: a member's group was
+ * cut at the game's RESULT_LIST_CAP, so a member missing from it may have
+ * played. Rankings that would score a missing member as sitting the run out
+ * (the profile, Performance) use chests for such a run.
+ */
+export function isPartialResult(clanId: number, key: EventRunKey): boolean {
+  return !!getDb().prepare(
+    `SELECT 1 FROM game_event_results
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ? AND division_size >= ? LIMIT 1`,
+  ).get(clanId, ...keyArgs(key), RESULT_LIST_CAP);
 }
 
 export interface EventResultLine {

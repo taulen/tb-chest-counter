@@ -14,8 +14,11 @@
  *  - Tin Man runs: the run total against the run's target for the member's
  *    tier on that run's day (ancientTierOn: T9, else their guards level, from
  *    their research); never-read research = the configured assumed level.
- *  - Event runs: each finished run of the configured events, ranked the Events
- *    page's way, against the run's median participant. Sitting a run out is 0.
+ *  - Event runs: each finished run of the configured events, on the event's
+ *    own result when there is one (member-events.ts eventRunRanking: the
+ *    scores of Olympus, Ragnarok and Dark Omens, the game's standings of the
+ *    others — the epic events' from the journal), else on chests, against the
+ *    run's median participant. Sitting a run out is 0.
  *
  * A unit is "in" a timeframe when it ENDED inside it, and counts for a member
  * only if they were in the clan for the whole of it — so a member who joined
@@ -41,7 +44,7 @@ import {
 import { ancientTierOn, getGuardsLevels, type MemberGuards } from './repositories/guards-repo.js';
 import * as tinmanRepo from './repositories/tinman-repo.js';
 import { eventScoreDates, getEventScores } from './event-scores.js';
-import { rankedRun } from './member-events.js';
+import { eventRunRanking } from './member-events.js';
 import { getEventOccurrences } from '../external/event-calendar.js';
 import { daysBetweenGameDates, gameDateFor, gameWindow, type WeekStart } from '../utils/game-day.js';
 import { cached, invalidate } from '../utils/ttl-cache.js';
@@ -362,10 +365,12 @@ async function eventUnits(
       const firstDay = gameDateFor(Date.parse(o.from), rollover);
       const lastDay = gameDateFor(Date.parse(o.resetAt) - 1, rollover);
       if (lastDay >= today || lastDay < windowFrom || firstDay < dataStart) continue;
-      const ranked = rankedRun(key, input.clanId, o.from, o.to);
+      const ranked = eventRunRanking(key, input.clanId, { from: o.from, to: o.to, runDay: firstDay });
       const typical = median([...ranked.byMember.values()].map((v) => v.points).filter((p) => p > 0));
       // Nobody scored: the run can't be measured against (or the event's chests
-      // weren't recognised yet), so it counts for no one.
+      // weren't recognised yet), so it counts for no one. Points are the event's
+      // own when the run has them, else chest points: one unit per run, and the
+      // ratio to the run's median is the same either way.
       if (!typical) continue;
       runs++;
       for (const m of members) {

@@ -491,6 +491,8 @@ function createGameRouter() {
             run: {
                 ...eventRunApi(run, nowSec),
                 fromJournal: !!results,
+                // The result lists only part of the clan (a group cut at the game's top 1,000).
+                partial: !!results && (0, event_result_repo_js_1.isPartialResult)(clanId, run),
                 previousRun: before ? { startsAt: before.startsAt ? new Date(before.startsAt * 1000).toISOString() : null } : null,
             },
             standings: standings.map((s) => {

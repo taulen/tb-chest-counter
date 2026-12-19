@@ -72,7 +72,7 @@ import {
   eventGroupKey, getEventRun, getEventStandings, groupEventRuns, isShortRun, listableEventRuns, listEventRuns, summarizeEventRuns,
   type StoredEventRun,
 } from '../../data/repositories/game-event-repo.js';
-import { getEventResults, runHasPoints } from '../../data/repositories/event-result-repo.js';
+import { getEventResults, isPartialResult, runHasPoints } from '../../data/repositories/event-result-repo.js';
 import { heroLevelView } from '../../game-protocol/hero-levels.js';
 import { hallOfFameView } from '../../game-protocol/factions.js';
 import { dragonView } from '../../game-protocol/dragon.js';
@@ -530,6 +530,8 @@ export function createGameRouter(): Router {
       run: {
         ...eventRunApi(run, nowSec),
         fromJournal: !!results,
+        // The result lists only part of the clan (a group cut at the game's top 1,000).
+        partial: !!results && isPartialResult(clanId, run),
         previousRun: before ? { startsAt: before.startsAt ? new Date(before.startsAt * 1000).toISOString() : null } : null,
       },
       standings: standings.map((s) => {

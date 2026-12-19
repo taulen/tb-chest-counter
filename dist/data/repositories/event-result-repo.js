@@ -5,6 +5,7 @@ exports.hasEventResult = hasEventResult;
 exports.runHasPoints = runHasPoints;
 exports.rosterForRun = rosterForRun;
 exports.saveEventResult = saveEventResult;
+exports.isPartialResult = isPartialResult;
 exports.getEventResults = getEventResults;
 /**
  * Tournament results from the journal (v160, game-protocol/tournament-results.ts):
@@ -21,6 +22,7 @@ exports.getEventResults = getEventResults;
  * player's place among the clan (by points), 0 for a member who didn't play.
  */
 const database_js_1 = require("../database.js");
+const tournament_results_js_1 = require("../../game-protocol/tournament-results.js");
 const game_event_repo_js_1 = require("./game-event-repo.js");
 /** How long before a result entry its run may have ended (the entry is written within a minute or two). */
 const RESULT_AFTER_END_MAX_S = 6 * 3600;
@@ -82,6 +84,16 @@ function saveEventResult(clanId, key, entry, lines, roster, now = new Date().toI
             playerId: p, points: byPlayer.get(p)?.points ?? 0, rank: clanRank.get(p) ?? 0,
         })), now);
     })();
+}
+/**
+ * Whether the run's result lists only part of the clan: a member's group was
+ * cut at the game's RESULT_LIST_CAP, so a member missing from it may have
+ * played. Rankings that would score a missing member as sitting the run out
+ * (the profile, Performance) use chests for such a run.
+ */
+function isPartialResult(clanId, key) {
+    return !!(0, database_js_1.getDb)().prepare(`SELECT 1 FROM game_event_results
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ? AND division_size >= ? LIMIT 1`).get(clanId, ...keyArgs(key), tournament_results_js_1.RESULT_LIST_CAP);
 }
 /** The run's result from the journal, or null when it has none. */
 function getEventResults(clanId, key) {

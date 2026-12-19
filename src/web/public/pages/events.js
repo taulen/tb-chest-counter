@@ -648,41 +648,42 @@ function seriesDeltaSentence(delta, inProgress) {
     : t('The latest run is {pct}% below the one before it.', { pct });
 }
 
+// The chests each run paid out: a count, never the site's chest points (Dec
+// 2026: the event's own points come from the game, in the table below).
 function eventSeriesCardHtml() {
   const runs = (eventSeries?.runs || []).filter(Boolean);
   // Two points is a line, not a trend; three is the least that shows a shape.
-  if (runs.filter((r) => r.points !== null).length < 3) return '';
+  if (runs.filter((r) => r.chests !== null).length < 3) return '';
 
-  const peak = Math.max(1, ...runs.map((r) => r.points || 0));
+  const peak = Math.max(1, ...runs.map((r) => r.chests || 0));
   const bars = runs.map((r) => {
     // Runs older than the calendar feed's reach carry projected dates (see
     // `estimated`), so the hover text says so rather than presenting them as read.
     const run = r.estimated ? t('{run} (estimated dates)', { run: esc(r.label) }) : esc(r.label);
-    if (r.points === null) {
+    if (r.chests === null) {
       return `<span class="evseries-col" title="${t('{run}: no data', { run })}">
           <span class="evseries-gap"></span>
         </span>`;
     }
-    const h = Math.max(2, Math.round((r.points / peak) * 100));
-    return `<span class="evseries-col" title="${t('{run}: {points} · {chests} · {players}', {
+    const h = Math.max(2, Math.round((r.chests / peak) * 100));
+    return `<span class="evseries-col" title="${t('{run}: {chests} · {players}', {
       run,
-      points: t('{n} pts', { n: r.points.toLocaleString() }),
-      chests: tn(r.chests ?? 0, '{n} chest', '{n} chests'),
+      chests: tn(r.chests, '{n} chest', '{n} chests'),
       players: tn(r.participants ?? 0, '{n} player', '{n} players'),
     })}">
         <span class="evseries-bar${r.isCurrent ? ' is-current' : ''}" style="height: ${h}%"></span>
       </span>`;
   }).join('');
 
-  const withData = runs.filter((r) => r.points !== null);
+  const withData = runs.filter((r) => r.chests !== null);
   const latest = withData[withData.length - 1];
   const prior = withData[withData.length - 2];
-  const delta = latest && prior && prior.points > 0
-    ? Math.round(((latest.points - prior.points) / prior.points) * 100)
+  const delta = latest && prior && prior.chests > 0
+    ? Math.round(((latest.chests - prior.chests) / prior.chests) * 100)
     : null;
 
   return tileHtml('ev-series', t('Run over run'), `
-      <p class="ui-sub">${t('Points per occurrence · newest on the right')}</p>
+      <p class="ui-sub">${t('Chests per occurrence · newest on the right')}</p>
       <div class="evseries-chart">${bars}</div>
       <div class="evseries-labels">
         <span>${esc(runs[0]?.label || '')}</span>

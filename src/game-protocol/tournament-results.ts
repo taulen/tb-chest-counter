@@ -25,6 +25,16 @@ import { decodeJournalValues, type Wire } from './codec.js';
 
 export const USER_RESULT_ENTRY = 'global_tournament_user_result';
 
+/**
+ * The most rows the game lists for one group. A normal kingdom's epic events
+ * are leagues by strength (divisions 9, 10, 12…), each split into groups of
+ * 200–300 kingdoms; a group of a lower league is cut at exactly this many
+ * (CWB's Doomsday of Dec 13 2026: 6 of its 100 members listed, 5 of them in
+ * groups of 1,000). A member below it can't be told from one who didn't play.
+ * A Seasonal Kingdom's division is its one kingdom (SK7: 384, 601) — whole.
+ */
+export const RESULT_LIST_CAP = 1000;
+
 /** What the entry itself says: which tournament it is the result of. */
 export interface ResultEntryHead {
   eventType: number;
