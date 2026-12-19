@@ -13,7 +13,9 @@
  *      (601, CITY_BATCH ids a request): its army, so its health.
  *   4. An epic missing from that reply is looked for on its tile: gone from
  *      it = taken down (or run out, past its expiry). A tile that still holds
- *      it keeps it standing.
+ *      it keeps it standing. One the reply still has, with no units left, is
+ *      killed there and then: the game answers for a dead epic's object for a
+ *      read or two after the kill (army []), which kept it on the page at 0 %.
  *
  * The game reads run on the game session the clan's last scan kept, on its
  * lane, like the Tin Man reads between scans (event-poller.ts) — never a login
@@ -223,6 +225,11 @@ export async function refreshKingdomEpics(
         record: epicRecordOf(body as Wire),
       }, nowMs);
       out.read++;
+      // No units left: killed, though the game still answers for its object.
+      if (!rec.army.some(([, n]) => n > 0)) {
+        markEpicGone(e.id, 'killed', nowMs);
+        out.gone++;
+      }
     }
   }
 

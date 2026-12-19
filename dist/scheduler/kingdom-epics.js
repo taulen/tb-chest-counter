@@ -175,6 +175,11 @@ async function refreshKingdomEpics(client, opts = {}) {
                 record: (0, kingdom_epics_js_1.epicRecordOf)(body),
             }, nowMs);
             out.read++;
+            // No units left: killed, though the game still answers for its object.
+            if (!rec.army.some(([, n]) => n > 0)) {
+                (0, kingdom_epic_repo_js_1.markEpicGone)(e.id, 'killed', nowMs);
+                out.gone++;
+            }
         }
     }
     // 4. Not read: gone, unless its tile still holds it.

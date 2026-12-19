@@ -27,8 +27,10 @@ import { getGameDayRolloverUtcHour } from '../lib/state.js';
 const PAGE_SIZE = 25;
 /** How far back History steps (the server's HISTORY_DAYS). */
 const HISTORY_DAYS = 60;
-/** The page repaints as often as the server reads the map. */
+/** The page repaints as often as the server reads the map (EPIC_TICK_MS). */
 const REFRESH_MS = 30_000;
+/** How long after the server's read is due the page asks: the read itself takes a few seconds. */
+const AFTER_READ_MS = 5_000;
 /** Health that moved within this long: "Being hit" (four reads). */
 const LIVE_HIT_MS = 2 * 60_000;
 /** Chest steps drawn on the health bar up to this many chests (Doomtree's 375 would be a solid band). */
@@ -40,10 +42,32 @@ const PIN = '<svg class="epic-pin" viewBox="0 0 24 24" aria-hidden="true"><path 
 // Fewest stacks first: what most players hit an epic for (the user, Dec 19 2026).
 const state = { kind: 'all', sort: 'stacks', page: 1, offset: 0, histKind: 'all', histPage: 1, foldPage: 1 };
 let timer = null;
+let onVisible = null;
+/** Bumped by every render: a refresh still in flight from an earlier one never paints. */
+let renderGen = 0;
 
 function stopTimer() {
-  if (timer) clearInterval(timer);
+  if (timer) clearTimeout(timer);
   timer = null;
+  if (onVisible) document.removeEventListener('visibilitychange', onVisible);
+  onVisible = null;
+}
+
+/**
+ * When to ask again: a few seconds after the server's next read of the
+ * kingdom is due (its last read + REFRESH_MS), so a killed epic leaves the
+ * page within seconds of the read that saw it go, not up to a minute later
+ * (the user, Dec 19 2026: it stayed until a reload). A read that is late
+ * is looked for again shortly; reads that have stopped (a restart, until
+ * the clan's next scan) are asked for at the usual pace.
+ */
+function nextRefreshIn(data) {
+  if (!data || !Number.isFinite(data.lastReadAt) || !Number.isFinite(data.now)) return REFRESH_MS;
+  const due = data.lastReadAt + REFRESH_MS + AFTER_READ_MS - data.now;
+  if (due > REFRESH_MS + AFTER_READ_MS) return REFRESH_MS;
+  if (due >= 2_000) return due;
+  if (due > -REFRESH_MS) return AFTER_READ_MS;
+  return REFRESH_MS;
 }
 
 // ── Words and numbers ───────────────────────────────────────────────────────
@@ -380,11 +404,14 @@ function historyHtml(data) {
 
 /**
  * Paint Epics into `content`; `sub` is 'history' for History, anything else
- * On the map. On the map repaints itself every REFRESH_MS while it is on
- * screen and the tab is visible.
+ * On the map. On the map repaints itself after each of the server's reads
+ * (nextRefreshIn) while it is on screen and the tab is visible, and at once
+ * when the tab comes back: a browser counts a tab under another window (the
+ * game) as hidden, and showing what it had then was the stale list.
  */
 export async function renderEpics(content, sub = '') {
   stopTimer();
+  const gen = ++renderGen;
   const view = sub === 'history' ? 'history' : 'map';
   const tabs = (count) => subTabsHtml({
     label: t('Epics'),
@@ -467,15 +494,31 @@ export async function renderEpics(content, sub = '') {
 
   await load();
 
-  if (view === 'map') {
-    timer = setInterval(async () => {
-      if (!location.hash.startsWith('#epics') || location.hash.startsWith('#epics/')) { stopTimer(); return; }
+  if (view === 'map' && gen === renderGen) {
+    const onPage = () => gen === renderGen && location.hash.startsWith('#epics') && !location.hash.startsWith('#epics/');
+    const schedule = (from) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void tick(); }, nextRefreshIn(from));
+    };
+    const tick = async () => {
+      timer = null;
+      if (!onPage()) { if (gen === renderGen) stopTimer(); return; }
+      // Hidden: nothing until it shows again (onVisible).
       if (document.visibilityState !== 'visible') return;
       const next = await fetchData();
+      if (!onPage()) return;
       if (next && Array.isArray(next.epics)) {
         data = next;
         paint();
       }
-    }, REFRESH_MS);
+      schedule(next);
+    };
+    onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (timer) clearTimeout(timer);
+      void tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    schedule(data);
   }
 }

@@ -190,6 +190,27 @@ describe('reading the standing epics', () => {
     expect(kingdomEpicsGoneBetween(1071, NOW, NOW + 60_000)).toMatchObject([{ staticId: 8890000, goneReason: 'killed' }]);
   });
 
+  it('a read with no units left is killed at once, though the game still answers for the object', async () => {
+    const state = {
+      map: [mapObject(ARGRIMOR_ID, 8890000, 629, 633, 1797770539), mapObject(HYDRA_ID, 4102, 495, 519, 1797771676)],
+      records: new Map([[ARGRIMOR_ID, rec('8890000')], [HYDRA_ID, rec('4102')]]),
+    };
+    const { client, calls } = fakeClient(state);
+    await refreshKingdomEpics(client, { nowMs: NOW, gap: noGap, data: DATA });
+    // What 601 gave for a dead Argrimor (K1071, Dec 19 2026): its record, army [].
+    const dead = structuredClone(rec('8890000'));
+    dead[30] = [];
+    state.records.set(ARGRIMOR_ID, dead);
+    calls.length = 0;
+    const r = await refreshKingdomEpics(client, { nowMs: NOW + 30_000, gap: noGap, data: DATA });
+    expect(r).toMatchObject({ read: 2, gone: 1 });
+    expect(calls).toEqual([`601:${ARGRIMOR_ID},${HYDRA_ID}`]);
+    expect(liveKingdomEpics(1071).map((e) => e.staticId)).toEqual([4102]);
+    expect(kingdomEpicsGoneBetween(1071, NOW, NOW + 60_000)).toMatchObject([
+      { staticId: 8890000, goneAt: NOW + 30_000, goneReason: 'killed', health: 0, stacksAlive: 0, checkedAt: NOW + 30_000 },
+    ]);
+  });
+
   it('a missed read whose tile still holds the epic keeps it standing (never gone on one bad reply)', async () => {
     const state = {
       map: [mapObject(ARGRIMOR_ID, 8890000, 629, 633, 1797770539), mapObject(HYDRA_ID, 4102, 495, 519, 1797771676)],
