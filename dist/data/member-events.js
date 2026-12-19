@@ -144,11 +144,11 @@ function scoredDayIn(clanId, key, w) {
 }
 async function runWindows(key, clanId, rollover) {
     const def = (0, event_catalog_js_1.getEventDef)(key);
-    if (def?.cycle || def?.calendarNames?.length) {
+    if (def && (0, event_catalog_js_1.hasEventWindows)(def)) {
         const occurrences = await (0, event_calendar_js_1.getEventOccurrences)(key, clanId).catch(() => []);
         if (occurrences.length) {
             return {
-                mode: def.cycle ? 'cycle' : 'occurrences',
+                mode: (0, event_catalog_js_1.isRollingEvent)(def) ? 'cycle' : 'occurrences',
                 windows: occurrences.slice(0, RUNS_PER_EVENT).map((o) => ({
                     label: o.label,
                     from: o.from,
@@ -206,7 +206,8 @@ function tinmanOverview(clanId, memberId, today) {
 }
 async function getMemberEventsOverview(clanId, memberId, rollover) {
     const today = (0, game_day_js_1.gameDateFor)(Date.now(), rollover);
-    const events = await Promise.all((0, event_catalog_js_1.getEventCatalogSummary)().map(async (e) => {
+    const seasonalKingdom = !!(0, clan_repo_js_1.getClanById)(clanId)?.seasonalKingdom;
+    const events = await Promise.all((0, event_catalog_js_1.getEventCatalogSummary)({ seasonalKingdom }).map(async (e) => {
         const { mode, windows } = await runWindows(e.key, clanId, rollover);
         const runs = windows.map((w) => {
             const mine = rankedRun(e.key, clanId, w.from, w.to).byMember.get(memberId);

@@ -10,7 +10,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { EVENT_CATALOG } from '../../src/config/event-catalog.js';
+import { EVENT_CATALOG, getEventCatalogSummary, hasEventWindows, isRollingEvent } from '../../src/config/event-catalog.js';
+import { catalogKeyForEventTitle } from '../../src/game-protocol/event-mapping.js';
 
 function declaredNames(rule: { chestName?: string; chestNames?: string[] }): string[] {
   return [...(rule.chestName ? [rule.chestName] : []), ...(rule.chestNames || [])];
@@ -111,8 +112,38 @@ describe('EVENT_CATALOG', () => {
       for (const name of def.calendarNames || []) {
         expect(name.trim()).not.toBe('');
       }
-      // Both drive the same timeframe selector and mean different things.
-      expect(Boolean(def.cycle) && Boolean(def.calendarNames)).toBe(false);
+      // All three drive the same timeframe selector and mean different things.
+      const sources = [def.cycle, def.calendarNames, def.gameEventCode].filter(Boolean).length;
+      expect(sources, `"${def.key}" has more than one window source`).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("lists a Seasonal Kingdom's own events for an SK clan only", () => {
+    const normal = getEventCatalogSummary().map((e) => e.key);
+    const sk = getEventCatalogSummary({ seasonalKingdom: true }).map((e) => e.key);
+    expect(normal).not.toContain('gifts-of-the-forest');
+    expect(sk).toContain('gifts-of-the-forest');
+    // Everything else is everyone's: the SK list is the normal one plus its own.
+    const skOnly = EVENT_CATALOG.filter((e) => e.seasonalKingdomOnly).map((e) => e.key);
+    expect(sk.filter((k) => !skOnly.includes(k))).toEqual(normal);
+  });
+
+  it('times Gifts of the Forest by the game, back to back like a cycle', () => {
+    const def = EVENT_CATALOG.find((e) => e.key === 'gifts-of-the-forest')!;
+    expect(def.gameEventCode).toBe('battle_pass_forest');
+    expect(isRollingEvent(def)).toBe(true);
+    expect(hasEventWindows(def)).toBe(true);
+    // Citadels has no windows; Triumphal rolls; Ancients follows the feed.
+    expect(hasEventWindows(EVENT_CATALOG.find((e) => e.key === 'citadels')!)).toBe(false);
+    expect(isRollingEvent(EVENT_CATALOG.find((e) => e.key === 'triumphal')!)).toBe(true);
+    expect(isRollingEvent(EVENT_CATALOG.find((e) => e.key === 'ancients')!)).toBe(false);
+  });
+
+  it("keeps a battle pass's all-zero game standings off its tab", () => {
+    // The game lists every member of Gifts of the Forest at 0 points: mapped to
+    // the tab, that list would show as its "standings from the game".
+    expect(catalogKeyForEventTitle('Gifts of the Forest')).toBeNull();
+    // The title index still maps the events that have a ranking.
+    expect(catalogKeyForEventTitle('Ragnarök')).toBe('ragnarok');
   });
 });

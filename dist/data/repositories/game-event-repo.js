@@ -9,6 +9,7 @@ exports.listEventReads = listEventReads;
 exports.listStandingHistory = listStandingHistory;
 exports.liveEventRun = liveEventRun;
 exports.listRunsOfType = listRunsOfType;
+exports.listRunSpansByCode = listRunSpansByCode;
 exports.listEventRuns = listEventRuns;
 exports.isShortRun = isShortRun;
 exports.eventGroupKey = eventGroupKey;
@@ -124,6 +125,16 @@ function liveEventRun(clanId, eventType, nowSec = Math.floor(Date.now() / 1000))
 function listRunsOfType(clanId, eventType) {
     return (0, database_js_1.getDb)().prepare(`SELECT * FROM game_event_runs WHERE clan_id = ? AND event_type = ?
       ORDER BY COALESCE(starts_at, 0) DESC, last_read DESC`).all(clanId, eventType).map(rowToRun);
+}
+/**
+ * Every run of one event, by the game's code, with both ends known: [start,
+ * end) in epoch seconds, oldest first. One row per run, whatever type and
+ * run number the game filed it under.
+ */
+function listRunSpansByCode(clanId, code) {
+    return (0, database_js_1.getDb)().prepare(`SELECT starts_at AS startsAt, ends_at AS endsAt FROM game_event_runs
+      WHERE clan_id = ? AND code = ? AND starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at
+      ORDER BY starts_at`).all(clanId, code);
 }
 const rowToRun = (r) => ({
     eventType: r.event_type, run: r.run, occurrence: r.occurrence, code: r.code, title: r.title,

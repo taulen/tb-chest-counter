@@ -65,6 +65,14 @@ const PERIODS = ['weekly', 'monthly', 'yearly', 'all'];
 const ESSENCE_EVENT_KEY = 'dark-omens';
 const ESSENCE_SLUG = 'omen-essence';
 
+// Gifts of the Forest (Seasonal Kingdoms only): the Seasonal store sells a
+// member at most `forest.chestLimit` Forest Chests a week, shown beside each
+// count, and a Magic Seeds column holds what each member sent the clan in the
+// week, from its ledger — ✓ when it is all the week gives at their guards
+// level. The API sends `forest` for this event only (data/forest-week.ts).
+const FOREST_EVENT_KEY = 'gifts-of-the-forest';
+const SEEDS_SLUG = 'magic-seeds';
+
 // Events that carry pasted standings (pages/tinman-scores.js): Ancients, the
 // Rise of the Ancients ranking per summon (Tin Man scores), and Olympus,
 // Ragnarok and Dark Omens (its Spoils of Dread damage ranking), their ranking
@@ -123,8 +131,12 @@ let finishCache = null;
 // Omen Essence donated per member (memberId → amount) for the current window,
 // or null when not applicable (non-Dark-Omens event, or resources disabled).
 let essenceByMember = null;
+// Gifts of the Forest: memberId → { sent, full } for the window, or null on
+// every other tab (and when the API sent no `forest`).
+let seedsById = null;
 let activeMembers = [];  // all active clan members (for the non-participants list)
 let nonParticipantsOpen = false;  // collapsed by default; remembered across repaints
+let seedsShortOpen = false;       // Gifts of the Forest's "not all sent" list, likewise
 let mountedEl = null;
 let navigateFn = null;
 // Ticks the tab schedule tags (countdown + live flip) without a page reload.
@@ -365,6 +377,9 @@ async function reload() {
     loadRefusal = '';
     cache = null;
   }
+  seedsById = currentEventKey === FOREST_EVENT_KEY && cache?.forest
+    ? new Map(asList(cache.forest.seeds).map((s) => [s.memberId, s]))
+    : null;
   // null (couldn't tell) keeps the pick: the card shows its own load error.
   const hasScores = await scoresPending;
   scoresAvailable = hasScores !== false;
@@ -450,6 +465,11 @@ async function loadEssence(from, to) {
   }
 }
 
+/** Magic Seeds the member sent in the window (Gifts of the Forest), 0 when none. */
+function seedsSent(memberId) {
+  return seedsById?.get(memberId)?.sent || 0;
+}
+
 // Canonical rank: countable points desc, then countable Total desc, then
 // name — matches the default sort so the initial view's ranks read in order.
 // Assigned before the user's chosen sort so Rank stays stable across re-sorts.
@@ -481,6 +501,10 @@ function sortedForDisplay(players, columns) {
     else if (key === 'essence') {
       av = essenceByMember?.get(a.memberId) || 0;
       bv = essenceByMember?.get(b.memberId) || 0;
+    }
+    else if (key === 'seeds') {
+      av = seedsSent(a.memberId);
+      bv = seedsSent(b.memberId);
     }
     else if (colValid) { av = a.counts[colKey] || 0; bv = b.counts[colKey] || 0; }
     else { av = a._ctotal; bv = b._ctotal; }  // default 'total' (countable)
@@ -720,6 +744,9 @@ function paint() {
   const infoCards = (Array.isArray(fc.columns) ? fc.columns : []).filter((c) => c.infoCard);
   // Dark Omens informational Essence column — only when we actually loaded it.
   const showEssence = essenceByMember !== null;
+  // Gifts of the Forest: the week's store limit and Magic Seeds column.
+  const forest = seedsById ? cache.forest : null;
+  const showSeeds = !!forest;
   const players = Array.isArray(cache.players) ? cache.players : [];
   // Alias the backend's countable chest total (used for cells, rank, the
   // "total" sort, and the Avg/Participant summary).
@@ -855,12 +882,49 @@ function paint() {
     : '';
   const goldPassTitle = t('Gold Pass in the cycle shown, as the game reported it');
 
+  // Gifts of the Forest: who bought every Forest Chest the store sells in the
+  // week, and the clan's Magic Seeds, both out of the members on the roster
+  // now. Judged (all bought, all sent) only for one of the game's runs.
+  const seedsShort = [];
+  let forestCards = '';
+  if (forest) {
+    const onRoster = (id) => rosterIds.size === 0 || rosterIds.has(id);
+    const limit = forest.chestLimit;
+    const boughtAll = players.filter((p) => onRoster(p.memberId) && (p._ctotal || 0) >= limit).length;
+    const rosterSub = rosterIds.size > 0 ? tn(rosterIds.size, 'of {n} member', 'of {n} members') : '';
+    const seedRows = asList(forest.seeds);
+    const seedsTotal = seedRows.reduce((s, r) => s + (r.sent || 0), 0);
+    const judgedRows = seedRows.filter((r) => onRoster(r.memberId) && r.full != null);
+    const sentAll = judgedRows.filter((r) => r.sent >= r.full).length;
+    if (forest.judged) {
+      // Short: below their week's full amount, or none sent at all (a member
+      // whose research isn't read has no amount to judge, but none is none).
+      const nameOf = new Map(activeMembers.map((m) => [m.id, m.name]));
+      for (const r of seedRows) {
+        if (!rosterIds.has(r.memberId)) continue;
+        if (r.full != null ? r.sent < r.full : r.sent <= 0) seedsShort.push({ ...r, name: nameOf.get(r.memberId) || '' });
+      }
+      seedsShort.sort((a, b) => (a.sent - b.sent) || a.name.localeCompare(b.name));
+    }
+    forestCards = `${forest.judged
+      ? stat(esc(t('Bought all {n}', { n: limit })), boughtAll.toLocaleString(), {
+        sub: rosterSub, lead: true,
+        title: t('Members who bought all {n} the {store} sells in a week', { n: limit, store: tGame('Seasonal store') }),
+      })
+      : ''}
+      ${stat(esc(tGame('Magic Seeds')), esc(formatResourceCompact(SEEDS_SLUG, seedsTotal)), {
+        sub: forest.judged && judgedRows.length ? esc(t('{n} of {total} sent all', { n: sentAll, total: judgedRows.length })) : '',
+        title: t('{resource} the members sent the clan: {amount}', { resource: tGame('Magic Seeds'), amount: formatResourceAmount(SEEDS_SLUG, seedsTotal) }),
+      })}`;
+  }
+
   const statCards = `
     ${configWarnHtml}
     <div class="ev-stats">
       ${finishCards}
       ${vaultsCard}
       ${goldPassCard}
+      ${forestCards}
       ${hasChests ? stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString()) : ''}
       ${stat(t('Participants'), scoresMerged ? '—' : (merged ? merged.length : (cache.uniqueParticipants || 0)).toLocaleString(), { key: 'participants' })}
       ${stat(t('Total Points'), scoresMerged ? '—' : (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString(), { key: 'points' })}
@@ -904,6 +968,7 @@ function paint() {
     <col class="col-caret"><col class="col-rank"><col class="col-member">
     ${matrixColumns.map(() => '<col class="col-num">').join('')}
     ${showEssence ? '<col class="col-num">' : ''}
+    ${showSeeds ? '<col class="col-num">' : ''}
     <col class="col-num"><col class="col-num">
   </colgroup>`;
 
@@ -927,7 +992,28 @@ function paint() {
     ? th('essence', t('Essence'), 'num', t('{resource} donated (from Resources) — informational, not counted in Points', { resource: tGame('Omen Essence') }))
     : '';
 
-  const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0);
+  // Gifts of the Forest's Magic Seeds column: what each member sent the clan
+  // in the window, ✓ when it is all the week gives at their guards level.
+  const seedsLabel = tGame('Magic Seeds');
+  const seedsHead = showSeeds
+    ? th('seeds', esc(seedsLabel), 'num', t("{resource} sent to the clan, from its ledger; ✓ all the week gives at the member's guards level", { resource: seedsLabel }))
+    : '';
+  // On a phone the seeds are the row's metric (a Forest Chest scores no
+  // points in SK7, so Points would read 0 on every row); Points folds away.
+  const seedsCellHtml = (memberId) => {
+    const s = seedsById.get(memberId);
+    const sent = s?.sent || 0;
+    if (sent <= 0) return `<td data-label="${esc(seedsLabel)}" class="col-num" data-role="metric"><span class="events-zero">—</span></td>`;
+    const full = forest.judged && s.full != null ? s.full : null;
+    const all = full != null && sent >= full;
+    const title = full != null
+      ? t('{sent} of {full}', { sent: formatResourceAmount(SEEDS_SLUG, sent), full: formatResourceAmount(SEEDS_SLUG, full) })
+      : formatResourceAmount(SEEDS_SLUG, sent);
+    const mark = all ? ` <span class="ev-seeds-all" aria-label="${esc(t('all sent'))}">✓</span>` : '';
+    return `<td data-label="${esc(seedsLabel)}" class="col-num" data-role="metric" title="${esc(title)}">${esc(formatResourceCompact(SEEDS_SLUG, sent))}${mark}</td>`;
+  };
+
+  const colspan = matrixColumns.length + 5 + (showEssence ? 1 : 0) + (showSeeds ? 1 : 0);
   // One member's chest cells, a column each.
   const cellsFor = (row) => matrixColumns
             .map((c) => {
@@ -947,9 +1033,11 @@ function paint() {
               // per-chest split — surface it as a hover tooltip so the combined
               // number stays explainable without expanding the row.
               const tip = columnBreakdownTip(c, row);
+              // Gifts of the Forest: out of what the store sells in a week.
+              const limit = forest?.judged ? `<span class="ev-of-limit">/${forest.chestLimit}</span>` : '';
               const cell = tip
                 ? `<span class="events-combined" title="${esc(tip)}">${v.toLocaleString()}</span>`
-                : v.toLocaleString();
+                : `${v.toLocaleString()}${limit}`;
               return `<td data-label="${esc(tGame(c.label))}" class="col-num">${cell}</td>`;
             })
             .join('');
@@ -1032,14 +1120,16 @@ function paint() {
               ? `<td data-label="${t('Essence')}" class="col-num"><span class="events-zero">—</span></td>`
               : `<td data-label="${t('Essence')}" class="col-num" title="${esc(formatResourceAmount(ESSENCE_SLUG, ev))}">${esc(formatResourceCompact(ESSENCE_SLUG, ev))}</td>`;
           }
+          const seedsCell = showSeeds ? seedsCellHtml(row.memberId) : '';
           return `<tr class="events-row${youRowClass({ memberId: row.memberId })}" data-member-id="${row.memberId ?? ''}" data-member-name="${esc(row.memberName)}">
             <td class="caret-col" data-role="hidden"><span class="caret">▸</span></td>
             <td data-label="${t('Rank')}" data-role="lead">${row._rank}</td>
             <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${nameWithGoldPassHtml(memberLink(row.memberId, row.memberName), goldPassIds.has(row.memberId) ? 'current' : null, goldPassTitle)}</span><span class="mrow-sub">${tn(row._ctotal || 0, '{n} chest', '{n} chests')}</span></td>
             ${cells}
             ${essenceCell}
+            ${seedsCell}
             <td data-label="${t('Total')}" class="col-num" data-role="hidden">${(row._ctotal || 0).toLocaleString()}</td>
-            <td data-label="${t('Points')}" class="col-num" data-role="metric">${(row.countablePoints || 0).toLocaleString()}</td>
+            <td data-label="${t('Points')}" class="col-num" data-role="${showSeeds ? 'hidden' : 'metric'}">${(row.countablePoints || 0).toLocaleString()}</td>
           </tr>`;
   };
   const body = pageRows.length === 0
@@ -1064,11 +1154,27 @@ function paint() {
     : `<p class="empty-state">${t('Every active member participated.')}</p>`;
   // Collapsed by default; data-section-key keeps its open state stable across
   // re-renders, and nonParticipantsOpen preserves it across in-place repaints.
+  // Gifts of the Forest: not participating is buying none in the store.
+  const npTitle = forest
+    ? t('Bought no {chest} ({count})', { chest: tGame('Forest Chest'), count: nonParticipants.length })
+    : t('Did not participate ({count})', { count: nonParticipants.length });
+  // …and who sent less than the week's Magic Seeds (one run on screen only).
+  const seedsShortHtml = forest?.judged ? `
+    <details class="card card-collapsible" data-section-key="events-seeds-short"${seedsShortOpen ? ' open' : ''}>
+      <summary class="card-header"><h2>${t('{resource} not all sent ({count})', { resource: esc(seedsLabel), count: seedsShort.length })}</h2></summary>
+      <div class="card-body">${seedsShort.length
+        ? `<div class="events-np-list">${seedsShort.map((r) => `<span class="events-np-item">${memberLink(r.memberId, r.name)}<span class="ev-np-note">${r.sent <= 0
+          ? esc(t('none'))
+          : r.full != null
+            ? esc(t('{sent} of {full}', { sent: formatResourceCompact(SEEDS_SLUG, r.sent), full: formatResourceCompact(SEEDS_SLUG, r.full) }))
+            : esc(formatResourceCompact(SEEDS_SLUG, r.sent))}</span></span>`).join('')}</div>`
+        : `<p class="empty-state">${t('Every active member sent all of theirs.')}</p>`}</div>
+    </details>` : '';
   const nonParticipantsHtml = `
     <details class="card card-collapsible" data-section-key="events-nonparticipants"${nonParticipantsOpen ? ' open' : ''}>
-      <summary class="card-header"><h2>${t('Did not participate ({count})', { count: nonParticipants.length })}</h2></summary>
+      <summary class="card-header"><h2>${npTitle}</h2></summary>
       <div class="card-body">${npBody}</div>
-    </details>`;
+    </details>${seedsShortHtml}`;
 
   // An event without chests (Armageddon, Shadow Invasion) and no ranking from
   // the game for the window: nothing to list — say why, in one sentence.
@@ -1094,6 +1200,7 @@ function paint() {
             ${th('name', t('Player'))}
             ${headCols}
             ${essenceHead}
+            ${seedsHead}
             ${th('total', t('Total'), 'num', totalTitle)}
             ${th('points', t('Points'), 'num')}
           </tr></thead>
@@ -1203,6 +1310,8 @@ function wire(el) {
   // repaints (timeframe/sort/pagination don't go through the router).
   const np = el.querySelector('details[data-section-key="events-nonparticipants"]');
   if (np) np.addEventListener('toggle', () => { nonParticipantsOpen = np.open; });
+  const short = el.querySelector('details[data-section-key="events-seeds-short"]');
+  if (short) short.addEventListener('toggle', () => { seedsShortOpen = short.open; });
 
   // Expandable participant rows — click anywhere on a row (except the member
   // link) to drill into exactly which chests that member collected.

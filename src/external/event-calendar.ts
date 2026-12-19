@@ -32,9 +32,12 @@
  * (Triumphal: a rolling 30 days that restarts at the reset the instant it
  * ends) — those windows are computed arithmetically from the cycle anchor, with
  * no feed involved, and are unbounded backwards, so the list is floored at the
- * cycle holding the clan's oldest chest for that event. An event with neither
- * (Citadels, which is 24/7 ongoing) has no occurrences and keeps the page's
- * fixed Weekly/Monthly selector.
+ * cycle holding the clan's oldest chest for that event. An event can also be
+ * timed by the game itself (`gameEventCode`: Gifts of the Forest, whose weekly
+ * runs touch, so the feed's rows would fuse into one season-long run) — its
+ * windows are the clan's own stored runs of it (game_event_runs). An event
+ * with none of these (Citadels, which is 24/7 ongoing) has no occurrences and
+ * keeps the page's fixed Weekly/Monthly selector.
  *
  * The feed is not the last word on a run's dates. It forgets runs after about
  * a month (so seen runs are archived), and it lags the game when the game moves
@@ -64,6 +67,7 @@ import { EVENT_CATALOG, getEventDef } from '../config/event-catalog.js';
 import { getFirstCompletedAtOrAfter } from '../data/repositories/session-repo.js';
 import { getEventDataStart } from '../data/repositories/event-repo.js';
 import { clanCalendarRealm, listClans, type CalendarRealm } from '../data/repositories/clan-repo.js';
+import { listRunSpansByCode } from '../data/repositories/game-event-repo.js';
 import {
   listArchivedRuns,
   listCorrections,
@@ -683,6 +687,22 @@ function cycleGroups(
   return groups;
 }
 
+/**
+ * Occurrence spans for an event timed by the game itself (`gameEventCode` in
+ * the catalog), ascending: the clan's stored runs of it. The game opens a run
+ * a few seconds after the reset it starts on (Gifts of the Forest: 17:00:37,
+ * 17:01:02 …), so the start is taken back to that hour — a chest bought in
+ * those seconds belongs to the run, not to the gap before it. No clan, no runs.
+ */
+function gameRunGroups(code: string, clanId?: number): Array<{ start: number; end: number }> {
+  if (clanId == null) return [];
+  const HOUR = 3600;
+  return listRunSpansByCode(clanId, code).map((r) => ({
+    start: Math.floor(r.startsAt / HOUR) * HOUR * 1000,
+    end: r.endsAt * 1000,
+  }));
+}
+
 // Oldest window worth listing: the one holding this event's first chest for the
 // clan. Without a clan (or with no chests yet) nothing older than now is listed
 // — a rolling cycle then shows only the current one, and a feed event gets no
@@ -710,7 +730,8 @@ export async function getEventSchedule(
   eventKey: string,
   clanId?: number,
 ): Promise<{ next: EventOccurrence | null; live: boolean; cycleEndsAt: string | null }> {
-  const cycle = getEventDef(eventKey)?.cycle;
+  const def = getEventDef(eventKey);
+  const cycle = def?.cycle;
   if (cycle) {
     const current = cycleGroups(cycle, Date.now()).pop();
     return {
@@ -718,6 +739,13 @@ export async function getEventSchedule(
       live: false,
       cycleEndsAt: current ? new Date(current.end).toISOString() : null,
     };
+  }
+  // Timed by the game (Gifts of the Forest): like a cycle, the run on now
+  // resets; no run on, no countdown.
+  if (def?.gameEventCode) {
+    const now = Date.now();
+    const current = gameRunGroups(def.gameEventCode, clanId).find((g) => g.start <= now && now < g.end);
+    return { next: null, live: false, cycleEndsAt: current ? new Date(current.end).toISOString() : null };
   }
   const groups = await groupsFor(eventKey, realmFor(clanId));
   const now = Date.now();
@@ -766,10 +794,15 @@ export async function getEventOccurrences(
   eventKey: string,
   clanId?: number,
 ): Promise<EventOccurrence[]> {
-  const cycle = getEventDef(eventKey)?.cycle;
+  const def = getEventDef(eventKey);
+  const cycle = def?.cycle;
+  // Back-to-back windows: no scan-tail extension (below).
+  const rolling = !!(cycle || def?.gameEventCode);
   const base: Span[] = cycle
     ? cycleGroups(cycle, dataFloorMs(eventKey, clanId)).map((g) => ({ ...g, estimated: false }))
-    : backfilledGroups(await groupsFor(eventKey, realmFor(clanId)), eventKey, clanId);
+    : def?.gameEventCode
+      ? gameRunGroups(def.gameEventCode, clanId).map((g) => ({ ...g, estimated: false }))
+      : backfilledGroups(await groupsFor(eventKey, realmFor(clanId)), eventKey, clanId);
   if (!base.length) return [];
   const groups = base.map((g) => ({
     start: g.start,
@@ -782,11 +815,11 @@ export async function getEventOccurrences(
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i];
     let toMs = g.end;
-    // No scan-tail extension for a rolling cycle: its windows are back-to-back,
-    // so extending past a reset would only steal from the next cycle. Chests
+    // No scan-tail extension for a rolling cycle or the game's own back-to-back
+    // runs: extending past a reset would only steal from the next window. Chests
     // earned before the reset but claimed after it are already placed correctly
     // by effective_at (the in-game earn time) where we have it.
-    if (clanId != null && !cycle) {
+    if (clanId != null && !rolling) {
       const ext = getFirstCompletedAtOrAfter(clanId, new Date(g.end).toISOString());
       if (ext) {
         const extMs = Date.parse(ext);

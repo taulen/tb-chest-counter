@@ -49,7 +49,7 @@ function seedHealthy(db: Database): { chestId: number; sourceId: number } {
     'Arcane Chest', 'Spoils of Dread Chest', 'Dark Omens chest', 'Dark Omens ranking chest',
     'Union Chest', 'Elven Citadel Chest', 'Cursed Citadel Chest', 'Runic Chest',
     'Epic Monster Chest', 'Arachne Chest', "Hell's Blacksmith's chest", 'Fire Hydra Chest', 'Shadow Chest',
-    'Ascendant Ashen Chest', 'Legendary Ashen Chest',
+    'Ascendant Ashen Chest', 'Legendary Ashen Chest', 'Forest Chest',
   ];
   for (const n of names) {
     db.prepare('INSERT OR IGNORE INTO chests (name, chest_type) VALUES (?, ?)').run(n, 'common');

@@ -27,6 +27,7 @@ const PAGES = {
   darkomens: '/#events/dark-omens',
   doomsday: '/#events/doomsday',
   hellforge: '/#events/hell-forge',
+  forest: '/#events/gifts-of-the-forest', // Seasonal Kingdom clans only: the session's clan must be one
   ingame: '/#events/in-game',
   epics: '/#epics',
   epicshistory: '/#epics/history',

@@ -5427,6 +5427,12 @@ details > table {
   background: var(--bg-surface);
   font-size: 0.88rem;
 }
+/* Gifts of the Forest: what a "not all sent" chip's member sent (after the name),
+   the store's weekly limit after a Forest Chest count, and the ✓ of a member
+   who sent all their Magic Seeds. */
+.ev-np-note { margin-left: 6px; color: var(--text-secondary); white-space: nowrap; }
+.ev-of-limit { color: var(--text-muted); font-size: 0.85em; }
+.ev-seeds-all { color: var(--accent-green); font-weight: 700; }
 
 /* ─── Events (pages/events.js, game-standings.js; redesign wave 2) ───
    Built on the UI kit: the sub-tab bar (each event's schedule in its badge),

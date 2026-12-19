@@ -25,7 +25,7 @@
  * user: the game's numbers everywhere) — filed under the run's Tinman day,
  * which may be the second day of its window (Ancients' Treasure comes first).
  */
-import { getEventCatalogSummary, getEventDef } from '../config/event-catalog.js';
+import { getEventCatalogSummary, getEventDef, hasEventWindows, isRollingEvent } from '../config/event-catalog.js';
 import * as eventRepo from './repositories/event-repo.js';
 import { loadConfig } from '../config/index.js';
 import * as tinmanRepo from './repositories/tinman-repo.js';
@@ -33,7 +33,7 @@ import { eventScoreDates, getEventScores, type ScoreEventKey } from './event-sco
 import { gameRunRanking } from './game-event-ranking.js';
 import { ancientTierOn, getGuardsLevels } from './repositories/guards-repo.js';
 import { targetForTier, type TargetTier } from './tinman-parse.js';
-import { getClanWeekStart } from './repositories/clan-repo.js';
+import { getClanById, getClanWeekStart } from './repositories/clan-repo.js';
 import { getEventOccurrences } from '../external/event-calendar.js';
 import { cached } from '../utils/ttl-cache.js';
 import { gameDateFor, gameWindow } from '../utils/game-day.js';
@@ -189,11 +189,11 @@ async function runWindows(
   rollover: number,
 ): Promise<{ mode: MemberEventSummary['mode']; windows: RunWindow[] }> {
   const def = getEventDef(key);
-  if (def?.cycle || def?.calendarNames?.length) {
+  if (def && hasEventWindows(def)) {
     const occurrences = await getEventOccurrences(key, clanId).catch(() => []);
     if (occurrences.length) {
       return {
-        mode: def.cycle ? 'cycle' : 'occurrences',
+        mode: isRollingEvent(def) ? 'cycle' : 'occurrences',
         windows: occurrences.slice(0, RUNS_PER_EVENT).map((o) => ({
           label: o.label,
           from: o.from,
@@ -256,7 +256,8 @@ export async function getMemberEventsOverview(
   rollover: number,
 ): Promise<MemberEventsOverview> {
   const today = gameDateFor(Date.now(), rollover);
-  const events = await Promise.all(getEventCatalogSummary().map(async (e) => {
+  const seasonalKingdom = !!getClanById(clanId)?.seasonalKingdom;
+  const events = await Promise.all(getEventCatalogSummary({ seasonalKingdom }).map(async (e) => {
     const { mode, windows } = await runWindows(e.key, clanId, rollover);
     const runs = windows.map((w): MemberEventRun => {
       const mine = rankedRun(e.key, clanId, w.from, w.to).byMember.get(memberId);

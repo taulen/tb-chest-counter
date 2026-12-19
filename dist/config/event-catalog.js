@@ -28,7 +28,10 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.EVENT_CATALOG = void 0;
 exports.getEventDef = getEventDef;
+exports.isRollingEvent = isRollingEvent;
+exports.hasEventWindows = hasEventWindows;
 exports.getEventCatalogSummary = getEventCatalogSummary;
+const forest_pass_js_1 = require("./forest-pass.js");
 exports.EVENT_CATALOG = [
     {
         key: 'ancients',
@@ -159,6 +162,24 @@ exports.EVENT_CATALOG = [
         // NB: the Union Chest lives in the normal chest_records table and is
         // unrelated to the separate "Triumphal Chests" tab (triumphal_chest_records).
         rules: [{ chestName: 'Union Chest', label: 'Union' }],
+    },
+    {
+        // Seasonal Kingdoms only (docs/seasonal-kingdoms.md#gifts-of-the-forest).
+        // The weekly battle pass (event 1016, code battle_pass_forest; Tuesday
+        // 17:00 to Tuesday 17:00 UTC in SK 2026) and the Seasonal store it
+        // refreshes. Every Forest Chest is one a member bought in that store for
+        // the clan, at most 10 a week (config/forest-pass.ts). The tab also shows
+        // each member's Magic Seeds for the week, which the pass's free column
+        // sends to the clan (data/forest-week.ts).
+        key: forest_pass_js_1.FOREST_EVENT_KEY,
+        name: 'Gifts of the Forest',
+        order: 15,
+        description: 'Forest Chests bought in the Seasonal store, and the Magic Seeds each member sent the clan, week by week.',
+        columnMode: 'chest',
+        showLevelCard: false,
+        gameEventCode: 'battle_pass_forest',
+        seasonalKingdomOnly: true,
+        rules: [{ chestName: 'Forest Chest', label: 'Forest Chest' }],
     },
     {
         key: 'citadels',
@@ -328,9 +349,25 @@ exports.EVENT_CATALOG = [
 function getEventDef(key) {
     return exports.EVENT_CATALOG.find((e) => e.key === key);
 }
-/** Catalog trimmed to what the sub-tab bar needs, ordered. */
-function getEventCatalogSummary() {
+/**
+ * Runs back to back, one always going: a rolling `cycle` (Triumphal) or the
+ * game's own runs (`gameEventCode`, Gifts of the Forest). Such a tab counts
+ * down to the reset; it is never "live" or "next".
+ */
+function isRollingEvent(def) {
+    return !!(def.cycle || def.gameEventCode);
+}
+/** The event has windows of its own (else the fixed Weekly/Monthly selector). */
+function hasEventWindows(def) {
+    return isRollingEvent(def) || !!def.calendarNames?.length;
+}
+/**
+ * Catalog trimmed to what the sub-tab bar needs, ordered. A Seasonal Kingdom
+ * clan's own events are left out for every other clan.
+ */
+function getEventCatalogSummary(opts = {}) {
     return [...exports.EVENT_CATALOG]
+        .filter((e) => !e.seasonalKingdomOnly || opts.seasonalKingdom)
         .sort((a, b) => a.order - b.order)
         .map(({ key, name, order, description }) => ({ key, name, order, description }));
 }

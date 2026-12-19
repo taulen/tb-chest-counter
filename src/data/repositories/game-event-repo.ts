@@ -177,6 +177,19 @@ export function listRunsOfType(clanId: number, eventType: number): StoredEventRu
   ).all(clanId, eventType) as Parameters<typeof rowToRun>[0][]).map(rowToRun);
 }
 
+/**
+ * Every run of one event, by the game's code, with both ends known: [start,
+ * end) in epoch seconds, oldest first. One row per run, whatever type and
+ * run number the game filed it under.
+ */
+export function listRunSpansByCode(clanId: number, code: string): Array<{ startsAt: number; endsAt: number }> {
+  return getDb().prepare(
+    `SELECT starts_at AS startsAt, ends_at AS endsAt FROM game_event_runs
+      WHERE clan_id = ? AND code = ? AND starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at
+      ORDER BY starts_at`,
+  ).all(clanId, code) as Array<{ startsAt: number; endsAt: number }>;
+}
+
 const rowToRun = (r: {
   event_type: number; run: number; occurrence: number; code: string; title: string;
   starts_at: number | null; ends_at: number | null; first_seen: string; last_read: string;

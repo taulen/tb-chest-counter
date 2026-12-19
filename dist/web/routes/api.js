@@ -47,6 +47,8 @@ const eventRepo = __importStar(require("../../data/repositories/event-repo.js"))
 const gold_pass_repo_js_1 = require("../../data/repositories/gold-pass-repo.js");
 const member_events_js_1 = require("../../data/member-events.js");
 const event_catalog_js_1 = require("../../config/event-catalog.js");
+const forest_week_js_1 = require("../../data/forest-week.js");
+const forest_pass_js_1 = require("../../config/forest-pass.js");
 const event_calendar_js_1 = require("../../external/event-calendar.js");
 const eventScheduleRepo = __importStar(require("../../data/repositories/event-schedule-repo.js"));
 const memberRepo = __importStar(require("../../data/repositories/member-repo.js"));
@@ -772,8 +774,9 @@ function createApiRouter(scanLoop) {
     // A rolling-cycle event (Triumphal) is never "next" and never flagged live —
     // it always is — so it carries endsAt: when the current cycle resets.
     router.get('/events', async (req, res) => {
-        const summary = (0, event_catalog_js_1.getEventCatalogSummary)();
         const clanId = req.clanId ?? 1;
+        // A Seasonal Kingdom clan's own events (Gifts of the Forest) are its tabs only.
+        const summary = (0, event_catalog_js_1.getEventCatalogSummary)({ seasonalKingdom: !!(0, clan_repo_js_1.getClanById)(clanId)?.seasonalKingdom });
         const events = await Promise.all(summary.map(async (e) => {
             try {
                 const { next, live, cycleEndsAt } = await (0, event_calendar_js_1.getEventSchedule)(e.key, clanId);
@@ -804,8 +807,8 @@ function createApiRouter(scanLoop) {
         const def = (0, event_catalog_js_1.getEventDef)(key);
         if (!def)
             return res.status(404).json({ error: 'Unknown event' });
-        const mode = def.cycle ? 'cycle' : 'occurrences';
-        if (!def.cycle && !def.calendarNames?.length) {
+        const mode = (0, event_catalog_js_1.isRollingEvent)(def) ? 'cycle' : 'occurrences';
+        if (!(0, event_catalog_js_1.hasEventWindows)(def)) {
             return res.json({ mode: 'fixed', occurrences: [] });
         }
         try {
@@ -856,15 +859,16 @@ function createApiRouter(scanLoop) {
         // A schedule-less event (Citadels, Heroics) has no occurrences to compare,
         // and neither does a clan whose calendar feed is down. Both answer with an
         // empty series rather than an error — the card simply doesn't draw.
-        if (!def.cycle && !def.calendarNames?.length) {
+        if (!(0, event_catalog_js_1.hasEventWindows)(def)) {
             return res.json({ mode: 'fixed', runs: [] });
         }
+        const mode = (0, event_catalog_js_1.isRollingEvent)(def) ? 'cycle' : 'occurrences';
         let occurrences;
         try {
             occurrences = await (0, event_calendar_js_1.getEventOccurrences)(key, clanId);
         }
         catch {
-            return res.json({ mode: def.cycle ? 'cycle' : 'occurrences', runs: [], unavailable: true });
+            return res.json({ mode, runs: [], unavailable: true });
         }
         const recent = occurrences.slice(0, limit);
         const runs = recent.map((occ) => {
@@ -885,18 +889,29 @@ function createApiRouter(scanLoop) {
                 participants: breakdown ? breakdown.uniqueParticipants : null,
             };
         }).reverse();
-        res.json({ mode: def.cycle ? 'cycle' : 'occurrences', runs });
+        res.json({ mode, runs });
     });
     // GET /api/events/:key?from=&to= — one event's per-player breakdown.
-    router.get('/events/:key', (req, res) => {
+    router.get('/events/:key', async (req, res) => {
         const fromParam = typeof req.query.from === 'string' ? req.query.from : undefined;
         const toParam = typeof req.query.to === 'string' ? req.query.to : undefined;
         const from = isValidIso(fromParam) ? fromParam : undefined;
         const to = isValidIso(toParam) ? toParam : undefined;
         const key = String(req.params.key || '').trim();
-        const result = eventRepo.getEventBreakdown(key, req.clanId ?? 1, from, to);
+        const clanId = req.clanId ?? 1;
+        const result = eventRepo.getEventBreakdown(key, clanId, from, to);
         if (!result)
             return res.status(404).json({ error: 'Unknown event' });
+        // Gifts of the Forest: the store's weekly limit and each member's Magic
+        // Seeds for the window, a full week judged only on one of the game's runs.
+        if (key === forest_pass_js_1.FOREST_EVENT_KEY) {
+            const runs = from && to ? await (0, event_calendar_js_1.getEventOccurrences)(key, clanId).catch(() => []) : [];
+            const isRun = runs.some((o) => o.from === from && o.to === to);
+            return res.json({
+                ...result,
+                forest: (0, forest_week_js_1.forestWeek)(clanId, (0, index_js_1.loadConfig)().gameDayRolloverUtcHour, { from, to, isRun }),
+            });
+        }
         // The Triumphal tab marks who held a Gold Pass in the cycle on screen, as
         // the game reported it: anyone whose record showed it inside the window.
         // `basis` says how much of the window the game history covers.
