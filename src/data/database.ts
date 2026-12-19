@@ -3521,6 +3521,29 @@ const MIGRATIONS: Migration[] = [
       if (cols.has('last_digest_dm_error')) database.exec('ALTER TABLE clans DROP COLUMN last_digest_dm_error');
     },
   },
+  {
+    // v163 — stack alerts get a channel of their own (Dec 19 2026, the user:
+    // one picker for two rows wasn't obvious). '' = the clan's Discord
+    // channel, like every other row. Until now alerts went to the epics
+    // channel, so each clan's is copied over: nothing moves.
+    // And they can go out early (the user, the same day: the first alert came
+    // seconds before the epic died): `discord_epic_alert_early_pct` posts an
+    // epic once the next stack to go is down to that share of its units —
+    // 0 = only when the stacks are gone. 10 for every clan, the one in use
+    // included: that alert was the reason.
+    // Guarded: runMigrations may replay this.
+    version: 163,
+    run: (database): void => {
+      const cols = new Set((database.prepare('PRAGMA table_info(clans)').all() as { name: string }[]).map((c) => c.name));
+      if (!cols.has('discord_epic_alerts_channel_id')) {
+        database.exec("ALTER TABLE clans ADD COLUMN discord_epic_alerts_channel_id TEXT NOT NULL DEFAULT ''");
+        database.exec('UPDATE clans SET discord_epic_alerts_channel_id = discord_epics_channel_id');
+      }
+      if (!cols.has('discord_epic_alert_early_pct')) {
+        database.exec('ALTER TABLE clans ADD COLUMN discord_epic_alert_early_pct INTEGER NOT NULL DEFAULT 10');
+      }
+    },
+  },
 ];
 
 /**

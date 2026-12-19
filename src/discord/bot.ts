@@ -59,10 +59,14 @@ interface ClanCtx {
   epicsChannelId: string;
   /** Unix s the switch went on; only epics since then are posted. */
   epicsSince: number | null;
-  /** Post each epic once at the stack target (epic-posts.ts postStackAlerts), in the epics channel. */
+  /** Post each epic once at the stack target (epic-posts.ts postStackAlerts), in epicAlertsChannelId. */
   epicAlertsEnabled: boolean;
   /** Stacks fewer than the epic started with. */
   epicAlertDrop: number;
+  /** '' = channelId. */
+  epicAlertsChannelId: string;
+  /** Early: the next stack down to this % of its units; 0 = off. */
+  epicAlertEarlyPct: number;
   digestUtcHour: number;
   digestTimer: ReturnType<typeof setTimeout> | null;
   /**
@@ -279,6 +283,8 @@ async function startBotForClan(clan: Clan, gameDayRolloverUtcHour: number): Prom
     epicsSince: clan.discordEpicsSince,
     epicAlertsEnabled: clan.discordEpicAlertsEnabled,
     epicAlertDrop: clan.discordEpicAlertDrop,
+    epicAlertsChannelId: clan.discordEpicAlertsChannelId.trim(),
+    epicAlertEarlyPct: clan.discordEpicAlertEarlyPct,
     digestUtcHour: gameDayRolloverUtcHour,
     digestTimer: null,
     pendingDigest: null,
@@ -432,6 +438,8 @@ export async function reloadClanBot(clanId: number, gameDayRolloverUtcHour: numb
     existing.epicsSince = clan.discordEpicsSince;
     existing.epicAlertsEnabled = clan.discordEpicAlertsEnabled;
     existing.epicAlertDrop = clan.discordEpicAlertDrop;
+    existing.epicAlertsChannelId = clan.discordEpicAlertsChannelId.trim();
+    existing.epicAlertEarlyPct = clan.discordEpicAlertEarlyPct;
     existing.digestUtcHour = gameDayRolloverUtcHour;
 
     // Commands may have been toggled or the guild changed; the digest
@@ -567,33 +575,34 @@ function epicsChannelOf(ctx: ClanCtx): string {
 
 /**
  * The clan's epic posts (epic-posts.ts) when the bot is connected: new epics
- * (its switch on) and stack alerts (theirs), both in the epics channel.
- * Called by the epic watch's tick, and when the bot connects or its settings
- * are saved. Never throws.
+ * in the epics channel and stack alerts in theirs (v163), each with its own
+ * switch; a blank channel is the clan's Discord channel. Called by the epic
+ * watch's tick, and when the bot connects or its settings are saved. Never
+ * throws.
  */
 export async function postKingdomEpics(clanId: number): Promise<void> {
   const ctx = clans.get(clanId);
   if (!ctx) return;
   const posting = ctx.epicsEnabled && ctx.epicsSince !== null;
   if (!posting && !ctx.epicAlertsEnabled) return;
-  const channelId = epicsChannelOf(ctx);
-  if (!channelId) return;
   const realm = getClanGameRealm(clanId);
   if (!realm) return;
   const shared = clients.get(ctx.token);
   if (!shared || !shared.ready) return;
-  if (posting) {
+  const epicsChannel = epicsChannelOf(ctx);
+  if (posting && epicsChannel) {
     await postNewEpics(clanId, realm, ctx.epicsSince as number, {
       send: async (e) => {
-        const channel = await fetchPostableChannel(shared, channelId);
+        const channel = await fetchPostableChannel(shared, epicsChannel);
         await channel.send({ embeds: [epicEmbed(e, ctx.clanName)], allowedMentions: { parse: [] } });
       },
     });
   }
-  if (ctx.epicAlertsEnabled) {
-    await postStackAlerts(clanId, realm, ctx.epicAlertDrop, ctx.clanName, {
+  const alertsChannel = ctx.epicAlertsChannelId || ctx.channelId;
+  if (ctx.epicAlertsEnabled && alertsChannel) {
+    await postStackAlerts(clanId, realm, { drop: ctx.epicAlertDrop, earlyPct: ctx.epicAlertEarlyPct }, ctx.clanName, {
       send: async (embed) => {
-        const channel = await fetchPostableChannel(shared, channelId);
+        const channel = await fetchPostableChannel(shared, alertsChannel);
         await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
       },
     });

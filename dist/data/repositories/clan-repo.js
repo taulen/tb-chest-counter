@@ -108,6 +108,8 @@ function rowToClan(row) {
         gameRealm: row.game_realm ?? null,
         discordEpicAlertsEnabled: !!row.discord_epic_alerts_enabled,
         discordEpicAlertDrop: row.discord_epic_alert_drop || 1,
+        discordEpicAlertsChannelId: row.discord_epic_alerts_channel_id || '',
+        discordEpicAlertEarlyPct: row.discord_epic_alert_early_pct ?? 10,
         ctShareCode: row.ct_share_code || '',
         ctPollIntervalHours: row.ct_poll_interval_hours ?? null,
         ctBackfillWeeks: row.ct_backfill_weeks ?? null,
@@ -361,13 +363,16 @@ function setClanDiscordSettings(id, s, nowMs = Date.now()) {
       WHERE id = ?
     `).run(posting, Math.floor(nowMs / 1000), s.epicsEnabled === undefined ? null : s.epicsEnabled ? 1 : 0, s.epicsChannelId ?? null, id);
     }
-    if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined) {
+    if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined || s.epicAlertsChannelId !== undefined
+        || s.epicAlertEarlyPct !== undefined) {
         db.prepare(`
       UPDATE clans SET
         discord_epic_alerts_enabled = COALESCE(?, discord_epic_alerts_enabled),
-        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop)
+        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop),
+        discord_epic_alerts_channel_id = COALESCE(?, discord_epic_alerts_channel_id),
+        discord_epic_alert_early_pct = COALESCE(?, discord_epic_alert_early_pct)
       WHERE id = ?
-    `).run(s.epicAlertsEnabled === undefined ? null : s.epicAlertsEnabled ? 1 : 0, s.epicAlertDrop === undefined ? null : Math.min(15, Math.max(1, Math.round(s.epicAlertDrop))), id);
+    `).run(s.epicAlertsEnabled === undefined ? null : s.epicAlertsEnabled ? 1 : 0, s.epicAlertDrop === undefined ? null : Math.min(15, Math.max(1, Math.round(s.epicAlertDrop))), s.epicAlertsChannelId ?? null, s.epicAlertEarlyPct === undefined ? null : Math.min(90, Math.max(0, Math.round(s.epicAlertEarlyPct))), id);
     }
     db.prepare(`
     UPDATE clans SET

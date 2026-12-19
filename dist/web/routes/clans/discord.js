@@ -57,6 +57,9 @@ function createDiscordRouter() {
             epicAlertsEnabled: typeof body.epicAlertsEnabled === 'boolean' ? body.epicAlertsEnabled : existing.discordEpicAlertsEnabled,
             epicAlertDrop: Number.isFinite(Number(body.epicAlertDrop)) && body.epicAlertDrop !== '' && body.epicAlertDrop !== null && body.epicAlertDrop !== undefined
                 ? Number(body.epicAlertDrop) : existing.discordEpicAlertDrop,
+            epicAlertsChannelId: typeof body.epicAlertsChannelId === 'string' ? body.epicAlertsChannelId.trim() : existing.discordEpicAlertsChannelId,
+            epicAlertEarlyPct: Number.isFinite(Number(body.epicAlertEarlyPct)) && body.epicAlertEarlyPct !== '' && body.epicAlertEarlyPct !== null && body.epicAlertEarlyPct !== undefined
+                ? Number(body.epicAlertEarlyPct) : existing.discordEpicAlertEarlyPct,
         });
         // A save is how a channel or permission gets fixed: announcements and
         // epics that failed to post, or were given up on, are tried again from scratch.

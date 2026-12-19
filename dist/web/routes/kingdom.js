@@ -47,6 +47,7 @@ function epicView(e, data, usualLives = new Map()) {
         health: state?.health ?? e.health,
         stacksAlive: state?.stacksAlive ?? e.stacksAlive,
         stacksTotal: target?.army.length ?? null,
+        nextStack: state?.weakestStack ?? null,
         points: target?.reward?.points ?? null,
         pointsLeft: state?.pointsLeft ?? null,
         chests: target?.reward?.chests ?? null,

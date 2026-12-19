@@ -180,14 +180,22 @@ async function postNewEpics(clanId, realm, sinceS, deps) {
 // What most players want is to hit an epic once it has lost stacks (the user,
 // Dec 19 2026). With the clan's switch on, each epic is posted once, the first
 // time a read sees it with the clan's target — `drop` stacks fewer than it
-// started with (1 = the first stack lost) — in the epics channel. Epics that
+// started with (1 = the first stack lost) — in the alerts channel. That came
+// seconds before the epic died (the first live alert: 3 of 4 stacks, 19 %
+// left), so it can come early: with `earlyPct` set, an epic one stack short of
+// the target is posted once the next stack to go is down to that share of its
+// units (epicState's weakestStack). Each epic is still posted once. Epics that
 // reach it together go out in one message (at most ALERT_LINES; the rest
 // follow on the next tick). A failed message backs off like the others; a
 // settings save starts it over.
 /** Epics one alert lists at most. */
 exports.ALERT_LINES = 20;
-/** The epics among `candidates` at the clan's stack target: alive ≤ total − drop (and still alive). */
-function epicsAtStackTarget(candidates, data, drop) {
+/**
+ * The epics among `candidates` at the clan's stack target: alive ≤ total −
+ * drop (and still alive), or — early — alive = total − drop + 1 with the next
+ * stack down to `earlyPct` % of its units.
+ */
+function epicsAtStackTarget(candidates, data, want) {
     const out = [];
     for (const c of candidates) {
         const target = (0, kingdom_epics_js_1.epicTarget)(data, c.epic.staticId);
@@ -195,25 +203,37 @@ function epicsAtStackTarget(candidates, data, drop) {
         if (!target || alive === null || alive <= 0)
             continue;
         const total = target.army.length;
-        if (alive > total - drop)
-            continue;
         const s = c.epic.army ? (0, kingdom_epics_js_1.epicState)(c.epic.army, target, data.units) : null;
+        const reached = alive <= total - want.drop;
+        const early = !reached && want.earlyPct > 0 && alive === total - want.drop + 1
+            && s?.weakestStack !== undefined && s.weakestStack <= want.earlyPct / 100;
+        if (!reached && !early)
+            continue;
         out.push({
             ...c,
             line: {
-                epic: c.epic, name: target.name, alive, total,
+                epic: c.epic, name: target.name, alive, total, nextStack: s?.weakestStack, early,
                 points: target.reward?.points, pointsLeft: s?.pointsLeft, chests: target.reward?.chests, chestsLeft: s?.chestsLeft,
             },
         });
     }
     return out;
 }
+/** A stack's share as the line shows it: whole percent, "<1%" for a sliver. */
+function stackShare(share) {
+    return share > 0 && share < 0.005 ? '<1%' : `${Math.round(share * 100)}%`;
+}
 /** One message for every epic that reached the target: name, location, stacks, points and chests left. */
 function stackAlertEmbed(lines, realm, drop, clanName, atMs) {
     const n = lines.length;
-    const title = `🎯 ${n} epic${n === 1 ? '' : 's'} down ${drop} stack${drop === 1 ? '' : 's'} or more in K${realm}`;
+    const down = `down ${drop} stack${drop === 1 ? '' : 's'}`;
+    const title = lines.some((l) => l.early)
+        ? `🎯 ${n} epic${n === 1 ? '' : 's'} ${down} or about to be in K${realm}`
+        : `🎯 ${n} epic${n === 1 ? '' : 's'} ${down} or more in K${realm}`;
     const body = lines.map((l) => {
-        const parts = [`**${l.name}**`, `K:${l.epic.realm} X:${l.epic.x} Y:${l.epic.y}`, `${l.alive} of ${l.total} stacks`];
+        const stacks = `${l.alive} of ${l.total} stacks`;
+        const parts = [`**${l.name}**`, `K:${l.epic.realm} X:${l.epic.x} Y:${l.epic.y}`,
+            l.nextStack !== undefined && l.nextStack < 0.995 ? `${stacks} (next at ${stackShare(l.nextStack)})` : stacks];
         if (l.points && l.pointsLeft !== undefined)
             parts.push(`${compactNumber(l.pointsLeft)} / ${compactNumber(l.points)} points`);
         if (l.chests && l.chestsLeft !== undefined)
@@ -229,7 +249,7 @@ function stackAlertEmbed(lines, realm, drop, clanName, atMs) {
 }
 const alerting = new Set();
 /** Post the clan's stack alert for the kingdom's epics newly at its target. Never throws. */
-async function postStackAlerts(clanId, realm, drop, clanName, deps) {
+async function postStackAlerts(clanId, realm, want, clanName, deps) {
     if (alerting.has(clanId))
         return { posted: 0, error: null };
     alerting.add(clanId);
@@ -238,7 +258,7 @@ async function postStackAlerts(clanId, realm, drop, clanName, deps) {
         const data = deps.data !== undefined ? deps.data : (0, battle_data_js_1.loadBattleData)();
         if (!data)
             return { posted: 0, error: null };
-        const due = epicsAtStackTarget((0, kingdom_epic_repo_js_1.listEpicAlertCandidates)(clanId, realm, Math.floor(now() / 1000), announcement_posts_js_1.MAX_ATTEMPTS), data, drop);
+        const due = epicsAtStackTarget((0, kingdom_epic_repo_js_1.listEpicAlertCandidates)(clanId, realm, Math.floor(now() / 1000), announcement_posts_js_1.MAX_ATTEMPTS), data, want);
         if (!due.length)
             return { posted: 0, error: null };
         // They go together, so they wait together: any still backing off holds the message.
@@ -247,7 +267,7 @@ async function postStackAlerts(clanId, realm, drop, clanName, deps) {
         const batch = due.slice(0, exports.ALERT_LINES);
         const ids = batch.map((d) => d.epic.id);
         try {
-            await deps.send(stackAlertEmbed(batch.map((d) => d.line), realm, drop, clanName, now()));
+            await deps.send(stackAlertEmbed(batch.map((d) => d.line), realm, want.drop, clanName, now()));
         }
         catch (err) {
             const error = shorten(err);

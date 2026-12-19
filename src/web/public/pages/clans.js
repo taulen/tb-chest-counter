@@ -407,6 +407,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
         epicsChannelId: el.querySelector(`#clan-discord-epic-channel-${clanId}`).value,
         epicAlertsEnabled: el.querySelector(`#clan-discord-epic-alerts-${clanId}`).checked,
         epicAlertDrop: Number(el.querySelector(`#clan-discord-epic-drop-${clanId}`).value) || 1,
+        epicAlertEarlyPct: Number(el.querySelector(`#clan-discord-epic-early-${clanId}`).value) || 0,
+        epicAlertsChannelId: el.querySelector(`#clan-discord-alert-channel-${clanId}`).value,
       };
       // Strip the token field if blank — keeps the existing token in the DB.
       if (!body.token) delete body.token;
@@ -723,6 +725,8 @@ export async function renderClans(el, refreshClanIndicator, requested) {
       if (annChannel) annChannel.value = '';
       const epicChannel = el.querySelector(`#clan-discord-epic-channel-${clanId}`);
       if (epicChannel) epicChannel.value = '';
+      const alertChannel = el.querySelector(`#clan-discord-alert-channel-${clanId}`);
+      if (alertChannel) alertChannel.value = '';
       await loadDiscordDirectory(el, clanId, target.value || undefined);
     }
   };
@@ -1029,6 +1033,11 @@ function epicChannelPickerHtml(clanId, value, channels) {
   return renderDiscordPicker(clanId, 'epic-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
 }
 
+/** The stack alerts' own channel: blank posts them to the clan's channel above. */
+function alertChannelPickerHtml(clanId, value, channels) {
+  return renderDiscordPicker(clanId, 'alert-channel', value, channels, t('Channel ID — blank = the channel above'), t('— the channel above —'));
+}
+
 /**
  * Re-render the pickers in place from the cached directory, keeping
  * whatever the form currently holds. Deliberately NOT a full renderClans():
@@ -1058,6 +1067,11 @@ function syncDiscordPickers(el, clanId) {
   if (epicField) {
     const epicValue = el.querySelector(`#clan-discord-epic-channel-${clanId}`)?.value ?? '';
     epicField.innerHTML = epicChannelPickerHtml(clanId, epicValue, channels);
+  }
+  const alertField = el.querySelector(`#clan-discord-alert-channel-field-${clanId}`);
+  if (alertField) {
+    const alertValue = el.querySelector(`#clan-discord-alert-channel-${clanId}`)?.value ?? '';
+    alertField.innerHTML = alertChannelPickerHtml(clanId, alertValue, channels);
   }
 }
 
@@ -1279,8 +1293,10 @@ ${battleReportsSectionHtml(clan.id)}
             hint: t('Each epic the game announces in the kingdom chat (<strong>Epics</strong>) is posted there once, with where it stands, its points, chests and stacks — only those that appear after this is switched on, and none already killed.'),
             side: `<label>${t('Epics channel')}</label><div id="clan-discord-epic-channel-field-${clan.id}">${epicChannelPickerHtml(clan.id, clan.discordEpicsChannelId, cachedChannels)}</div>` })}
           ${discordPostRowHtml({ id: `clan-discord-epic-alerts-${clan.id}`, checked: clan.discordEpicAlertsEnabled, title: t('Post epics that lost stacks'),
-            hint: t('Each epic once, the first time it has this many stacks fewer than it started with — the ones worth hitting. Epics that get there together go out in one message, in the epics channel.'),
-            extra: `<label class="dsc-inline">${t('Stacks fewer than it started with')} <input type="number" class="input dsc-num" id="clan-discord-epic-drop-${clan.id}" min="1" max="15" step="1" value="${clan.discordEpicAlertDrop ?? 1}"></label>` })}
+            hint: t('Each epic once, the first time it has this many stacks fewer than it started with — the ones worth hitting. To warn before that, it goes out as soon as the next stack to go is down to the share of its units set here (0 = only once the stacks are gone). Epics that get there together go out in one message.'),
+            extra: `<label class="dsc-inline">${t('Stacks fewer than it started with')} <input type="number" class="input dsc-num" id="clan-discord-epic-drop-${clan.id}" min="1" max="15" step="1" value="${clan.discordEpicAlertDrop ?? 1}"></label>
+              <label class="dsc-inline">${t('Early, when the next stack is down to')} <span class="dsc-pct"><input type="number" class="input dsc-num" id="clan-discord-epic-early-${clan.id}" min="0" max="90" step="5" value="${clan.discordEpicAlertEarlyPct ?? 10}"> %</span></label>`,
+            side: `<label>${t('Stack alerts channel')}</label><div id="clan-discord-alert-channel-field-${clan.id}">${alertChannelPickerHtml(clan.id, clan.discordEpicAlertsChannelId, cachedChannels)}</div>` })}
         </div>
         <div class="actions">
           <button class="btn btn-primary" data-action="clan-discord-save" data-clan-id="${clan.id}">${t('Save Discord')}</button>

@@ -12,7 +12,7 @@ import path from 'node:path';
 import {
   epicRecordOf, epicSpawnOf, epicState, epicTarget, kingdomChannelUrl, parseEpicRecord, realmOfKingdomChannel,
 } from '../../src/game-protocol/kingdom-epics.js';
-import { buildBattleData, epicReward, scoreItemIds, type BattleData, type BattleTarget } from '../../src/game-protocol/battle-data.js';
+import { buildBattleData, epicReward, scoreItemIds, type BattleData, type BattleTarget, type EpicGivers } from '../../src/game-protocol/battle-data.js';
 import type { Wire } from '../../src/game-protocol/codec.js';
 
 const FIX = path.join(__dirname, '..', 'fixtures', 'kingdom-epics');
@@ -106,6 +106,17 @@ describe('what an epic has left', () => {
     expect(s.pointsLeft).toBe(Math.round(50_000_000 * 0.6736878144823921));
   });
 
+  it('the next stack to go: Argrimor runs down unevenly, the Colossus itself lowest at 60.9%', () => {
+    // 7513 at 63.8%, 7514 at 82.1%, 7515 at 66.7%, the Colossus (8890000) 1,370,208 of 2,250,000.
+    const s = epicState(parseEpicRecord(bodies['8890000'])!.army, ARGRIMOR, DATA.units)!;
+    expect(s.weakestStack).toBeCloseTo(1370208 / 2250000, 12);
+    // The Hydra: its 7506 stack, 23,556,087 of 24,100,000.
+    expect(epicState(parseEpicRecord(bodies['4102'])!.army, HYDRA, DATA.units)!.weakestStack).toBeCloseTo(23556087 / 24100000, 12);
+    // Stacks that are gone don't count; with none left there is no next one.
+    expect(epicState([[8890000, 0], [7515, 0], [7514, 0], [7513, 16289000]], ARGRIMOR, DATA.units)!.weakestStack).toBe(1);
+    expect(epicState([], ARGRIMOR, DATA.units)!.weakestStack).toBeUndefined();
+  });
+
   it('the Hydra eight minutes in: 98.7%, every chest still there', () => {
     const s = epicState(parseEpicRecord(bodies['4102'])!.army, HYDRA, DATA.units)!;
     expect(s.health).toBeCloseTo(0.9871405703796585, 12);
@@ -146,13 +157,20 @@ describe('what an epic has left', () => {
   });
 });
 
-describe('an epic\'s whole reward (T7 f7[0])', () => {
-  // T8 rows: only f1 (kind) matters — 10 is a chest.
+describe('an epic\'s whole reward (T7 f7[0], f19)', () => {
+  // T8 rows: only f1 (kind) matters — 10 is a chest, 1 a plain item.
   const t8: Record<string, Wire> = {
     2066: [2066, 10], 2065: [2065, 1], 8: [8, 1], 602001: [602001, 1], 2061: [2061, 1],
     2084: [2084, 10], 2086: [2086, 1], 2088: [2088, 1], 2079: [2079, 10],
+    187: [187, 1], 185: [185, 1], 703001: [703001, 1], 703028: [703028, 2], 703030: [703030, 10],
   };
-  const scoreItems = new Set([2065, 2086, 2088]);
+  const scoreItems = new Set([2065, 2086, 2088, 187, 185]);
+  /** Forty epic kinds; hero XP, dragon feed and the info marker from nearly all of them. */
+  const givers = (reward: Record<number, number> = {}, events: Record<number, number> = {}): EpicGivers => ({
+    reward: new Map(Object.entries({ 8: 38, 602001: 40, 2061: 30, ...reward }).map(([k, v]) => [Number(k), v])),
+    events: new Map(Object.entries(events).map(([k, v]) => [Number(k), v])),
+    kinds: 40,
+  });
 
   it('finds the items events score by in the string pool', () => {
     expect(scoreItemIds(['x', 7, '{"dropItemIds":[8890100],"scoreItemId":8890100}', '{"a":{"scoreItemId": 2065},"b":{"scoreItemId":198}}']))
@@ -160,19 +178,36 @@ describe('an epic\'s whole reward (T7 f7[0])', () => {
   });
 
   it('chests = the reward\'s chest; points = what an event scores by (not hero XP, dragon feed or the info marker)', () => {
-    expect(epicReward({ 8: 8125000000000, 2061: 1, 2065: 750000000, 2066: 35, 602001: 2437500000000 }, { t8, scoreItems }, new Map()))
+    expect(epicReward({ 8: 8125000000000, 2061: 1, 2065: 750000000, 2066: 35, 602001: 2437500000000 }, { t8, scoreItems }, givers({ 2065: 1 })))
       .toEqual({ chestItem: 2066, chests: 35, pointsItem: 2065, points: 750000000 });
   });
 
   it('an event-wide trophy loses to the epic\'s own (Fenrir: fenrir_trophy over ragnarok_rating_trophy)', () => {
-    const givers = new Map([[2086, 1], [2088, 2]]);
-    expect(epicReward({ 2084: 125, 2086: 250000000, 2088: 250000000 }, { t8, scoreItems }, givers))
+    expect(epicReward({ 2084: 125, 2086: 250000000, 2088: 250000000 }, { t8, scoreItems }, givers({ 2086: 1, 2088: 2 })))
       .toEqual({ chestItem: 2084, chests: 125, pointsItem: 2086, points: 250000000 });
   });
 
-  it('an epic that scores nothing has chests only (Hellforge)', () => {
-    expect(epicReward({ 2079: 7, 602001: 420349466250 }, { t8, scoreItems }, new Map())).toEqual({ chestItem: 2079, chests: 7 });
-    expect(epicReward({ 602001: 1 }, { t8, scoreItems }, new Map())).toBeUndefined();
+  it('Hellforge: points from its event rewards (f19) — Hellforge points 150M, the in-game window\'s 89,616,805 at 59.7 %', () => {
+    // f19 as the game has it: two keys give Hellforge points, others shared ratings and coins.
+    const events: Array<Record<string, Wire>> = [{ 61: 4203494662500 }, { 185: 1050000000000 }, { 187: 150000000 }, { 187: 150000000 }];
+    const r = epicReward({ 2079: 7, 602001: 420349466250 }, { t8, scoreItems }, givers({}, { 187: 1, 185: 39, 61: 39 }), events);
+    expect(r).toEqual({ chestItem: 2079, chests: 7, pointsItem: 187, points: 150_000_000 });
+    expect(Math.round(r!.points! * 0.5974453667)).toBe(89_616_805);
+  });
+
+  it('a shared event rating (39 kinds give it) is never an epic\'s points', () => {
+    expect(epicReward({ 2079: 7 }, { t8, scoreItems }, givers({}, { 185: 39 }), [{ 185: 1050000000000 }]))
+      .toEqual({ chestItem: 2079, chests: 7 });
+  });
+
+  it('the Arcanomancer: no event-scored item, so its own largest item — Omen Sigils 800M (not the Merit, a kind-2 item)', () => {
+    expect(epicReward({ 8: 26000000000000, 2061: 10, 602001: 7800000000000, 703001: 800000000, 703028: 800000000, 703030: 52 }, { t8, scoreItems }, givers({ 703001: 1, 703028: 8 })))
+      .toEqual({ chestItem: 703030, chests: 52, pointsItem: 703001, points: 800000000 });
+  });
+
+  it('chests only when nothing fits; nothing at all is no reward', () => {
+    expect(epicReward({ 2079: 7, 602001: 420349466250 }, { t8, scoreItems }, givers())).toEqual({ chestItem: 2079, chests: 7 });
+    expect(epicReward({ 602001: 1 }, { t8, scoreItems }, givers())).toBeUndefined();
   });
 
   it('battle data carries the reward on class 5 and 7 targets only', () => {

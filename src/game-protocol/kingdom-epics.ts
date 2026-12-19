@@ -131,6 +131,13 @@ export interface EpicState {
   health: number;
   stacksAlive: number;
   stacksTotal: number;
+  /**
+   * The share (0–1) of its units the weakest stack still standing has left —
+   * the next stack to go. Stacks run down unevenly (Argrimor at 67 %: one
+   * stack at 61 %, another at 82 %), so this is how near the next one is.
+   * Absent when no stack stands.
+   */
+  weakestStack?: number;
   /** Its whole reward (battle-data's `reward`), when the game's files give one. */
   chests?: number;
   chestsLeft?: number;
@@ -150,23 +157,29 @@ export interface EpicState {
  */
 export function epicState(army: Array<[number, number]>, target: BattleTarget, units: BattleData['units']): EpicState | null {
   let full = 0;
+  const started = new Map<number, number>();
   for (const [u, n] of target.army) {
     const hp = units[String(u)]?.hp;
     if (!hp) return null;
     full += hp * n;
+    started.set(u, (started.get(u) ?? 0) + n);
   }
   let now = 0;
   let alive = 0;
+  let weakest: number | undefined;
   for (const [u, n] of army) {
     if (n <= 0) continue;
     const hp = units[String(u)]?.hp;
     if (!hp) return null;
     now += hp * n;
     alive++;
+    const from = started.get(u);
+    if (from) weakest = Math.min(weakest ?? 1, Math.min(1, n / from));
   }
   if (!(full > 0)) return null;
   const health = Math.min(1, Math.max(0, now / full));
   const out: EpicState = { health, stacksAlive: alive, stacksTotal: target.army.length };
+  if (weakest !== undefined) out.weakestStack = weakest;
   const r = target.reward;
   if (r?.chests) {
     // ceil, with a hair of slack: 5/7 exactly left means the 6th already dropped.

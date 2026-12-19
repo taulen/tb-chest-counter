@@ -13635,6 +13635,8 @@ button.mboard-row {
 .epic-name { display: block; max-width: 100%; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .epic-where { display: flex; }
 .epic-stacks { white-space: nowrap; }
+/* "next stack at 41%" wraps inside the narrow column instead of widening it. */
+.epic-stacks .epic-cell-sub { white-space: normal; }
 .epic-icon { flex: none; width: 36px; height: 36px; border-radius: 8px; object-fit: contain; background: var(--subtle-bg); }
 .epic-icon.is-empty { display: grid; place-items: center; font-weight: 800; color: var(--text-secondary); }
 .epic-coords {
@@ -13668,9 +13670,9 @@ button.mboard-row {
 .epic-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .epic-chips::-webkit-scrollbar { display: none; }
 .epic-chips .ui-chip { flex: none; min-height: 44px; }
-.epics-table col.epic-col-who { width: 27%; }
+.epics-table col.epic-col-who { width: 25%; }
 .epics-table col.epic-col-health { width: 25%; }
-.epics-table col.epic-col-stacks { width: 8%; }
+.epics-table col.epic-col-stacks { width: 10%; }
 .epics-table col.epic-col-chests { width: 15%; }
 .epics-table col.epic-col-when { width: 12%; }
 .epics-table col.epic-col-act { width: 13%; }
@@ -13722,6 +13724,7 @@ button.mboard-row {
 .dsc-post-side > label { display: block; margin-bottom: 4px; font-size: 12px; color: var(--text-secondary); }
 .dsc-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .dsc-num { width: 72px; }
+.dsc-pct { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 @media (max-width: 760px) {
   .dsc-post.has-side { grid-template-columns: minmax(0, 1fr); }
   .dsc-post-hint, .dsc-post-extra { margin-left: 0; }

@@ -43,6 +43,8 @@ export interface EpicView {
   health: number | null;
   stacksAlive: number | null;
   stacksTotal: number | null;
+  /** The next stack to go: the share (0–1) of its units it has left; null with none standing or before the first read. */
+  nextStack: number | null;
   points: number | null;
   pointsLeft: number | null;
   chests: number | null;
@@ -96,6 +98,7 @@ export function epicView(e: KingdomEpicRow, data: BattleData | null, usualLives:
     health: state?.health ?? e.health,
     stacksAlive: state?.stacksAlive ?? e.stacksAlive,
     stacksTotal: target?.army.length ?? null,
+    nextStack: state?.weakestStack ?? null,
     points: target?.reward?.points ?? null,
     pointsLeft: state?.pointsLeft ?? null,
     chests: target?.reward?.chests ?? null,

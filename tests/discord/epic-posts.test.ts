@@ -166,6 +166,28 @@ describe('the switch', () => {
     setClanDiscordSettings(2, { ...base, epicsEnabled: true }, NOW + 240_000);
     expect(getClanById(2)?.discordEpicsSince).toBe(Math.floor((NOW + 240_000) / 1000));
   });
+
+  it('stack alerts keep their own switch, target and channel (v163), each left alone when not sent', () => {
+    setClanDiscordSettings(2, { ...base, epicAlertsEnabled: true, epicAlertDrop: 2, epicAlertsChannelId: '777' }, NOW);
+    expect(getClanById(2)).toMatchObject({ discordEpicAlertsEnabled: true, discordEpicAlertDrop: 2, discordEpicAlertsChannelId: '777' });
+    setClanDiscordSettings(2, { ...base, epicsChannelId: '888' }, NOW);
+    expect(getClanById(2)).toMatchObject({ discordEpicAlertsChannelId: '777', discordEpicsChannelId: '888' });
+    // The target stays within 1–15.
+    setClanDiscordSettings(2, { ...base, epicAlertDrop: 40 }, NOW);
+    expect(getClanById(2)?.discordEpicAlertDrop).toBe(15);
+  });
+
+  it('the early warning is 10% until set, 0 switches it off, and it stays within 0–90', () => {
+    expect(getClanById(2)?.discordEpicAlertEarlyPct).toBe(10);
+    setClanDiscordSettings(2, { ...base, epicAlertEarlyPct: 0 }, NOW);
+    expect(getClanById(2)?.discordEpicAlertEarlyPct).toBe(0);
+    setClanDiscordSettings(2, { ...base, epicAlertDrop: 2 }, NOW);
+    expect(getClanById(2)?.discordEpicAlertEarlyPct).toBe(0);
+    setClanDiscordSettings(2, { ...base, epicAlertEarlyPct: 250 }, NOW);
+    expect(getClanById(2)?.discordEpicAlertEarlyPct).toBe(90);
+    setClanDiscordSettings(2, { ...base, epicAlertEarlyPct: -5 }, NOW);
+    expect(getClanById(2)?.discordEpicAlertEarlyPct).toBe(0);
+  });
 });
 
 describe('stack alerts', () => {
@@ -197,7 +219,7 @@ describe('stack alerts', () => {
     epicWith(1, 4);
     epicWith(2, 3);
     epicWith(3, 2);
-    const r = await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    const r = await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
     expect(r).toEqual({ posted: 2, error: null });
     expect(embeds).toHaveLength(1);
     expect(embeds[0].split('\n')[0]).toBe('🎯 2 epics down 1 stack or more in K1071');
@@ -205,11 +227,11 @@ describe('stack alerts', () => {
     expect(embeds[0]).toContain('K:1071 X:103 Y:203 · 2 of 4 stacks');
     expect(embeds[0]).not.toContain('X:101');
     // Again: nothing new.
-    expect((await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 30_000, data: DATA })).posted).toBe(0);
+    expect((await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW + 30_000, data: DATA })).posted).toBe(0);
     // The full one loses a stack later: alone in the next message.
     const e1 = liveKingdomEpics(1071).find((x) => x.x === 101)!;
     saveEpicRead(e1.id, { army: [], health: 0.7, stacksAlive: 3, createdAt: null, expiresAt: null, record: [] }, NOW + 60_000);
-    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 60_000, data: DATA });
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW + 60_000, data: DATA });
     expect(embeds[1]).toMatch(/^🎯 1 epic down 1 stack or more in K1071\n\*\*Epic Inferno squad\*\* · K:1071 X:101 Y:201 · 3 of 4 stacks/);
   });
 
@@ -218,7 +240,7 @@ describe('stack alerts', () => {
     epicWith(2, 2);
     epicWith(3, 1);
     markEpicGone(liveKingdomEpics(1071).find((x) => x.x === 103)!.id, 'killed', NOW - 10_000);
-    await postStackAlerts(2, 1071, 2, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    await postStackAlerts(2, 1071, { drop: 2, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
     expect(embeds).toHaveLength(1);
     expect(embeds[0]).toContain('X:102');
     expect(embeds[0]).not.toContain('X:101');
@@ -229,21 +251,66 @@ describe('stack alerts', () => {
     epicWith(1, 3);
     epicWith(2, 3);
     const failing = async () => { throw new Error('Missing Access'); };
-    expect((await postStackAlerts(2, 1071, 1, 'SIN CITY', { send: failing, now: () => NOW, data: DATA })).error).toContain('Missing Access');
+    expect((await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send: failing, now: () => NOW, data: DATA })).error).toContain('Missing Access');
     expect(getClanById(2)?.lastEpicPostError).toContain('Missing Access');
-    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + retryDelayMs(1) - 1, data: DATA });
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW + retryDelayMs(1) - 1, data: DATA });
     expect(embeds).toHaveLength(0);
     expect(retryEpicAlerts(2)).toBe(2);
-    await postStackAlerts(2, 1071, 1, 'SIN CITY', { send, now: () => NOW + 1_000, data: DATA });
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW + 1_000, data: DATA });
     expect(embeds).toHaveLength(1);
     expect(getClanById(2)?.lastEpicPostError).toBe('');
+  });
+
+  /** An epic read with all 4 stacks standing, its first at `share` of its units. */
+  function epicHitTo(n: number, share: number, alive = 4): void {
+    spawn(n, NOW - 60_000);
+    const e = liveKingdomEpics(1071).find((x) => x.x === 100 + n)!;
+    const army = DATA.targets[0].army.map(([u, c], i) => [u, i >= alive ? 0 : i === 0 ? Math.round(c * share) : c] as [number, number]);
+    saveEpicRead(e.id, { army, health: 0.5, stacksAlive: alive, createdAt: null, expiresAt: null, record: [] }, NOW - 30_000);
+  }
+
+  it('early: an epic one stack short of the target goes out once its next stack is down to the share set', async () => {
+    epicHitTo(1, 0.08); // 4 of 4, the first stack at 8%
+    epicHitTo(2, 0.12); // 4 of 4, at 12%: not yet
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(embeds).toHaveLength(1);
+    expect(embeds[0].split('\n')[0]).toBe('🎯 1 epic down 1 stack or about to be in K1071');
+    expect(embeds[0]).toContain('K:1071 X:101 Y:201 · 4 of 4 stacks (next at 8%)');
+    expect(embeds[0]).not.toContain('X:102');
+    // Once only: the stack going later posts nothing more.
+    const e1 = liveKingdomEpics(1071).find((x) => x.x === 101)!;
+    saveEpicRead(e1.id, { army: [], health: 0.4, stacksAlive: 3, createdAt: null, expiresAt: null, record: [] }, NOW + 30_000);
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW + 30_000, data: DATA });
+    expect(embeds).toHaveLength(1);
+  });
+
+  it('early is off at 0, and never more than one stack ahead of the target', async () => {
+    epicHitTo(1, 0.05);
+    await postStackAlerts(2, 1071, { drop: 1, earlyPct: 0 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(embeds).toHaveLength(0);
+    // Target 2 stacks: 4 of 4 is two short — nothing; 3 of 4 with the next at 5% goes.
+    await postStackAlerts(2, 1071, { drop: 2, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(embeds).toHaveLength(0);
+    epicHitTo(2, 0.05, 3);
+    await postStackAlerts(2, 1071, { drop: 2, earlyPct: 10 }, 'SIN CITY', { send, now: () => NOW, data: DATA });
+    expect(embeds).toHaveLength(1);
+    expect(embeds[0]).toContain('X:102 Y:202 · 3 of 4 stacks (next at 5%)');
+    expect(embeds[0]).not.toContain('X:101');
+  });
+
+  it('a line at the target shows how near the next stack is; an untouched one says nothing', () => {
+    epicHitTo(1, 0.004, 3);
+    epicWith(2, 3);
+    const c = listEpicAlertCandidates(2, 1071, Math.floor(NOW / 1000), MAX_ATTEMPTS);
+    const due = epicsAtStackTarget(c, DATA, { drop: 1, earlyPct: 10 });
+    expect(due.map((d) => [d.line.early, d.line.nextStack])).toEqual([[false, 0.004], [false, 1]]);
   });
 
   it('lists who is at the target from the full army in the game\'s files', () => {
     epicWith(1, 3);
     const c = listEpicAlertCandidates(2, 1071, Math.floor(NOW / 1000), MAX_ATTEMPTS);
-    expect(epicsAtStackTarget(c, DATA, 1).map((d) => [d.line.alive, d.line.total, d.line.chests])).toEqual([[3, 4, 35]]);
-    expect(epicsAtStackTarget(c, DATA, 2)).toEqual([]);
-    expect(epicsAtStackTarget(c, { ...DATA, targets: [] }, 1)).toEqual([]);
+    expect(epicsAtStackTarget(c, DATA, { drop: 1, earlyPct: 0 }).map((d) => [d.line.alive, d.line.total, d.line.chests])).toEqual([[3, 4, 35]]);
+    expect(epicsAtStackTarget(c, DATA, { drop: 2, earlyPct: 0 })).toEqual([]);
+    expect(epicsAtStackTarget(c, { ...DATA, targets: [] }, { drop: 1, earlyPct: 0 })).toEqual([]);
   });
 });

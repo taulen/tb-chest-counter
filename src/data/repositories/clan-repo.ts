@@ -77,10 +77,14 @@ export interface Clan {
   lastEpicPostError: string;
   /** The kingdom the clan's game account is in (every scan sets it; v159), null before the first. */
   gameRealm: number | null;
-  /** Post each epic once it has `discordEpicAlertDrop` stacks fewer than it started with (v161), in the epics channel. */
+  /** Post each epic once it has `discordEpicAlertDrop` stacks fewer than it started with (v161). */
   discordEpicAlertsEnabled: boolean;
   /** Stacks fewer than the epic started with (1 = the first stack lost). */
   discordEpicAlertDrop: number;
+  /** Where stack alerts go (v163); '' = the clan's Discord channel. */
+  discordEpicAlertsChannelId: string;
+  /** Post an epic early, once the next stack to go is down to this % of its units (v163); 0 = only at the target. */
+  discordEpicAlertEarlyPct: number;
 
   // ChestTracker per-clan
   ctShareCode: string;
@@ -230,6 +234,8 @@ function rowToClan(row: Record<string, unknown>): Clan {
     gameRealm: (row.game_realm as number | null | undefined) ?? null,
     discordEpicAlertsEnabled: !!(row.discord_epic_alerts_enabled as number | undefined),
     discordEpicAlertDrop: (row.discord_epic_alert_drop as number | undefined) || 1,
+    discordEpicAlertsChannelId: (row.discord_epic_alerts_channel_id as string | undefined) || '',
+    discordEpicAlertEarlyPct: (row.discord_epic_alert_early_pct as number | undefined) ?? 10,
     ctShareCode: (row.ct_share_code as string) || '',
     ctPollIntervalHours: (row.ct_poll_interval_hours as number | null) ?? null,
     ctBackfillWeeks: (row.ct_backfill_weeks as number | null) ?? null,
@@ -538,6 +544,10 @@ export interface DiscordSettings {
   epicAlertsEnabled?: boolean;
   /** 1–15 stacks fewer than the epic started with; absent = left as saved. */
   epicAlertDrop?: number;
+  /** '' = the clan's Discord channel; absent = left as saved. */
+  epicAlertsChannelId?: string;
+  /** 0–90: post early once the next stack is down to this % of its units; absent = left as saved. */
+  epicAlertEarlyPct?: number;
 }
 
 /**
@@ -569,15 +579,20 @@ export function setClanDiscordSettings(id: number, s: DiscordSettings, nowMs = D
       id,
     );
   }
-  if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined) {
+  if (s.epicAlertsEnabled !== undefined || s.epicAlertDrop !== undefined || s.epicAlertsChannelId !== undefined
+    || s.epicAlertEarlyPct !== undefined) {
     db.prepare(`
       UPDATE clans SET
         discord_epic_alerts_enabled = COALESCE(?, discord_epic_alerts_enabled),
-        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop)
+        discord_epic_alert_drop = COALESCE(?, discord_epic_alert_drop),
+        discord_epic_alerts_channel_id = COALESCE(?, discord_epic_alerts_channel_id),
+        discord_epic_alert_early_pct = COALESCE(?, discord_epic_alert_early_pct)
       WHERE id = ?
     `).run(
       s.epicAlertsEnabled === undefined ? null : s.epicAlertsEnabled ? 1 : 0,
       s.epicAlertDrop === undefined ? null : Math.min(15, Math.max(1, Math.round(s.epicAlertDrop))),
+      s.epicAlertsChannelId ?? null,
+      s.epicAlertEarlyPct === undefined ? null : Math.min(90, Math.max(0, Math.round(s.epicAlertEarlyPct))),
       id,
     );
   }

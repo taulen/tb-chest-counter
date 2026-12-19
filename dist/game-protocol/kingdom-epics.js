@@ -92,14 +92,17 @@ function parseEpicRecord(body) {
  */
 function epicState(army, target, units) {
     let full = 0;
+    const started = new Map();
     for (const [u, n] of target.army) {
         const hp = units[String(u)]?.hp;
         if (!hp)
             return null;
         full += hp * n;
+        started.set(u, (started.get(u) ?? 0) + n);
     }
     let now = 0;
     let alive = 0;
+    let weakest;
     for (const [u, n] of army) {
         if (n <= 0)
             continue;
@@ -108,11 +111,16 @@ function epicState(army, target, units) {
             return null;
         now += hp * n;
         alive++;
+        const from = started.get(u);
+        if (from)
+            weakest = Math.min(weakest ?? 1, Math.min(1, n / from));
     }
     if (!(full > 0))
         return null;
     const health = Math.min(1, Math.max(0, now / full));
     const out = { health, stacksAlive: alive, stacksTotal: target.army.length };
+    if (weakest !== undefined)
+        out.weakestStack = weakest;
     const r = target.reward;
     if (r?.chests) {
         // ceil, with a hair of slack: 5/7 exactly left means the 6th already dropped.

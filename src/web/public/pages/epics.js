@@ -105,14 +105,26 @@ function healthHtml(e, kinds) {
     </div>`;
 }
 
-/** Stacks left of those it started with; one that lost stacks is marked ▼ with the count in words. */
+/** A stack's share of its units, whole percent as the Discord alert says it; "<1%" for a sliver. */
+function stackShare(share) {
+  return share > 0 && share < 0.005 ? '<1%' : `${Math.round(share * 100)}%`;
+}
+
+/**
+ * Stacks left of those it started with; one that lost stacks is marked ▼ with
+ * the count in words. Once hit, how much the next stack to go has left —
+ * how near the next one is (the Discord stack alert can go out on it).
+ */
 function stacksHtml(e) {
   if (e.stacksAlive === null) return '—';
   const of = e.stacksTotal ? `<span class="ui-big-of"> / ${e.stacksTotal}</span>` : '';
   const lost = e.stacksTotal ? e.stacksTotal - e.stacksAlive : 0;
-  if (lost <= 0) return `${e.stacksAlive}${of}`;
+  const next = e.nextStack !== null && e.nextStack !== undefined && e.nextStack < 0.995 && e.stacksAlive > 0
+    ? `<span class="epic-cell-sub" title="${esc(t('The next stack to go has {pct} of its units left', { pct: stackShare(e.nextStack) }))}">${esc(t('next stack at {pct}', { pct: stackShare(e.nextStack) }))}</span>`
+    : '';
+  if (lost <= 0) return `${e.stacksAlive}${of}${next}`;
   const words = tn(lost, '{n} stack lost', '{n} stacks lost');
-  return `<span class="epic-stacks-lost" title="${esc(words)}"><span aria-hidden="true">▼ </span>${e.stacksAlive}</span>${of}<span class="visually-hidden"> (${esc(words)})</span>`;
+  return `<span class="epic-stacks-lost" title="${esc(words)}"><span aria-hidden="true">▼ </span>${e.stacksAlive}</span>${of}<span class="visually-hidden"> (${esc(words)})</span>${next}`;
 }
 
 /** Chests still to drop, and where the next one drops. */
@@ -181,10 +193,12 @@ const SORTS = ['stacks', 'health', 'new', 'ends', 'hit'];
 
 function sorted(epics) {
   const health = (e) => (e.health === null ? 2 : e.health);
-  // The share of its stacks still standing (3 of 4 before 7 of 8), then health.
+  // The share of its stacks still standing (3 of 4 before 7 of 8), then the
+  // one whose next stack is nearest gone, then health.
   const stacks = (e) => (e.stacksAlive !== null && e.stacksTotal ? e.stacksAlive / e.stacksTotal : 2);
+  const next = (e) => e.nextStack ?? 2;
   const by = {
-    stacks: (a, b) => stacks(a) - stacks(b) || health(a) - health(b),
+    stacks: (a, b) => stacks(a) - stacks(b) || next(a) - next(b) || health(a) - health(b),
     health: (a, b) => health(a) - health(b),
     new: (a, b) => b.postedAt - a.postedAt,
     ends: (a, b) => (a.endsAt ?? a.expiresAt ?? Infinity) - (b.endsAt ?? b.expiresAt ?? Infinity),
@@ -209,7 +223,7 @@ function mapTableHtml(list, kinds, now) {
   if (state.page > pages) state.page = pages;
   const rows = sorted(list).slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE).map((e) => `<tr>
       <td data-label="${esc(t('Epic'))}" data-role="primary">${epicCellHtml(e, kinds)}</td>
-      <td data-label="${esc(t('Health left'))}" data-role="metric" class="epic-col-health">${healthHtml(e, kinds)}</td>
+      <td data-label="${esc(t('Points left'))}" data-role="metric" class="epic-col-health">${healthHtml(e, kinds)}</td>
       <td data-label="${esc(t('Stacks'))}" class="col-num epic-stacks">${stacksHtml(e)}</td>
       <td data-label="${esc(t('Chests left'))}">${chestsHtml(e, kinds)}</td>
       <td data-label="${esc(t('Appeared'))}" class="col-date">${appearedHtml(e, now)}</td>
@@ -218,7 +232,7 @@ function mapTableHtml(list, kinds, now) {
   return `<table class="table-responsive ui-table epics-table">
       <colgroup><col class="epic-col-who"><col class="epic-col-health"><col class="epic-col-stacks"><col class="epic-col-chests"><col class="epic-col-when"><col class="epic-col-act"></colgroup>
       <thead><tr>
-        <th scope="col">${esc(t('Epic'))}</th><th scope="col">${esc(t('Health left'))}</th><th scope="col" class="num">${esc(t('Stacks'))}</th>
+        <th scope="col">${esc(t('Epic'))}</th><th scope="col">${esc(t('Points left'))}</th><th scope="col" class="num">${esc(t('Stacks'))}</th>
         <th scope="col">${esc(t('Chests left'))}</th><th scope="col" class="col-date">${esc(t('Appeared'))}</th><th scope="col">${esc(t('Activity'))}</th>
       </tr></thead>
       <tbody>${rows}</tbody>

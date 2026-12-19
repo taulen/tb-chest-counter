@@ -236,6 +236,8 @@ async function startBotForClan(clan, gameDayRolloverUtcHour) {
         epicsSince: clan.discordEpicsSince,
         epicAlertsEnabled: clan.discordEpicAlertsEnabled,
         epicAlertDrop: clan.discordEpicAlertDrop,
+        epicAlertsChannelId: clan.discordEpicAlertsChannelId.trim(),
+        epicAlertEarlyPct: clan.discordEpicAlertEarlyPct,
         digestUtcHour: gameDayRolloverUtcHour,
         digestTimer: null,
         pendingDigest: null,
@@ -385,6 +387,8 @@ async function reloadClanBot(clanId, gameDayRolloverUtcHour) {
         existing.epicsSince = clan.discordEpicsSince;
         existing.epicAlertsEnabled = clan.discordEpicAlertsEnabled;
         existing.epicAlertDrop = clan.discordEpicAlertDrop;
+        existing.epicAlertsChannelId = clan.discordEpicAlertsChannelId.trim();
+        existing.epicAlertEarlyPct = clan.discordEpicAlertEarlyPct;
         existing.digestUtcHour = gameDayRolloverUtcHour;
         // Commands may have been toggled or the guild changed; the digest
         // schedule may have been enabled/disabled or the recipient changed.
@@ -518,9 +522,10 @@ function epicsChannelOf(ctx) {
 }
 /**
  * The clan's epic posts (epic-posts.ts) when the bot is connected: new epics
- * (its switch on) and stack alerts (theirs), both in the epics channel.
- * Called by the epic watch's tick, and when the bot connects or its settings
- * are saved. Never throws.
+ * in the epics channel and stack alerts in theirs (v163), each with its own
+ * switch; a blank channel is the clan's Discord channel. Called by the epic
+ * watch's tick, and when the bot connects or its settings are saved. Never
+ * throws.
  */
 async function postKingdomEpics(clanId) {
     const ctx = clans.get(clanId);
@@ -529,27 +534,26 @@ async function postKingdomEpics(clanId) {
     const posting = ctx.epicsEnabled && ctx.epicsSince !== null;
     if (!posting && !ctx.epicAlertsEnabled)
         return;
-    const channelId = epicsChannelOf(ctx);
-    if (!channelId)
-        return;
     const realm = (0, kingdom_epic_repo_js_1.getClanGameRealm)(clanId);
     if (!realm)
         return;
     const shared = clients.get(ctx.token);
     if (!shared || !shared.ready)
         return;
-    if (posting) {
+    const epicsChannel = epicsChannelOf(ctx);
+    if (posting && epicsChannel) {
         await (0, epic_posts_js_1.postNewEpics)(clanId, realm, ctx.epicsSince, {
             send: async (e) => {
-                const channel = await fetchPostableChannel(shared, channelId);
+                const channel = await fetchPostableChannel(shared, epicsChannel);
                 await channel.send({ embeds: [(0, epic_posts_js_1.epicEmbed)(e, ctx.clanName)], allowedMentions: { parse: [] } });
             },
         });
     }
-    if (ctx.epicAlertsEnabled) {
-        await (0, epic_posts_js_1.postStackAlerts)(clanId, realm, ctx.epicAlertDrop, ctx.clanName, {
+    const alertsChannel = ctx.epicAlertsChannelId || ctx.channelId;
+    if (ctx.epicAlertsEnabled && alertsChannel) {
+        await (0, epic_posts_js_1.postStackAlerts)(clanId, realm, { drop: ctx.epicAlertDrop, earlyPct: ctx.epicAlertEarlyPct }, ctx.clanName, {
             send: async (embed) => {
-                const channel = await fetchPostableChannel(shared, channelId);
+                const channel = await fetchPostableChannel(shared, alertsChannel);
                 await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
             },
         });

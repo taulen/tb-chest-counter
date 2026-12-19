@@ -31,8 +31,8 @@
 import type { Wire } from './codec.js';
 
 export const BATTLE_DATA_FILE = 'battle-data.json';
-/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards). */
-export const BATTLE_DATA_FORMAT = 6;
+/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards; 7: points for every epic — event rewards and own items too). */
+export const BATTLE_DATA_FORMAT = 7;
 
 /** The building level line "Troop revival cost is decreased by" (the Temple's), in a level's props. */
 const REVIVAL_PROP = 'building_level.client_info.n0006';
@@ -100,12 +100,21 @@ export interface BattleTarget {
  * does — a chest each time the epic's health crosses another 1/chests of it.
  *
  *   chests  the reward's chest (the T8 row of kind 10: "Armageddon Chest" ×35)
- *   points  the item an event scores by (a `scoreItemId` in the game's event
- *           configs: "Armageddon Points" 750M) — what tbclanportal calls HP.
- *           Two epics also give a second, event-wide rating trophy (Fenrir,
- *           Jörmungandr: ragnarok_rating_trophy); the item fewer epics give is
- *           the epic's own. Absent when it scores nothing (Hellforge, the
- *           Arcanomancer).
+ *   points  what a hit earns, counting down to the next chest (tbclanportal's
+ *           HP; the user, Dec 19 2026: points for every epic, never health):
+ *           1. the reward's item an event scores by (a `scoreItemId` in the
+ *              game's event configs: "Armageddon Points" 750M). Two epics also
+ *              give an event-wide rating trophy (Fenrir, Jörmungandr:
+ *              ragnarok_rating_trophy); the item fewer epic kinds give is the
+ *              epic's own;
+ *           2. else one from its event-conditional rewards (T7 f19, given
+ *              while that event runs) that only a few kinds give (≤ 3) —
+ *              Hellforge's "Hellforge points" 150M, the game's "You may find"
+ *              89,616,805 at 59.7 % health (the user's screenshot);
+ *           3. else the reward's largest item of its own (kind 1, given by at
+ *              most a quarter of the epic kinds): the Arcanomancer's Omen
+ *              Sigils 800M.
+ *           Absent only when none fits (one Summer Doom variant).
  */
 export interface EpicReward {
   chestItem?: number;
@@ -126,6 +135,27 @@ export interface EpicRewardInput {
   scoreItems: ReadonlySet<number>;
 }
 
+/** How many epic kinds (names) give each item: in their reward (f7) and in their event rewards (f19). */
+export interface EpicGivers {
+  reward: ReadonlyMap<number, number>;
+  events: ReadonlyMap<number, number>;
+  /** Epic kinds counted. */
+  kinds: number;
+}
+
+/** An f19 event reward counts as an epic's points only when this few kinds give it. */
+const EVENT_POINTS_MAX_GIVERS = 3;
+/** T8 f1 of a plain item (points, coins). */
+const ITEM_KIND_PLAIN = 1;
+
+/** The `{itemId: amount}` maps of an f19 value (`{key: [reward, …]}`). */
+export function eventRewards(f19: Wire | undefined): Array<Record<string, Wire>> {
+  if (!f19 || typeof f19 !== 'object' || Array.isArray(f19)) return [];
+  return Object.values(f19 as Record<string, Wire>)
+    .map((v) => (Array.isArray(v) ? v[0] : undefined))
+    .filter((r): r is Record<string, Wire> => !!r && typeof r === 'object' && !Array.isArray(r));
+}
+
 /** Every `"scoreItemId": n` in the string pool (event configs are JSON strings in it). */
 export function scoreItemIds(strings: Iterable<Wire>): Set<number> {
   const out = new Set<number>();
@@ -137,33 +167,56 @@ export function scoreItemIds(strings: Iterable<Wire>): Set<number> {
 }
 
 /**
- * An epic's chests and points from its T7 reward. `givers` counts, per score
- * item, how many epic families (names) give it — the tie-break between an
- * epic's own points and an event-wide trophy.
+ * An epic's chests and points from its T7 reward (f7[0]) and event rewards
+ * (f19) — the rule in EpicReward's doc. `givers` counts how many epic kinds
+ * give each item.
  */
 export function epicReward(
   reward: Wire | undefined,
   input: EpicRewardInput,
-  givers: ReadonlyMap<number, number>,
+  givers: EpicGivers,
+  events: Array<Record<string, Wire>> = [],
 ): EpicReward | undefined {
   if (!reward || typeof reward !== 'object' || Array.isArray(reward)) return undefined;
   const out: EpicReward = {};
+  const kindOf = (item: string): Wire | undefined => (Array.isArray(input.t8?.[item]) ? (input.t8![item] as Wire[])[1] : undefined);
   const scored: Array<[number, number]> = [];
+  const own: Array<[number, number]> = [];
   for (const [k, v] of Object.entries(reward as Record<string, Wire>)) {
     const item = Number(k);
     const amount = num(v);
     if (!(amount > 0)) continue;
-    const row = input.t8?.[k];
-    if (Array.isArray(row) && row[1] === ITEM_KIND_CHEST && out.chestItem === undefined) {
-      out.chestItem = item;
-      out.chests = amount;
+    if (kindOf(k) === ITEM_KIND_CHEST) {
+      if (out.chestItem === undefined) {
+        out.chestItem = item;
+        out.chests = amount;
+      }
     } else if (input.scoreItems.has(item)) {
       scored.push([item, amount]);
+    } else if (kindOf(k) === ITEM_KIND_PLAIN && (givers.reward.get(item) ?? 0) <= givers.kinds / 4) {
+      own.push([item, amount]);
     }
   }
+  const byFewestGivers = (m: ReadonlyMap<number, number>) => (a: [number, number], b: [number, number]) =>
+    (m.get(a[0]) ?? 0) - (m.get(b[0]) ?? 0) || a[0] - b[0];
   if (scored.length) {
-    scored.sort((a, b) => (givers.get(a[0]) ?? 0) - (givers.get(b[0]) ?? 0) || a[0] - b[0]);
-    [out.pointsItem, out.points] = scored[0];
+    [out.pointsItem, out.points] = scored.sort(byFewestGivers(givers.reward))[0];
+  } else {
+    const fromEvents = new Map<number, number>();
+    for (const r of events) {
+      for (const [k, v] of Object.entries(r)) {
+        const item = Number(k);
+        const amount = num(v);
+        if (amount > 0 && input.scoreItems.has(item) && (givers.events.get(item) ?? 0) <= EVENT_POINTS_MAX_GIVERS) {
+          fromEvents.set(item, Math.max(fromEvents.get(item) ?? 0, amount));
+        }
+      }
+    }
+    if (fromEvents.size) {
+      [out.pointsItem, out.points] = [...fromEvents].sort(byFewestGivers(givers.events))[0];
+    } else if (own.length) {
+      [out.pointsItem, out.points] = own.sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    }
   }
   return out.chests !== undefined || out.points !== undefined ? out : undefined;
 }
@@ -341,12 +394,20 @@ export function buildBattleData(
   }
 
   // Monster targets: one per name, level and army, of the family's live class (below).
-  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string; reward?: Wire };
+  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string; reward?: Wire; events: Array<Record<string, Wire>> };
   const groups = new Map<string, Cand[]>();
   const citadelNames = new Set<string>();
-  // Per score item, the epic families (names) that give it: an event-wide
-  // trophy is given by several, an epic's own points by its family alone.
-  const giverNames = new Map<number, Set<string>>();
+  // Per item, the epic kinds (names) that give it — in their reward and in
+  // their event rewards: an event-wide trophy or rating is given by many, an
+  // epic's own points by its kind alone (epicReward).
+  const rewardGivers = new Map<number, Set<string>>();
+  const eventGivers = new Map<number, Set<string>>();
+  const epicKinds = new Set<string>();
+  const count = (m: Map<number, Set<string>>, item: number, kind: string): void => {
+    const set = m.get(item) ?? new Set<string>();
+    set.add(kind);
+    m.set(item, set);
+  };
   for (const [id, row] of rowsOf(t7)) {
     if (row[1] !== MAP_ARMY) continue;
     const name = look.name(row[3]);
@@ -365,18 +426,17 @@ export function buildBattleData(
     const captains = num(row[11]);
     const cls = num(row[18]);
     const reward = EPIC_CLASSES.has(cls) && Array.isArray(row[7]) ? row[7][0] : undefined;
+    const events = EPIC_CLASSES.has(cls) ? eventRewards(row[19]) : [];
     if (epics && reward && typeof reward === 'object' && !Array.isArray(reward)) {
-      for (const k of Object.keys(reward)) {
-        if (!epics.scoreItems.has(Number(k))) continue;
-        const set = giverNames.get(Number(k)) ?? new Set<string>();
-        set.add(name);
-        giverNames.set(Number(k), set);
-      }
+      epicKinds.add(name);
+      for (const k of Object.keys(reward)) count(rewardGivers, Number(k), name);
+      for (const r of events) for (const k of Object.keys(r)) count(eventGivers, Number(k), name);
     }
     // Who may lead is part of a target's identity: one version can be the Hero's, another a captain's.
-    groups.get(g)!.push({ id, name, level, cls, hero, captains, army, reward, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
+    groups.get(g)!.push({ id, name, level, cls, hero, captains, army, reward, events, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
   }
-  const givers = new Map([...giverNames].map(([item, names]) => [item, names.size]));
+  const sizes = (m: Map<number, Set<string>>) => new Map([...m].map(([item, kinds]) => [item, kinds.size]));
+  const givers: EpicGivers = { reward: sizes(rewardGivers), events: sizes(eventGivers), kinds: epicKinds.size };
   // Which class of a family is the live one. Class 0 never is (older versions:
   // a "Common Elf squad" of legacy Inferno units, the old Legendary and Epic
   // Elf/Barbarian/Cursed squads — no shared report ever hit one, Nov 28 2026).
@@ -417,7 +477,7 @@ export function buildBattleData(
       }
       // An epic's versions share their army and their amounts (Hellforge's
       // chest item differs between versions, never its count): the first one's.
-      const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers) : undefined;
+      const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers, c.events) : undefined;
       byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army, ...(reward ? { reward } : {}) });
     }
     for (const t of byArmy.values()) {
