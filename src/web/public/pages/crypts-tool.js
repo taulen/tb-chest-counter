@@ -12,6 +12,11 @@
 // Crypt bonuses (Carter: his level, stars, gear, gems, enchantments) and the
 // best Crypt artifact as last seen. "Reset to the scan" brings those back;
 // typed numbers are only remembered for a reader without a scan.
+//
+// The Sigil planner's "Sigils you still need" starts from the game too: the
+// reader's last Trial of Tartaros personal goal at their Guardsmen tier, less
+// the Sigils they have in the running stage — followed every few minutes
+// while it runs (GET /api/tools/crypts/tartaros; data/tartaros-goal.ts).
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
@@ -32,6 +37,9 @@ const FAMILY_LABEL = { common: () => t('Common'), rare: () => t('Rare'), epic: (
 const SCOPES = [() => t('All Crypts'), FAMILY_LABEL.common, FAMILY_LABEL.rare, FAMILY_LABEL.epic];
 
 let cr = null;
+/** While a Trial of Tartaros runs, the page asks for its Sigils this often (the server reads them every ~10 minutes). */
+const FOLLOW_MS = 3 * 60_000;
+let followTimer = null;
 
 function load(key, fallback) {
   try {
@@ -94,6 +102,34 @@ function apply(data) {
   cr.sigilIcon = data?.sigilIcon ?? null;
   cr.scan = scanValues(cr.player?.estimate);
   cr.values = cr.scan ? structuredClone(cr.scan) : (typedValues() ?? zeros());
+  // With the game's goal, a typed number lasts the visit; without it, it's remembered.
+  cr.needTyped = cr.player?.tartaros ? null : Math.max(0, Math.floor(Number(load(NEED_KEY, '0')) || 0));
+}
+
+/** The Sigils the planner plans for: the number typed, else the game's count down to the last personal goal. */
+function needNow() {
+  if (cr.needTyped !== null) return cr.needTyped;
+  return Math.max(0, cr.player?.tartaros?.need ?? 0);
+}
+
+/** While the reader's Trial of Tartaros runs: their Sigils again every FOLLOW_MS, while the page is open and seen. */
+function followTartaros(root) {
+  if (followTimer) clearInterval(followTimer);
+  followTimer = null;
+  if (!cr.player?.tartaros?.live) return;
+  followTimer = setInterval(async () => {
+    if (!root.isConnected || !cr?.player?.tartaros?.live) {
+      clearInterval(followTimer);
+      followTimer = null;
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    const playerId = cr.player.playerId;
+    const got = await api(`/tools/crypts/tartaros?player=${encodeURIComponent(playerId)}`).catch(() => null);
+    if (!got || !root.isConnected || cr.player?.playerId !== playerId) return;
+    cr.player.tartaros = got.tartaros ?? null;
+    paintTable(root);
+  }, FOLLOW_MS);
 }
 
 export async function renderCryptsTool(mount) {
@@ -113,7 +149,7 @@ export async function renderCryptsTool(mount) {
     return;
   }
   const saved = load(FAMILY_KEY, 'common');
-  cr = { families, family: families.some((f) => f.family === saved) ? saved : families[0].family, need: Math.max(0, Number(load(NEED_KEY, '0')) || 0) };
+  cr = { families, family: families.some((f) => f.family === saved) ? saved : families[0].family, needTyped: null };
   apply(data);
   mount.innerHTML = `
     <div class="crypts-tool">
@@ -161,6 +197,7 @@ export async function renderCryptsTool(mount) {
     </div>`;
   paintAll(mount);
   wire(mount);
+  followTartaros(mount);
 }
 
 function paintAll(root) {
@@ -432,12 +469,14 @@ function paintPlanner(root, fam, rows, eff, top) {
       </div>
       <label class="cr-need">
         <span class="cr-need-label">${art(cr.sigilIcon, 'cr-need-icon')}${esc(t('Sigils you still need'))}</span>
-        <input type="number" class="input" min="0" step="1" inputmode="numeric" data-cr-need value="${cr.need || ''}" placeholder="0">
+        <input type="number" class="input" min="0" step="1" inputmode="numeric" data-cr-need value="${needNow() || ''}" placeholder="0">
       </label>
+      <p class="cr-need-from" data-cr-need-from hidden></p>
       <div class="cr-plan" data-cr-plan></div>`;
   }
   const tar = tGame(fam.tar);
-  const need = Math.max(0, Math.floor(Number(cr.need) || 0));
+  const need = needNow();
+  paintNeedFrom(el, need);
   const plan = usable.map((r) => {
     const crypts = need ? Math.ceil(need / r.paid) : 0;
     return { ...r, perSigil: r.now.tar / r.paid, crypts, oil: crypts * r.now.tar };
@@ -501,11 +540,39 @@ function paintPlanner(root, fam, rows, eff, top) {
     <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.', { eff: pct(eff) }))}</p>`;
 }
 
+/**
+ * Under the Sigils box, where its number comes from: the reader's last
+ * personal goal at their Guardsmen tier and, while a Trial of Tartaros runs,
+ * the Sigils they have in it as last read. The box follows the game until the
+ * reader types; "Reset to the scan" brings the game's number back.
+ */
+function paintNeedFrom(el, need) {
+  const box = el.querySelector('[data-cr-need]');
+  const from = el.querySelector('[data-cr-need-from]');
+  const goal = cr.player?.tartaros ?? null;
+  if (cr.needTyped === null && document.activeElement !== box && Number(box.value || 0) !== need) box.value = need || '';
+  from.hidden = !goal;
+  if (!goal) {
+    from.innerHTML = '';
+    return;
+  }
+  const parts = [esc(t('Last personal goal at G{level}: {goal}', { level: goal.guardsLevel, goal: num(goal.goal) }))];
+  if (goal.live) {
+    parts.push(esc(t('{points} so far', { points: num(goal.points) })));
+    if (goal.readAt) parts.push(`<span title="${esc(formatDate(goal.readAt))}">${esc(t('read {when}', { when: formatRelativeTime(goal.readAt) }))}</span>`);
+  }
+  const fromGame = cr.needTyped === null || cr.needTyped === goal.need;
+  const state = fromGame
+    ? `<span class="cr-who-state">✓ ${esc(t('From the scan'))}</span>`
+    : `<button type="button" class="btn btn-sm" data-cr-need-reset>↺ ${esc(t('Reset to the scan'))}</button>`;
+  from.innerHTML = `<span class="cr-need-goal">${parts.join('<span class="cr-plan-dot">·</span>')}</span>${state}`;
+}
+
 function wire(root) {
   root.addEventListener('input', (e) => {
     if (e.target.matches('[data-cr-need]')) {
-      cr.need = Math.max(0, Math.floor(Number(e.target.value) || 0));
-      save(NEED_KEY, cr.need);
+      cr.needTyped = Math.max(0, Math.floor(Number(e.target.value) || 0));
+      if (!cr.player?.tartaros) save(NEED_KEY, cr.needTyped);
       paintTable(root);
       return;
     }
@@ -528,6 +595,11 @@ function wire(root) {
       paintTable(root);
       return;
     }
+    if (e.target.closest('[data-cr-need-reset]')) {
+      cr.needTyped = null;
+      paintTable(root);
+      return;
+    }
     if (e.target.closest('[data-cr-reset]') && cr.scan) {
       cr.values = structuredClone(cr.scan);
       paintWho(root);
@@ -542,5 +614,6 @@ function wire(root) {
     if (!picked?.player) return;
     apply(picked);
     paintAll(root);
+    followTartaros(root);
   });
 }

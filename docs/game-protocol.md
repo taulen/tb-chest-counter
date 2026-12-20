@@ -1607,6 +1607,13 @@ timestamp).
   minutes. Same session, lane and pause rules; an empty reply drops the
   session. The Performance page counts a run only with a read within 5
   minutes of its end ([performance-page.md](performance-page.md#season-events)).
+- **Trial of Tartaros** (Dec 21 2026, `pollTartaros`): while Olympus stage 4
+  runs (one game day per Trials of Olympus, known by title like every stage),
+  38003 alone every ~10 minutes (`pollDue`, the scan's read counted). Its
+  points are each member's Olympian Sigils, which Tools → Crypts' Sigil
+  planner counts their personal goal down from
+  ([crypts.md](crypts.md#the-sigil-planner-fills-itself-in)). Same session,
+  lane and pause rules; an empty reply drops the session.
 
 ### Trials of Olympus (v136)
 

@@ -169,6 +169,30 @@ export function liveEventRun(clanId: number, eventType: number, nowSec = Math.fl
   return r ? rowToRun(r) : null;
 }
 
+/**
+ * The clan's run of an event that is on now, by the game's code and English
+ * title (an Olympus stage's type and run differ between variants, so its
+ * title is what knows it — game-protocol/olympus.ts); null when none.
+ */
+export function liveEventRunByTitle(clanId: number, code: string, title: string, nowSec = Math.floor(Date.now() / 1000)): StoredEventRun | null {
+  const r = getDb().prepare(
+    `SELECT * FROM game_event_runs
+      WHERE clan_id = ? AND code = ? AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+        AND COALESCE(starts_at, 0) <= ? AND (ends_at IS NULL OR ends_at > ?)
+      ORDER BY COALESCE(starts_at, 0) DESC, last_read DESC LIMIT 1`,
+  ).get(clanId, code, title, nowSec, nowSec) as Parameters<typeof rowToRun>[0] | undefined;
+  return r ? rowToRun(r) : null;
+}
+
+/** One player's points in a run as last read, or null when the run never listed them. */
+export function getPlayerEventPoints(clanId: number, key: EventRunKey, playerId: number): { points: number; updatedAt: string } | null {
+  const r = getDb().prepare(
+    `SELECT points, updated_at FROM game_event_standings
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ? AND player_id = ?`,
+  ).get(clanId, key.eventType, key.run, key.occurrence, playerId) as { points: number; updated_at: string } | undefined;
+  return r ? { points: r.points, updatedAt: r.updated_at } : null;
+}
+
 /** Every run of one event type the clan has, newest first. */
 export function listRunsOfType(clanId: number, eventType: number): StoredEventRun[] {
   return (getDb().prepare(

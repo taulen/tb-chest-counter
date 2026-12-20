@@ -240,6 +240,14 @@ export function getMemberById(id: number, clanId: number): ClanMember | null {
   return row ? rowToMember(row) : null;
 }
 
+/** The id of the member linked to this game player in the clan, or null when none is. */
+export function memberIdForPlayer(clanId: number, playerId: number): number | null {
+  const row = getDb().prepare(
+    'SELECT id FROM members WHERE clan_id = ? AND game_player_id = ? ORDER BY is_active DESC, id DESC LIMIT 1',
+  ).get(clanId, playerId) as { id: number } | undefined;
+  return row?.id ?? null;
+}
+
 /**
  * Resolve which clan a member id belongs to. Used by routes that take a
  * raw memberId from the URL and need to authorize the caller before

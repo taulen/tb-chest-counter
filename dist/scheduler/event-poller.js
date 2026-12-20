@@ -15,6 +15,8 @@ exports.pollTick = pollTick;
 const ancients_js_1 = require("../game-protocol/ancients.js");
 const game_event_repo_js_1 = require("../data/repositories/game-event-repo.js");
 const season_events_js_1 = require("../config/season-events.js");
+const tartaros_goals_js_1 = require("../config/tartaros-goals.js");
+const olympus_js_1 = require("../game-protocol/olympus.js");
 const summon_windows_js_1 = require("../data/summon-windows.js");
 const ancients_game_js_1 = require("../data/ancients-game.js");
 const event_read_js_1 = require("./event-read.js");
@@ -123,8 +125,8 @@ function closingReadDue(nowMs, endsAtSec, lastReadMs) {
 }
 /**
  * One look at every kept clan: read the ones whose running Rise of the
- * Ancients is due, and every season event run about to end (closingReadDue).
- * Returns how many reads were made. Never throws.
+ * Ancients or Trial of Tartaros is due, and every season event run about to
+ * end (closingReadDue). Returns how many reads were made. Never throws.
  */
 async function pollTick(nowMs = Date.now()) {
     const g = gate;
@@ -141,6 +143,10 @@ async function pollTick(nowMs = Date.now()) {
             if (await pollAncients(g, clanId, k, nowMs))
                 done++;
             // A failed read above dropped the session: nothing more for this clan.
+            if (kept.get(clanId)?.client !== k.client)
+                continue;
+            if (await pollTartaros(g, clanId, k, nowMs))
+                done++;
             if (kept.get(clanId)?.client !== k.client)
                 continue;
             done += await pollClosingReads(g, clanId, k, nowMs);
@@ -189,6 +195,47 @@ async function pollAncients(g, clanId, k, nowMs) {
     catch (err) {
         dropGameSession(clanId, k.client);
         warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man reads between scans paused until its next scan: ${String(err)}`);
+        return false;
+    }
+}
+/**
+ * One clan's running Trial of Tartaros, when due (POLL_IDLE_MS since its last
+ * read, the scan's included): one request (38003). Its points are the
+ * Olympian Sigils each member has collected, which the Sigil planner counts
+ * their personal goal down from. True when it was read.
+ */
+async function pollTartaros(g, clanId, k, nowMs) {
+    try {
+        const run = (0, game_event_repo_js_1.liveEventRunByTitle)(clanId, olympus_js_1.OLYMPUS_CODE, tartaros_goals_js_1.TARTAROS_STAGE_TITLE, Math.floor(nowMs / 1000));
+        if (!run || g.laneBusy(clanId))
+            return false;
+        if (!pollDue(nowMs, (0, game_event_repo_js_1.lastEventReadMs)(clanId, run), false))
+            return false;
+        const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
+        const got = await g.runOnLane(clanId, async () => {
+            if (g.paused() || kept.get(clanId)?.client !== k.client)
+                return undefined;
+            const now = new Date().toISOString();
+            return (0, event_read_js_1.readEventStandings)(clanId, k.client, key, {
+                now,
+                gameDate: (0, game_day_js_1.gameDateFor)(Date.parse(now), g.rolloverUtcHour()),
+                source: 'poll',
+            });
+        });
+        if (got === undefined)
+            return false;
+        if (got === null) {
+            // A running stage's Clan members tab always lists the clan: the session is gone.
+            dropGameSession(clanId, k.client);
+            warner.warn(`empty-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings came back empty between scans — waiting for the next scan`);
+            return false;
+        }
+        log.debug(`Clan #${clanId} Trial of Tartaros read between scans: ${got.rows} members, ${got.changed} moved`);
+        return true;
+    }
+    catch (err) {
+        dropGameSession(clanId, k.client);
+        warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros reads between scans paused until its next scan: ${String(err)}`);
         return false;
     }
 }

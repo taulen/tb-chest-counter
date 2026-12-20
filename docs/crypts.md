@@ -116,7 +116,8 @@ tracker is `{"tracker_type":"item_in_reward","item_id":702044}`.
   for the reader's numbers.
 
 **The Olympian Sigil planner** (the Tartaros tab) takes the Sigils the reader
-still needs, remembered per browser. It shows:
+still needs — from the game when it can (below), else typed and remembered
+per browser. It shows:
 - **The cheapest mix of whole Crypts** across the levels (`cheapestMix`, an
   exact minimum-cost cover; ties go to fewer Crypts; a target over 200,000
   takes the thriftiest Crypt for its bulk first). Mixing often beats repeating
@@ -126,11 +127,44 @@ still needs, remembered per browser. It shows:
   Sigil. The gold card ("★ Best level") is the table's ★ — the most Sigils per
   Lava Oil — and the hero's "N less Lava Oil than only Level X" compares
   against it. Until Dec 21 2026 it was the one-level plan with the least Oil in
-  total, which whole-Crypt
-  rounding can hand to Level 10: at 1,349 %, 402,900 Sigils were 2,519 ×
-  Level 10 (1.26M) "best" over 29 × Level 35 (1.29M, 11,220 Sigils over the
-  target that the reader keeps). True, but nobody plays it that way (user).
-  No "fewest Crypts" tag either: that is Level 35 for any real target.
+  total, which whole-Crypt rounding can hand to Level 10: at 1,349 %, 402,900
+  Sigils were 2,519 × Level 10 (1.26M) "best" over 29 × Level 35 (1.29M,
+  11,220 Sigils over the target that the reader keeps). True, but nobody plays
+  it that way (user). No "fewest Crypts" tag either: that is Level 35 for any
+  real target.
+
+### The Sigil planner fills itself in
+
+Since Dec 21 2026 "Sigils you still need" starts from the game for a reader
+linked to a game player ([tartaros-goal.ts](../src/data/tartaros-goal.ts)):
+**their last Trial of Tartaros personal goal − the Sigils they have in the
+running stage**. The stage's tournament points are the Sigils its Crypts pay
+(the T44 tracker above), so its Clan members tab (38003) is that count.
+
+- **The goal is the last of the stage's Personal goals at the reader's
+  Guardsmen tier** (research, [guards-and-gold-pass.md](guards-and-gold-pass.md)),
+  in [config/tartaros-goals.ts](../src/config/tartaros-goals.ts): G1–G2 780,
+  G3 5,300, G4 20,500, G5 74,500, G6 128,500, G7 245,300, G8 402,900, G9
+  739,200. From the game's files (T51): 15 cup steps a tier (G8: 7,100 …
+  338,100, 402,900, as the game's window shows them), each list's condition
+  (T51 f5, a string-pool ref) testing the three Guardsmen units of one tier
+  (`HasTech` on Archers/Spearmen/Riders III … Purifier/Punisher/Smiter IX).
+  The lists sit under five reward items (702074, 712074 … 742074) with the
+  same points; which one a run uses is not in the files, and the last step is
+  the same in all of them. Hand-copied: nothing reads T51 at build time.
+- **No stage running:** nothing collected yet, so the whole goal is to go —
+  a plan for the next Trial of Tartaros.
+- **While it runs** (one game day of each Trials of Olympus, its window as the
+  game's own event list gives it): read every scan, and every ~10 minutes
+  between scans on the kept session (`pollTartaros`,
+  [event-poller.ts](../src/scheduler/event-poller.ts); one request). Outside
+  that day the poller asks the game nothing. The page asks
+  `GET /api/tools/crypts/tartaros` every 3 minutes while the stage runs and
+  the tab is visible.
+- Under the box: "Last personal goal at G8: 402,900 · 185,640 so far · read
+  3 min ago", and ✓ From the scan. Typing a number overrides it for the visit
+  (not remembered); "Reset to the scan" goes back. A reader with no tier read
+  (or no link) types it as before, remembered per browser.
 
 ## Per member (the estimate)
 

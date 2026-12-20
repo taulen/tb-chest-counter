@@ -1943,6 +1943,8 @@ export const ui = {
   "Olympian Sigil planner": "Planer für Olympische Siegel",
   "Which level gets you there on the least Lava Oil": "Welche Stufe dich mit dem wenigsten Lavaöl ans Ziel bringt",
   "Sigils you still need": "Siegel, die dir noch fehlen",
+  "Last personal goal at G{level}: {goal}": "Letztes persönliches Ziel bei G{level}: {goal}",
+  "{points} so far": "bisher {points}",
   "Cheapest way": "Am günstigsten",
   "{n} Crypts": { one: "{n} Gruft", other: "{n} Grüfte" },
   "{oil} less Lava Oil than only Level {n}": "{oil} weniger Lavaöl als nur Stufe {n}",

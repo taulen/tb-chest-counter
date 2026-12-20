@@ -1943,6 +1943,8 @@ export const ui = {
   "Olympian Sigil planner": "Planificador de Insignias del Olimpo",
   "Which level gets you there on the least Lava Oil": "Qué nivel te lleva hasta allí con menos Aceite de lava",
   "Sigils you still need": "Insignias que aún te faltan",
+  "Last personal goal at G{level}: {goal}": "Último objetivo personal en G{level}: {goal}",
+  "{points} so far": "{points} hasta ahora",
   "Cheapest way": "La forma más barata",
   "{n} Crypts": { one: "{n} cripta", other: "{n} criptas" },
   "{oil} less Lava Oil than only Level {n}": "{oil} menos de Aceite de lava que solo el nivel {n}",

@@ -23,6 +23,7 @@ const static_data_js_1 = require("../../game-protocol/static-data.js");
 const battle_report_repo_js_1 = require("../../data/repositories/battle-report-repo.js");
 const account_invite_repo_js_1 = require("../../data/repositories/account-invite-repo.js");
 const crypt_estimate_js_1 = require("../../data/crypt-estimate.js");
+const tartaros_goal_js_1 = require("../../data/tartaros-goal.js");
 const ancient_roster_js_1 = require("../../data/ancient-roster.js");
 const clan_repo_js_1 = require("../../data/repositories/clan-repo.js");
 const citadel_preset_repo_js_1 = require("../../data/repositories/citadel-preset-repo.js");
@@ -134,7 +135,9 @@ function createToolsRouter() {
      * Crypt per level from the game's files, and — for the viewer's own player
      * in this clan (?player= picks another of theirs) — the efficiency and cost
      * the calculator starts from: the city's part from the last scan, the best
-     * Crypt captain's own, the best Crypt artifact as last seen.
+     * Crypt captain's own, the best Crypt artifact as last seen — and the
+     * Olympian Sigils they still need for their last Trial of Tartaros personal
+     * goal (data/tartaros-goal.ts).
      */
     router.get('/crypts', async (req, res) => {
         const clanId = req.clanId;
@@ -160,8 +163,23 @@ function createToolsRouter() {
             families,
             sigilIcon: names?.crypts?.art?.sigil?.icon ?? null,
             players: links.map((l) => ({ playerId: l.playerId, name: l.playerName })),
-            player: link ? { playerId: link.playerId, name: link.playerName, estimate: (0, crypt_estimate_js_1.cryptEstimate)(clanId, link.playerId, names) } : null,
+            player: link
+                ? { playerId: link.playerId, name: link.playerName, estimate: (0, crypt_estimate_js_1.cryptEstimate)(clanId, link.playerId, names), tartaros: (0, tartaros_goal_js_1.tartarosGoal)(clanId, link.playerId) }
+                : null,
         });
+    });
+    /**
+     * The Sigil planner's goal alone, for the page to follow a running Trial of
+     * Tartaros without fetching every Crypt again: the viewer's own player in
+     * this clan (?player= picks another of theirs), null when unknown.
+     */
+    router.get('/crypts/tartaros', (req, res) => {
+        const clanId = req.clanId;
+        const links = (0, account_invite_repo_js_1.linksInClan)(req.user.id, clanId);
+        const asked = Number.parseInt(String(req.query.player ?? ''), 10);
+        const link = links.find((l) => l.playerId === asked) ?? (0, account_invite_repo_js_1.mainLink)(req.user.id, clanId);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ tartaros: link ? (0, tartaros_goal_js_1.tartarosGoal)(clanId, link.playerId) : null });
     });
     /**
      * Tools → Monsters' game data (data/battle-data.ts): every unit's numbers and

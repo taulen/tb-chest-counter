@@ -7,6 +7,7 @@ exports.findMemberByName = findMemberByName;
 exports.getAllMembers = getAllMembers;
 exports.getMemberLeftAt = getMemberLeftAt;
 exports.getMemberById = getMemberById;
+exports.memberIdForPlayer = memberIdForPlayer;
 exports.getMemberClanId = getMemberClanId;
 exports.addAlias = addAlias;
 exports.renameMember = renameMember;
@@ -210,6 +211,11 @@ function getMemberById(id, clanId) {
     const db = (0, database_js_1.getDb)();
     const row = db.prepare('SELECT * FROM members WHERE id = ? AND clan_id = ?').get(id, clanId);
     return row ? rowToMember(row) : null;
+}
+/** The id of the member linked to this game player in the clan, or null when none is. */
+function memberIdForPlayer(clanId, playerId) {
+    const row = (0, database_js_1.getDb)().prepare('SELECT id FROM members WHERE clan_id = ? AND game_player_id = ? ORDER BY is_active DESC, id DESC LIMIT 1').get(clanId, playerId);
+    return row?.id ?? null;
 }
 /**
  * Resolve which clan a member id belongs to. Used by routes that take a

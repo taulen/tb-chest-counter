@@ -4,7 +4,8 @@
  * scores), each is two requests on the session the last scan left, and the
  * poller never reads while the clan's lane is busy or scanning is paused; a
  * failing or empty read drops the session until the next scan. A season
- * event (config/season-events.ts) is read once more in its last minutes.
+ * event (config/season-events.ts) is read once more in its last minutes, and
+ * a running Trial of Tartaros every ~10 minutes (the Sigil planner).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
@@ -152,6 +153,49 @@ describe('pollTick', () => {
     expect(empty.calls).toEqual([38000, 38003]);
     expect(keptSessionClans()).toEqual([]);
     expect(listEventReads(CLAN, RUN)).toEqual([]);
+  });
+
+  describe('a running Trial of Tartaros', () => {
+    const TARTAROS = { eventType: 1022, run: 45, occurrence: 24 };
+    const stage = (key = TARTAROS, title = 'Trial of Tartaros', endsInSec = 17 * 3600) => saveEventRun(CLAN, {
+      type: key.eventType, run: key.run, occurrence: key.occurrence, state: 1, startsAt: nowSec() + endsInSec - 86_340, endsAt: nowSec() + endsInSec,
+    }, { code: 'multistage', title });
+
+    it('is read every ~10 minutes with one request, for the Sigil planner', async () => {
+      stage();
+      const { client, calls } = fakeClient({ left: 0, points: [185_640, 166_364] });
+      keepGameSession(CLAN, client);
+      expect(await pollTick()).toBe(1);
+      expect(calls).toEqual([38003]);
+      expect(listEventReads(CLAN, TARTAROS).map((r) => [r.source, r.members, r.totalPoints])).toEqual([['poll', 2, 352_004]]);
+      expect(await pollTick(Date.now() + 60_000)).toBe(0);
+      expect(await pollTick(Date.now() + POLL_IDLE_MS)).toBe(1);
+      expect(calls).toEqual([38003, 38003]);
+    });
+
+    it('leaves the other days of Olympus, a stage that has ended, and a busy lane alone', async () => {
+      const { client, calls } = fakeClient({ left: 0, points: [5000] });
+      keepGameSession(CLAN, client);
+      stage({ eventType: 1022, run: 43, occurrence: 24 }, 'Lava Fountain Trial');
+      expect(await pollTick()).toBe(0);
+      stage(TARTAROS, 'Trial of Tartaros', -60);
+      expect(await pollTick()).toBe(0);
+      stage();
+      busy = true;
+      expect(await pollTick()).toBe(0);
+      expect(calls).toEqual([]);
+      busy = false;
+      expect(await pollTick()).toBe(1);
+    });
+
+    it('drops the session when the reply is empty', async () => {
+      stage();
+      const empty = fakeClient({ left: 0, points: [], empty: true });
+      keepGameSession(CLAN, empty.client);
+      expect(await pollTick()).toBe(0);
+      expect(keptSessionClans()).toEqual([]);
+      expect(listEventReads(CLAN, TARTAROS)).toEqual([]);
+    });
   });
 
   describe('closing reads of the season events', () => {

@@ -10132,6 +10132,11 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-need-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .cr-need-icon { width: 26px; height: 26px; flex: none; object-fit: contain; }
 .cr-need .input { width: 160px; min-height: 40px; font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+/* Where the Sigils box's number comes from: the personal goal, the Sigils so far, the read. */
+.cr-need-from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -4px 0 0; font-size: 13px; color: var(--text-secondary); }
+.cr-need-from[hidden] { display: none; }
+.cr-need-goal { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-variant-numeric: tabular-nums; }
+.cr-need-from [data-cr-need-reset] { margin-left: auto; }
 .cr-plan { display: flex; flex-direction: column; gap: 12px; }
 .cr-plan-hero { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--accent-gold-border); border-radius: 14px; background: var(--bg-elevated); }
 .cr-plan-hero-art { width: 80px; height: 80px; flex: none; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }

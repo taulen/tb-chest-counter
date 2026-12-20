@@ -1943,6 +1943,8 @@ export const ui = {
   "Olympian Sigil planner": "Планировщик Сигилов Олимпа",
   "Which level gets you there on the least Lava Oil": "Какой уровень приведёт к цели с наименьшим расходом лавового масла",
   "Sigils you still need": "Сколько Сигилов ещё нужно",
+  "Last personal goal at G{level}: {goal}": "Последняя личная цель на G{level}: {goal}",
+  "{points} so far": "уже {points}",
   "Cheapest way": "Самый дешёвый способ",
   "{n} Crypts": { one: "{n} склеп", few: "{n} склепа", many: "{n} склепов", other: "{n} склепа" },
   "{oil} less Lava Oil than only Level {n}": "на {oil} лавового масла меньше, чем только уровень {n}",
