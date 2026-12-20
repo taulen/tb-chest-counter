@@ -1949,8 +1949,6 @@ export const ui = {
   "{n} Lava Oil per Sigil": "{n} d'Huile de Lave par Sceau",
   "Best level": "Meilleur niveau",
   "Type the Sigils you still need to see the Crypts and Lava Oil.": "Saisissez les Sceaux qu'il vous manque pour voir les Cryptes et l'Huile de Lave.",
-  "Best single level": "Meilleur niveau seul",
-  "Least Lava Oil": "Le moins d'Huile de Lave",
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Niveau {n} : {oil} d'Huile de Lave et {sigils} Sceaux Olympiens par Crypte",
   "Lava Oil per Sigil": "Huile de Lave par Sceau",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Cryptes complètes avec le bouton Bonus, à l'efficacité ci-dessus ({eff}). Les cartes : un seul niveau.",

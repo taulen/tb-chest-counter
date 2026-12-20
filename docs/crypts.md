@@ -123,8 +123,14 @@ still needs, remembered per browser. It shows:
   one level: at 1,290 %, 14,500 Sigils are 1 × Level 35 + 2 × Level 10 (46,390
   Oil), not 5 × Level 25 (55,290).
 - A card per level for that level alone: Crypts, Oil, and a bar of Oil per
-  Sigil, tagged "Best single level" (no "fewest Crypts" tag: that is Level 35 for
-  any real target, so it said nothing).
+  Sigil. The gold card ("★ Best level") is the table's ★ — the most Sigils per
+  Lava Oil — and the hero's "N less Lava Oil than only Level X" compares
+  against it. Until Dec 21 2026 it was the one-level plan with the least Oil in
+  total, which whole-Crypt
+  rounding can hand to Level 10: at 1,349 %, 402,900 Sigils were 2,519 ×
+  Level 10 (1.26M) "best" over 29 × Level 35 (1.29M, 11,220 Sigils over the
+  target that the reader keeps). True, but nobody plays it that way (user).
+  No "fewest Crypts" tag either: that is Level 35 for any real target.
 
 ## Per member (the estimate)
 

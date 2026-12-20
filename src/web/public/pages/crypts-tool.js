@@ -329,7 +329,7 @@ function paintTable(root) {
   });
   const best = withSigils ? rows.reduce((a, r) => (r.perK > (a?.perK ?? 0) ? r : a), null) : null;
   paintBanner(root, fam, eff, cost, rows, best);
-  paintPlanner(root, fam, rows, eff);
+  paintPlanner(root, fam, rows, eff, best);
   const body = rows.map(({ level, now, next, paid }) => {
     const marches = now.marches > 1 ? `<span class="mrow-sub">${esc(tn(now.marches, '{n} march', '{n} marches'))}</span>` : '';
     const nextCell = next
@@ -406,9 +406,15 @@ function paintBanner(root, fam, eff, cost, rows, best) {
  * target, the cheapest mix of whole Crypts across the levels (lib/crypt-tar.js
  * cheapestMix: 14,500 Sigils = 1 × Level 35 + 2 × Level 10, not 5 × Level 25),
  * without one the thriftiest level — then a card per level for that level
- * alone (Crypts, Oil, a bar of Oil per Sigil; the best single level gold).
+ * alone (Crypts, Oil, a bar of Oil per Sigil).
+ *
+ * The gold card is the table's ★, the level with the most Sigils per Lava Oil
+ * (`top`), never the one-level plan with the least Oil in total: whole-Crypt
+ * rounding can hand that to Level 10 (2,519 Crypts for 402,900 Sigils, 1.26M
+ * Oil) only because 29 × Level 35 overshoots by 11,220 Sigils the reader keeps
+ * (1.29M) — while the cheapest mix is 28 × Level 35 + 20 × Level 10.
  */
-function paintPlanner(root, fam, rows, eff) {
+function paintPlanner(root, fam, rows, eff, top) {
   const el = root.querySelector('[data-cr-planner]');
   const usable = rows.filter((r) => r.paid && r.now.tar);
   if (!usable.length) {
@@ -437,7 +443,7 @@ function paintPlanner(root, fam, rows, eff) {
     return { ...r, perSigil: r.now.tar / r.paid, crypts, oil: crypts * r.now.tar };
   });
   const most = Math.max(...plan.map((r) => r.perSigil));
-  const best = plan.reduce((a, r) => ((need ? r.oil < a.oil : r.perSigil < a.perSigil) ? r : a));
+  const best = plan.find((r) => r.level === top?.level) ?? plan.reduce((a, r) => (r.perSigil < a.perSigil ? r : a));
   const two = (v) => (Math.round(v * 100) / 100).toLocaleString();
   const oilIcon = art(fam.tarIcon, 'cr-plan-oil-icon');
 
@@ -471,7 +477,7 @@ function paintPlanner(root, fam, rows, eff) {
   const cards = plan.map((r) => {
     const isBest = r.level === best.level;
     const tags = [
-      isBest ? `<span class="cr-tag is-gold">${esc(need ? t('Best single level') : t('Least Lava Oil'))}</span>` : '',
+      isBest ? `<span class="cr-tag is-gold" title="${esc(t('Most Sigils per Lava Oil'))}">★ ${esc(t('Best level'))}</span>` : '',
     ].join('');
     const hover = t('Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt', { n: r.level, oil: num(r.now.tar), sigils: num(r.paid) });
     const main = need
