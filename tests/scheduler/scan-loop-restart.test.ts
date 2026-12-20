@@ -15,6 +15,7 @@ import { clearClanNeedsReauth, markClanNeedsReauth } from '../../src/data/reposi
 import { getLastScanAttemptAtByClan, recordScanAttempt } from '../../src/data/repositories/session-repo.js';
 import { setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
 import { ScanLoop } from '../../src/scheduler/loop.js';
+import { keepGameSession, keptSessionClans } from '../../src/scheduler/event-poller.js';
 import { RESTART_SCAN_DELAY_MS } from '../../src/scheduler/scan-due.js';
 import type { ScanResult } from '../../src/scheduler/scan-result.js';
 import { makeTestDb } from '../helpers/test-db.js';
@@ -212,6 +213,57 @@ describe('the scan after a restart', () => {
     const { l } = boot();
     expect(l.getNextScanAt()).toBeNull();
     expect(l.getDeployState()).toEqual({ busy: false, nextScanAt: null });
+  });
+});
+
+describe('after the login bridge', () => {
+  /** Every clan scanned once (the restart's scan, ending at T0 + 90 s), then the given ones kept a session. */
+  async function scannedOnce(spec: Record<number, number>, keeping: number[]) {
+    clans(spec);
+    const b = boot();
+    at(T0 + RESTART_SCAN_DELAY_MS);
+    const { done } = await b.fire();
+    for (const id of Object.keys(spec)) await b.open(Number(id));
+    await done;
+    b.started.length = 0;
+    for (const id of keeping) keepGameSession(id, {} as never);
+    return b;
+  }
+
+  it('scans again soon the clans whose kept game session its pause dropped, never within 10 min of their last attempt', async () => {
+    const { l, started, open, fire } = await scannedOnce({ 2: 60, 5: 60, 6: 60 }, [2, 5]);
+    recordScanAttempt(5, new Date(T0 + 27 * MIN)); // a scan of clan 5 was tried 3 min before the bridge
+    at(T0 + 30 * MIN);
+    expect(l.pause()).toBe(true);
+    await tick();
+    expect(keptSessionClans()).toEqual([]);
+
+    at(T0 + 33 * MIN); // the bridge closes
+    l.resume();
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(33 * 60 + 90);
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(37 * 60);
+    // Clan 6 had no session kept: its own interval, from its scan.
+    expect(secFromT0(l.getNextScanAtForClan(6))).toBe(90 + 60 * 60);
+    expect(secFromT0(l.getNextScanAt())).toBe(33 * 60 + 90);
+
+    at(T0 + 33 * MIN + RESTART_SCAN_DELAY_MS);
+    const { done } = await fire();
+    expect(started).toEqual([2]);
+    await open(2);
+    await done;
+    // Then its own interval again, from that scan.
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(33 * 60 + 90 + 60 * 60);
+  });
+
+  it('a clan due sooner anyway keeps its time, and a resume before the drop landed still brings the rest back', async () => {
+    const { l } = await scannedOnce({ 2: 60, 5: 10 }, [2, 5]);
+    at(T0 + 10 * MIN);
+    l.pause();
+    l.resume(); // the same moment: the drop lands after it
+    await tick();
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(10 * 60 + 90);
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(90 + 10 * 60); // its 10-min interval, already due
+    expect(secFromT0(l.getNextScanAt())).toBe(90 + 10 * 60);
   });
 });
 

@@ -95,11 +95,14 @@ export class ScanLoop {
    */
   private lastScanAt = new Map<number, number>();
   /**
-   * Clans whose scan after the restart has not run yet (seedSchedule). Any
-   * scan of the clan counts — a chat reply's included — so it never signs in
-   * twice in a row for it.
+   * Clans whose scan after the restart has not run yet (seedSchedule), or
+   * after the login bridge dropped their kept session (rescanDroppedSessions).
+   * Any scan of the clan counts — a chat reply's included — so it never signs
+   * in twice in a row for it.
    */
   private restartScanPending = new Set<number>();
+  /** Clans whose kept game session the pause dropped; resume() scans them again soon. */
+  private sessionsDroppedByPause = new Set<number>();
   /**
    * Safety timer armed whenever the loop is paused. A pause is only ever
    * meant to be temporary (the login bridge pauses us while it's open),
@@ -427,8 +430,14 @@ export class ScanLoop {
     // scanner the way an abandoned login session used to.
     this.armPauseWatchdog();
     // The bridge signs in on an account: every session kept for
-    // between-scans reads is superseded (and the poller reads nothing while paused).
-    void import('./event-poller.js').then((m) => m.dropAllGameSessions()).catch(() => {});
+    // between-scans reads is superseded (and the poller reads nothing while
+    // paused) — all of them, like the pause: the admin may sign in on any
+    // account. resume() scans those clans again soon to get them back.
+    void import('./event-poller.js').then((m) => {
+      for (const id of m.dropAllGameSessions()) this.sessionsDroppedByPause.add(id);
+      // Resumed before the drop landed (a pause of a moment): they still come back.
+      if (this.running && this.rescanDroppedSessions(Date.now())) this.rearmIfIdle();
+    }).catch(() => {});
     log.info('Scan loop paused');
     return true;
   }
@@ -442,6 +451,7 @@ export class ScanLoop {
     this.running = true;
     // Clans skipped by the pause were never marked scanned, so they are due.
     const now = Date.now();
+    this.rescanDroppedSessions(now);
     const soonest = soonestDue(this.schedule(), now);
     if (soonest === null) {
       log.info('Scan loop resumed');
@@ -453,6 +463,42 @@ export class ScanLoop {
     const delay = soonest > now ? soonest - now : 5_000;
     log.info(`Scan loop resumed (next scan in ${Math.round(delay / 60_000)} min)`);
     this.scheduleNextCycle(delay);
+  }
+
+  /**
+   * The clans whose kept game session the pause dropped scan again soon, by
+   * the restart's rule (restartScanAt: 90 s on, never within 10 min of the
+   * clan's last scan attempt), unless due sooner anyway. Every between-scans
+   * read runs on a kept session — the epic watch, the Tin Man and forest
+   * events' reads, chat replies — and waiting out each clan's interval left
+   * them idle up to an hour after every login bridge (Dec 20 2026: both
+   * kingdoms' epic watch stopped at 22:24 UTC, the next scan 66 min off).
+   * Returns whether any clan's schedule moved.
+   */
+  private rescanDroppedSessions(now: number): boolean {
+    if (this.sessionsDroppedByPause.size === 0) return false;
+    const dropped = this.sessionsDroppedByPause;
+    this.sessionsDroppedByPause = new Set();
+    let attempts: Map<number, number>;
+    try {
+      attempts = sessionRepo.getLastScanAttemptAtByClan();
+    } catch (err) {
+      // Without the last attempts the 10-min floor can't hold: the schedule stays.
+      log.warn({ noAlert: true }, `Clans ${[...dropped].map((id) => `#${id}`).join(', ')} wait for their next scan for a game session: ${String(err)}`);
+      return false;
+    }
+    const soon: string[] = [];
+    for (const c of this.schedule()) {
+      if (!dropped.has(c.id) || this.isClanScanQueuedOrRunning(c.id)) continue;
+      const at = restartScanAt(attempts.get(c.id) ?? null, now);
+      if (at >= dueAt(c, now)) continue;
+      // As if its last scan were one interval before: due exactly then (as seedSchedule).
+      this.lastScanAt.set(c.id, at - c.intervalMs);
+      this.restartScanPending.add(c.id);
+      soon.push(`#${c.id} in ${Math.max(1, Math.ceil((at - now) / 60_000))} min`);
+    }
+    if (soon.length) log.info(`Scanning again for the game sessions the login bridge dropped: ${soon.join(', ')}`);
+    return soon.length > 0;
   }
 
   isPaused(): boolean {

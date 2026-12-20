@@ -68,7 +68,7 @@ An epic is gone when the 601 read misses it **and** its tile no longer holds it;
 
 - **Every 30 s** (`EPIC_TICK_MS`; tbclanportal reads every ~25–30 s — the user, Dec 19 2026), per kingdom: the kingdom chat, then every standing epic (one 601 per 20, plus a 312 for new ones or missing ones), then Discord. The game reads run on the game session the clan's last scan kept, queued on its lane like the Tin Man reads between scans ([event-poller.ts](../src/scheduler/event-poller.ts) `withKeptGameSession`) — never a login of their own. A kingdom is read once per tick whichever of its clans has a session.
 - **Every scan** reads them too (`refreshAtScan` in [game-protocol-phase.ts](../src/scheduler/game-protocol-phase.ts) collectExtras) and records the clan's kingdom (`clans.game_realm`).
-- After a restart no game session is kept until the clan's next scan (90 s in): until then the chat is still read, the health waits.
+- After a restart no game session is kept until the clan's next scan (90 s in): until then the chat is still read, the health waits. The same after the login bridge, whose pause drops every kept session: its resume scans those clans again 90 s on (never within 10 min of their last attempt) — until Dec 20 2026 it waited for each clan's next scheduled scan, and the page said "Last read 12 min ago · again at the next scan" for up to an hour.
 
 [kingdom-epics.ts](../src/scheduler/kingdom-epics.ts).
 

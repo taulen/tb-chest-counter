@@ -245,6 +245,13 @@ would take over the session being driven) and resumes it from a teardown hook,
 so every exit path — save, cancel, idle, max-session, browser death — resumes
 the scanner.
 
+The pause also drops every clan's kept game session (the admin may sign in on
+any account, and that login supersedes it), so the resume scans each of those
+clans again soon, by the restart's rule: 90 s on, never within 10 min of the
+clan's last scan attempt (`rescanDroppedSessions` in loop.ts, Dec 20 2026).
+Until then the between-scans reads — the epic watch, Tin Man, chat replies —
+sat idle until each clan's next scheduled scan, up to an hour.
+
 ### Surviving a browser that dies (or wedges)
 
 The bridge's browser is the most memory-hungry thing in the container, so it is

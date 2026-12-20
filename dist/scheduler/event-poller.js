@@ -56,9 +56,11 @@ function dropGameSession(clanId, client) {
     if (k && (!client || k.client === client))
         kept.delete(clanId);
 }
-/** Forget every session (the login bridge opened: its login supersedes them all). */
+/** Forget every session (the login bridge opened: its login supersedes them all); the clans that had one. */
 function dropAllGameSessions() {
+    const clans = [...kept.keys()];
     kept.clear();
+    return clans;
 }
 /** Clans with a session kept. */
 function keptSessionClans() {
