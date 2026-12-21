@@ -10112,6 +10112,14 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .cr-perk { font-weight: 700; font-variant-numeric: tabular-nums; }
 .cr-best { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 700; color: var(--accent-gold); }
 @media (min-width: 761px) { .cr-table tr.is-best > td { background: var(--subtle-bg); } }
+/* A level the reader's research doesn't open yet: still there to look at, dimmed by colour. */
+.cr-table tr.is-locked td,
+.cr-table tr.is-locked .cr-tar,
+.cr-table tr.is-locked .cr-perk,
+.cr-table tr.is-locked .cr-next,
+.cr-table tr.is-locked .cr-next-cost { color: var(--text-muted); }
+.cr-locked { font-size: 11.5px; font-weight: 700; }
+.cr-plan-locked { color: var(--text-secondary); }
 @media (max-width: 760px) {
   .cr-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cr-row-label { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding-bottom: 0; }

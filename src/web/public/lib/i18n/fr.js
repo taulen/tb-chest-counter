@@ -1954,6 +1954,7 @@ export const ui = {
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Niveau {n} : {oil} d'Huile de Lave et {sigils} Sceaux Olympiens par Crypte",
   "Lava Oil per Sigil": "Huile de Lave par Sceau",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Cryptes complètes avec le bouton Bonus, à l'efficacité ci-dessus ({eff}). Les cartes : un seul niveau.",
+  "Left out, your research does not open them yet: {levels}": "Laissés de côté, votre recherche ne les débloque pas encore : {levels}",
   // pages/epics.js
   "Epic {id}": "Épique {id}",
   "Copy {location}": "Copier {location}",

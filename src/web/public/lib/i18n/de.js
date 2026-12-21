@@ -1954,6 +1954,7 @@ export const ui = {
   "Level {n}: {oil} Lava Oil and {sigils} Olympian Sigils a Crypt": "Stufe {n}: {oil} Lavaöl und {sigils} Olympische Siegel pro Gruft",
   "Lava Oil per Sigil": "Lavaöl pro Siegel",
   "Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.": "Ganze Grüfte mit dem Bonus-Knopf, mit der Effizienz von oben ({eff}). Die Karten: nur eine Stufe.",
+  "Left out, your research does not open them yet: {levels}": "Nicht eingeplant, deine Forschung schaltet sie noch nicht frei: {levels}",
   // pages/epics.js
   "Epic {id}": "Epic {id}",
   "Copy {location}": "{location} kopieren",

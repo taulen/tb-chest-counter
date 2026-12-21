@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cryptFamilies = cryptFamilies;
+exports.cryptLocks = cryptLocks;
 exports.cryptEstimate = cryptEstimate;
 /**
  * Tools → Crypts' starting numbers for one player (docs/crypts.md): the city's
@@ -35,6 +36,20 @@ function cryptFamilies(names) {
             .sort((a, b) => a.level - b.level),
     }))
         .filter((f) => f.levels.length);
+}
+/**
+ * The Crypt levels one player can't explore yet, from their research as last
+ * read against each level's own condition (names.json crypts.unlocks). Null
+ * when either is missing — the page then treats every level as open.
+ */
+function cryptLocks(clanId, playerId, names) {
+    const unlocks = names?.crypts?.unlocks;
+    if (!unlocks)
+        return null;
+    const techs = (0, game_profile_repo_js_1.getPlayerTechs)(clanId, playerId);
+    if (!Object.keys(techs.levels).length)
+        return null;
+    return { locked: (0, crypts_js_1.lockedCryptLevels)(unlocks, techs.levels), readAt: techs.readAt };
 }
 /** One player's estimate, or null before a city read carried the Crypt part (format 24 names). */
 function cryptEstimate(clanId, playerId, names) {

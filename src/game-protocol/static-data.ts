@@ -538,10 +538,12 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * Olympian Sigil; 26: nameSpelling — the client's Cyrillic → Latin table for
  * players' names, name-spelling.ts; 27: battle-data.json format 6 — each
  * epic's chests and points, for the epic watch, docs/kingdom-epics.md; 28:
- * format 7 — points for every epic, from its event rewards too); a cached
- * file with an older format is rebuilt.
+ * format 7 — points for every epic, from its event rewards too; 29:
+ * crypts.unlocks — the research each Crypt level needs, so Tools → Crypts
+ * recommends only the levels a player can explore); a cached file with an
+ * older format is rebuilt.
  */
-export const NAMES_FORMAT = 28;
+export const NAMES_FORMAT = 29;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {

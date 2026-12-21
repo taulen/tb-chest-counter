@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  artifactCrypt, buildCrypts, captainCrypt, cryptCity, familyTotal, sumBonus, CAPTAIN_SOURCE_BITS,
+  artifactCrypt, buildCrypts, captainCrypt, cryptCity, familyTotal, lockedCryptLevels, sumBonus, CAPTAIN_SOURCE_BITS,
 } from '../../src/game-protocol/crypts.js';
 import type { Wire } from '../../src/game-protocol/codec.js';
 
@@ -21,9 +21,11 @@ const strings: string[] = [
   '{"maxOilCount":62000}',
   '{"icon":"monster_cave_72","visual":"monster_cave_128"}', '{"icon":"item_smola_72","medium_icon":"item_smola_62"}',
   '{"icon":{"1":"icon_multistage_crypt"}}', '{"icon":"icon_multistage_progress_item_72"}',
+  // 10–13: T22 f12 conditions — the research a level needs (the game's: Level 25 = 1017, Level 30 = 1032).
+  'HasTech(1017,1,1)', 'Enabled()', 'HasTech(1032,1,1)&&HasBuildingLevel(1,20,1)', 'HasTech(1017,1,1)||HasTech(9999,1,1)',
 ];
 const atom = (id: number, level: number, hp: number): Wire[] => [id, 7, 0, 0, 0, 0, [{ 69: hp }, {}], [], 1, [], 0, 1, 0, 51, [], level];
-const crypt = (id: number, strike: number, step: number, tar: number, cfg: number): Wire[] => [id, 2, 1, 69, strike, step, tar, strike, 0, [], [], cfg];
+const crypt = (id: number, strike: number, step: number, tar: number, cfg: number, cond = 10): Wire[] => [id, 2, 1, 69, strike, step, tar, strike, 0, [], [], cfg, [cond]];
 const eff = (id: number, ...lines: Array<[number, number, number]>): Wire[] => [id, 1, 1, lines.map(([kind, target, value]) => [kind, target, [], [2786], 0, value, 0])];
 
 const tables = new Map<number, Record<string, Wire>>([
@@ -43,12 +45,14 @@ const tables = new Map<number, Record<string, Wire>>([
   [8, { 13: [13, 1, 0, 0, 0, 0, 7], 702044: [702044, 1, 0, 0, 0, 0, 9] }],
   [22, {
     2501: crypt(2501, 4500, 4500, 13, 0), 2502: crypt(2502, 4500, 4500, 13, 0), 2503: crypt(2503, 4500, 4500, 13, 0),
-    41005: crypt(41005, 4500, 4500, 13, 4),
-    3501: crypt(3501, 3000, 3000, 34, 1), 3502: crypt(3502, 3000, 3000, 34, 1),
+    // An event Crypt the game opens to everyone: not the regular one, so not the level's condition.
+    41005: crypt(41005, 4500, 4500, 13, 4, 11),
+    // Rare: an "||" condition — one of two would do, so nothing is known to be needed.
+    3501: crypt(3501, 3000, 3000, 34, 1, 13), 3502: crypt(3502, 3000, 3000, 34, 1, 13),
     2523: crypt(2523, 2600, 5200, 32, 2), 2524: crypt(2524, 2600, 5200, 32, 2),
-    9002: crypt(9002, 400, 400, 13, 3),
-    // Its step reward: 102 Olympian Sigils (702044).
-    170105: [170105, 2, 1, 69, 7200, 7200, 702021, 7200, 0, [], [{ 702044: 102, 702034: 1 }, {}], 5],
+    9002: crypt(9002, 400, 400, 13, 3, 11),
+    // Its step reward: 102 Olympian Sigils (702044); research 1032 and a building level (not checked) to explore it.
+    170105: [170105, 2, 1, 69, 7200, 7200, 702021, 7200, 0, [], [{ 702044: 102, 702034: 1 }, {}], 5, [12]],
   }],
   [20, {
     // Research: +50 % every Crypt (no target), +50 % every Crypt listed, +110 % Common; −15 % and −20 % Common cost.
@@ -112,6 +116,35 @@ describe('buildCrypts', () => {
     expect(table.captainStars).toEqual({ 8: { 7: 202 } });
     expect(table.items).toEqual({ 5415: 300 });
     expect(table.inserts).toEqual({ 277: 301, 8708: 302 });
+  });
+
+  it('keeps the research each regular level needs, from its condition', () => {
+    expect(table.unlocks).toEqual({
+      common: { 25: [[1017, 1]] },
+      // "||": the level is left open, never closed on a guess.
+      rare: {},
+      epic: { 25: [[1017, 1]] },
+      // Only the HasTech terms of an "&&" condition: the building level isn't checked.
+      tartaros: { 30: [[1032, 1]] },
+    });
+  });
+});
+
+describe('lockedCryptLevels', () => {
+  it('locks each level whose research the player lacks', () => {
+    expect(lockedCryptLevels(table.unlocks, {})).toEqual({ common: [25], rare: [], epic: [25], tartaros: [30] });
+    // Crypts V but not VI: Level 25 opens, Tartaros 30 stays locked.
+    expect(lockedCryptLevels(table.unlocks, { 1017: 1 })).toEqual({ common: [], rare: [], epic: [], tartaros: [30] });
+    expect(lockedCryptLevels(table.unlocks, { 1017: 1, 1032: 1 })).toEqual({ common: [], rare: [], epic: [], tartaros: [] });
+  });
+
+  it('holds the research to the level the condition asks for', () => {
+    expect(lockedCryptLevels({ common: { 35: [[1043, 2]] }, rare: {}, epic: {}, tartaros: {} }, { 1043: 1 }).common).toEqual([35]);
+    expect(lockedCryptLevels({ common: { 35: [[1043, 2]] }, rare: {}, epic: {}, tartaros: {} }, { 1043: 2 }).common).toEqual([]);
+  });
+
+  it('locks nothing without the game\'s conditions (a names.json from before format 29)', () => {
+    expect(lockedCryptLevels(undefined, {})).toEqual({ common: [], rare: [], epic: [], tartaros: [] });
   });
 });
 

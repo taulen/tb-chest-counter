@@ -29,6 +29,18 @@ per-member estimate in [crypts.ts](../src/game-protocol/crypts.ts) and
 | Epic 35 | 1,450,000 | 6,200 | 12,400 | 95,000 |
 | Tartaros 35 | 870,000 | 7,300 | 7,300 | 95,000 |
 
+**Which levels a player can explore:** each Crypt's T22 condition (f12, a
+string-pool ref) gates it on one research, the same for every kind:
+
+| Level | 5 | 10 | 15 | 20 | 25 | 30 | 35 |
+|---|---|---|---|---|---|---|---|
+| Needs | — (`Enabled()`) | Crypts II 1003 | Crypts III 1006 | Crypts IV 1012 | Crypts V 1017 | Crypts VI 1032 | Crypts VII 1043 |
+
+names.json `crypts.unlocks` (format 29) keeps each regular level's
+`HasTech(id, level, …)` terms; a condition with `||` locks nothing. These are
+the Archeology "Crypts II … VII" unlocks troop-tiers.ts reads as a member's
+crypt level (C25 = Crypts V).
+
 **Efficiency and cost lines:**
 - Efficiency is effect kind 11 and the exploration cost kind 10 (T20 lines
   `[kind, target, …, value ×10000]`).
@@ -206,6 +218,15 @@ isn't extracted.
 / Tartaros), each the reader's total efficiency and cost for that kind; a card
 picks the kind for the table. The eight boxes laid out like the game's lines
 fold under "Adjust the numbers", open when there's no scan to start from.
+
+**Only levels the reader can explore are recommended** (Dec 21 2026; until
+then the planner told a player without Crypts VI/VII to run Level 35
+Tartaros). The API's `player.locks` lists, per kind, the levels their research
+(game_player_techs, as last read) doesn't open yet ([Which levels](#the-games-numbers)).
+Those rows stay in the table, dimmed and "Locked"; the ★, the "Closest next
+step" tile and the Sigil planner's mix and cards leave them out, and the
+planner names them under its cards. A reader with no research read, or a
+names.json from before format 29, sees every level open.
 
 ## Shared crypt reports
 

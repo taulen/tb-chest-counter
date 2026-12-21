@@ -135,9 +135,10 @@ function createToolsRouter() {
      * Crypt per level from the game's files, and — for the viewer's own player
      * in this clan (?player= picks another of theirs) — the efficiency and cost
      * the calculator starts from: the city's part from the last scan, the best
-     * Crypt captain's own, the best Crypt artifact as last seen — and the
-     * Olympian Sigils they still need for their last Trial of Tartaros personal
-     * goal (data/tartaros-goal.ts).
+     * Crypt captain's own, the best Crypt artifact as last seen — the Crypt
+     * levels their research doesn't open yet (no recommendation uses them),
+     * and the Olympian Sigils they still need for their last Trial of Tartaros
+     * personal goal (data/tartaros-goal.ts).
      */
     router.get('/crypts', async (req, res) => {
         const clanId = req.clanId;
@@ -164,7 +165,7 @@ function createToolsRouter() {
             sigilIcon: names?.crypts?.art?.sigil?.icon ?? null,
             players: links.map((l) => ({ playerId: l.playerId, name: l.playerName })),
             player: link
-                ? { playerId: link.playerId, name: link.playerName, estimate: (0, crypt_estimate_js_1.cryptEstimate)(clanId, link.playerId, names), tartaros: (0, tartaros_goal_js_1.tartarosGoal)(clanId, link.playerId) }
+                ? { playerId: link.playerId, name: link.playerName, estimate: (0, crypt_estimate_js_1.cryptEstimate)(clanId, link.playerId, names), locks: (0, crypt_estimate_js_1.cryptLocks)(clanId, link.playerId, names), tartaros: (0, tartaros_goal_js_1.tartarosGoal)(clanId, link.playerId) }
                 : null,
         });
     });

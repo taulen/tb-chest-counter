@@ -17,6 +17,10 @@
 // reader's last Trial of Tartaros personal goal at their Guardsmen tier, less
 // the Sigils they have in the running stage — followed every few minutes
 // while it runs (GET /api/tools/crypts/tartaros; data/tartaros-goal.ts).
+//
+// Levels the reader's research doesn't open yet (each Crypt's own condition,
+// e.g. Level 35 needs Crypts VII) stay in the table, dimmed and "Locked", and
+// no recommendation uses them: not the ★, the closest step, or the planner.
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatRelativeTime } from '../lib/ui.js';
@@ -100,6 +104,9 @@ function apply(data) {
   cr.players = asList(data?.players);
   cr.player = data?.player ?? null;
   cr.sigilIcon = data?.sigilIcon ?? null;
+  // Per kind, the levels the reader's research doesn't open yet; none known = every level open.
+  const locked = cr.player?.locks?.locked ?? null;
+  cr.locked = Object.fromEntries(FAMILIES.map((f) => [f, new Set(asList(locked?.[f]).map(Number))]));
   cr.scan = scanValues(cr.player?.estimate);
   cr.values = cr.scan ? structuredClone(cr.scan) : (typedValues() ?? zeros());
   // With the game's goal, a typed number lasts the visit; without it, it's remembered.
@@ -358,16 +365,19 @@ function paintTable(root) {
   const cost = (Number(cr.values.cost[0]) || 0) + (Number(cr.values.cost[i]) || 0);
   const tar = tGame(fam.tar);
   const withSigils = fam.levels.some((l) => l.sigils);
+  const closed = cr.locked?.[fam.family] ?? new Set();
   const rows = fam.levels.map(({ level, spec, sigils }) => {
     const now = cryptTar(spec, eff, cost);
     const next = nextCryptStep(spec, eff, cost);
     const paid = sigils ? cryptSigils(spec, sigils) : 0;
-    return { level, now, next, paid, perK: paid && now.tar ? (paid * 1000) / now.tar : 0 };
+    return { level, now, next, paid, perK: paid && now.tar ? (paid * 1000) / now.tar : 0, locked: closed.has(level) };
   });
-  const best = withSigils ? rows.reduce((a, r) => (r.perK > (a?.perK ?? 0) ? r : a), null) : null;
-  paintBanner(root, fam, eff, cost, rows, best);
+  // Every recommendation picks from the levels the reader can explore.
+  const open = rows.filter((r) => !r.locked);
+  const best = withSigils ? open.reduce((a, r) => (r.perK > (a?.perK ?? 0) ? r : a), null) : null;
+  paintBanner(root, fam, eff, cost, open, best);
   paintPlanner(root, fam, rows, eff, best);
-  const body = rows.map(({ level, now, next, paid }) => {
+  const body = rows.map(({ level, now, next, paid, locked }) => {
     const marches = now.marches > 1 ? `<span class="mrow-sub">${esc(tn(now.marches, '{n} march', '{n} marches'))}</span>` : '';
     const nextCell = next
       ? `<span class="cr-next">${esc(pct(next.eff))}</span><span class="mrow-sub">${esc(t('+{pct} more', { pct: pct(next.eff - eff) }))}</span>`
@@ -376,9 +386,10 @@ function paintTable(root) {
     const sigilCell = withSigils
       ? `<td data-role="metric" class="num" data-label="${esc(t('Olympian Sigils a Crypt'))}"><span class="cr-perk">${isBest ? '★ ' : ''}${esc(num(paid))}</span>${isBest ? `<span class="cr-best">${esc(t('Most Sigils per Lava Oil'))}</span>` : ''}</td>`
       : '';
+    const lockTag = locked ? `<span class="mrow-sub cr-locked">🔒 ${esc(t('Locked'))}</span>` : '';
     return `
-      <tr${isBest ? ' class="is-best"' : ''}>
-        <td data-role="lead">${esc(t('Level {n}', { n: level }))}</td>
+      <tr${isBest ? ' class="is-best"' : locked ? ' class="is-locked"' : ''}>
+        <td data-role="lead">${esc(t('Level {n}', { n: level }))}${lockTag}</td>
         <td data-role="primary" class="num"><span class="cr-tar">${esc(num(now.tar))}</span>${marches}</td>
         ${sigilCell}
         <td${withSigils ? '' : ' data-role="metric"'} data-label="${esc(t('Next step'))}" class="num">${nextCell}</td>
@@ -405,7 +416,8 @@ function paintTable(root) {
  * The kind of Crypt as the map draws it, the reader's totals for it, and the
  * two things worth knowing first: the cheapest step down (the least
  * efficiency for any level to cost a step less) and, for Tartaros, the level
- * with the most Olympian Sigils per Lava Oil.
+ * with the most Olympian Sigils per Lava Oil — both among the levels the
+ * reader can explore (`rows` holds only those).
  */
 function paintBanner(root, fam, eff, cost, rows, best) {
   const tar = tGame(fam.tar);
@@ -450,10 +462,15 @@ function paintBanner(root, fam, eff, cost, rows, best) {
  * rounding can hand that to Level 10 (2,519 Crypts for 402,900 Sigils, 1.26M
  * Oil) only because 29 × Level 35 overshoots by 11,220 Sigils the reader keeps
  * (1.29M) — while the cheapest mix is 28 × Level 35 + 20 × Level 10.
+ *
+ * Only the levels the reader's research opens: a Level 35 they can't explore
+ * is no plan (it was, until Dec 21 2026). The locked ones are named under the
+ * cards.
  */
 function paintPlanner(root, fam, rows, eff, top) {
   const el = root.querySelector('[data-cr-planner]');
-  const usable = rows.filter((r) => r.paid && r.now.tar);
+  const usable = rows.filter((r) => r.paid && r.now.tar && !r.locked);
+  const lockedOut = rows.filter((r) => r.paid && r.locked);
   if (!usable.length) {
     el.hidden = true;
     return;
@@ -537,7 +554,10 @@ function paintPlanner(root, fam, rows, eff, top) {
   root.querySelector('[data-cr-plan]').innerHTML = `
     ${hero}
     <ul class="cr-plan-cards">${cards}</ul>
-    <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.', { eff: pct(eff) }))}</p>`;
+    <p class="cr-plan-small">${esc(t('Whole Crypts with the Bonus button, at the efficiency above ({eff}). The cards: one level only.', { eff: pct(eff) }))}</p>
+    ${lockedOut.length
+      ? `<p class="cr-plan-small cr-plan-locked">🔒 ${esc(t('Left out, your research does not open them yet: {levels}', { levels: lockedOut.map((r) => t('Level {n}', { n: r.level })).join(', ') }))}</p>`
+      : ''}`;
 }
 
 /**

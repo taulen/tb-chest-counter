@@ -68,6 +68,14 @@ export interface GameCrypts {
   items: Record<string, number>;
   /** Gem or enchantment (T8 id, T28 row) → effect id. */
   inserts: Record<string, number>;
+  /**
+   * The research each regular Crypt level needs before a player can explore
+   * it: level → [techId, minimum level] from its T22 condition (f12,
+   * "HasTech(1043,1,1)" = Crypts VII for every kind's Level 35). A level the
+   * game opens to everyone ("Enabled()") has none. Missing in a names.json
+   * from before format 29.
+   */
+  unlocks?: Record<CryptFamily, Record<string, Array<[number, number]>>>;
 }
 
 const TABLE_MAP_OBJECTS = 7;
@@ -123,6 +131,7 @@ export function buildCrypts(
   }
   const families = { common: {}, rare: {}, epic: {}, tartaros: {} } as GameCrypts['families'];
   const regular: Record<CryptFamily, Set<number>> = { common: new Set(), rare: new Set(), epic: new Set(), tartaros: new Set() };
+  const unlocks = { common: {}, rare: {}, epic: {}, tartaros: {} } as NonNullable<GameCrypts['unlocks']>;
   const sigils: GameCrypts['sigils'] = {};
   const art: GameCrypts['art'] = { crypts: {}, tar: {} };
   // A visual's icon: a string, or one per look ({"1": "…"}) — the first.
@@ -149,6 +158,8 @@ export function buildCrypts(
       const reward = Array.isArray(step) && Array.isArray(step[10]) ? step[10][0] : undefined;
       const n = isObj(reward) ? num(reward[String(OLYMPIAN_SIGIL)]) : null;
       if (family === 'tartaros' && n) sigils[String(level)] = n;
+      const needs = Array.isArray(step) ? researchNeeded(step[12], str) : [];
+      if (needs.length) unlocks[family][String(level)] = needs;
       // The family's picture: its highest regular Crypt's (they share one).
       const atom = atoms[String(ids[0])];
       const pic = Array.isArray(atom) ? iconOf(atom[5]) : null;
@@ -228,7 +239,48 @@ export function buildCrypts(
   for (const [id, row] of Object.entries(tables.get(TABLE_INSERT_EFFECTS) ?? {})) if (Array.isArray(row) && hasLines(row[4])) inserts[id] = row[4];
 
   if (!CRYPT_FAMILIES.some((f) => Object.keys(families[f]).length)) return undefined;
-  return { families, effects, captainLevels, captainStars, sigils, art, items: gear, inserts };
+  return { families, effects, captainLevels, captainStars, sigils, art, items: gear, inserts, unlocks };
+}
+
+/**
+ * The research a Crypt's condition (T22 f12: string refs, each a condition
+ * like "HasTech(1043,1,1)") requires: every HasTech(id, level, …) term of an
+ * all-"&&" condition, each one needed on its own. A condition with "||" (or
+ * nothing to check, "Enabled()") locks nothing — the page then shows the
+ * level as open, never a level closed that the game opens. Other terms it
+ * can't check are skipped the same way.
+ */
+function researchNeeded(cond: Wire | undefined, str: (ref: Wire) => string | undefined): Array<[number, number]> {
+  const refs = Array.isArray(cond) ? cond : cond === undefined ? [] : [cond];
+  const texts = refs.map((r) => str(r) ?? '');
+  if (texts.some((s) => s.includes('||'))) return [];
+  const out = new Map<number, number>();
+  for (const s of texts) {
+    for (const term of s.split('&&')) {
+      const m = /^HasTech\((\d+),(\d+)(?:,\d+)?\)$/.exec(term.trim());
+      if (m) out.set(Number(m[1]), Math.max(out.get(Number(m[1])) ?? 0, Number(m[2])));
+    }
+  }
+  return [...out];
+}
+
+/**
+ * The Crypt levels a player's research doesn't open yet, per kind, lowest
+ * first: each level whose required research (GameCrypts.unlocks) isn't at its
+ * level in `techs` (techId → level, game_player_techs).
+ */
+export function lockedCryptLevels(
+  unlocks: GameCrypts['unlocks'],
+  techs: Readonly<Record<string, number>>,
+): Record<CryptFamily, number[]> {
+  const out = { common: [], rare: [], epic: [], tartaros: [] } as Record<CryptFamily, number[]>;
+  for (const family of CRYPT_FAMILIES) {
+    for (const [level, needs] of Object.entries(unlocks?.[family] ?? {})) {
+      if (needs.some(([tech, min]) => (techs[String(tech)] ?? 0) < min)) out[family].push(Number(level));
+    }
+    out[family].sort((a, b) => a - b);
+  }
+  return out;
 }
 
 /** Efficiency and cost by scope [every Crypt, Common, Rare, Epic, Tartaros], in percent. */

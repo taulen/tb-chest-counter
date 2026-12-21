@@ -10,13 +10,13 @@
  * wears is a guess (the best one).
  */
 import {
-  CRYPT_FAMILIES, CRYPT_TAR, artifactCrypt, captainCrypt, cryptWeight, familyTotal, sumBonus,
+  CRYPT_FAMILIES, CRYPT_TAR, artifactCrypt, captainCrypt, cryptWeight, familyTotal, lockedCryptLevels, sumBonus,
   type CaptainCryptParts, type CryptBonus, type CryptFamily, type CryptSpec, type GameCrypts,
 } from '../game-protocol/crypts.js';
 
 import type { GameNames } from '../game-protocol/static-data.js';
 import {
-  getLatestCityCrypts, getPlayerArtifacts, getPlayerCaptains, getPlayerEquipment,
+  getLatestCityCrypts, getPlayerArtifacts, getPlayerCaptains, getPlayerEquipment, getPlayerTechs,
 } from './repositories/game-profile-repo.js';
 
 export interface CryptFamilyView {
@@ -48,6 +48,26 @@ export function cryptFamilies(names: GameNames | null): CryptFamilyView[] {
         .sort((a, b) => a.level - b.level),
     }))
     .filter((f) => f.levels.length);
+}
+
+export interface CryptLocks {
+  /** Per kind of Crypt, the levels the player's research doesn't open yet (lowest first). */
+  locked: Record<CryptFamily, number[]>;
+  /** When the research was last read (ISO). */
+  readAt: string | null;
+}
+
+/**
+ * The Crypt levels one player can't explore yet, from their research as last
+ * read against each level's own condition (names.json crypts.unlocks). Null
+ * when either is missing — the page then treats every level as open.
+ */
+export function cryptLocks(clanId: number, playerId: number, names: GameNames | null): CryptLocks | null {
+  const unlocks = names?.crypts?.unlocks;
+  if (!unlocks) return null;
+  const techs = getPlayerTechs(clanId, playerId);
+  if (!Object.keys(techs.levels).length) return null;
+  return { locked: lockedCryptLevels(unlocks, techs.levels), readAt: techs.readAt };
 }
 
 export interface CryptEstimate {

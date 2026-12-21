@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CAPTAIN_SOURCE_BITS = exports.emptyBonus = exports.OLYMPIAN_SIGIL = exports.TABLE_INSERT_EFFECTS = exports.TABLE_CRYPTS = exports.CRYPT_TAR = exports.CRYPT_FAMILIES = void 0;
 exports.buildCrypts = buildCrypts;
+exports.lockedCryptLevels = lockedCryptLevels;
 exports.cryptCity = cryptCity;
 exports.captainCrypt = captainCrypt;
 exports.artifactCrypt = artifactCrypt;
@@ -67,6 +68,7 @@ function buildCrypts(tables, str, vec) {
     }
     const families = { common: {}, rare: {}, epic: {}, tartaros: {} };
     const regular = { common: new Set(), rare: new Set(), epic: new Set(), tartaros: new Set() };
+    const unlocks = { common: {}, rare: {}, epic: {}, tartaros: {} };
     const sigils = {};
     const art = { crypts: {}, tar: {} };
     // A visual's icon: a string, or one per look ({"1": "…"}) — the first.
@@ -96,6 +98,9 @@ function buildCrypts(tables, str, vec) {
             const n = isObj(reward) ? num(reward[String(exports.OLYMPIAN_SIGIL)]) : null;
             if (family === 'tartaros' && n)
                 sigils[String(level)] = n;
+            const needs = Array.isArray(step) ? researchNeeded(step[12], str) : [];
+            if (needs.length)
+                unlocks[family][String(level)] = needs;
             // The family's picture: its highest regular Crypt's (they share one).
             const atom = atoms[String(ids[0])];
             const pic = Array.isArray(atom) ? iconOf(atom[5]) : null;
@@ -198,7 +203,46 @@ function buildCrypts(tables, str, vec) {
             inserts[id] = row[4];
     if (!exports.CRYPT_FAMILIES.some((f) => Object.keys(families[f]).length))
         return undefined;
-    return { families, effects, captainLevels, captainStars, sigils, art, items: gear, inserts };
+    return { families, effects, captainLevels, captainStars, sigils, art, items: gear, inserts, unlocks };
+}
+/**
+ * The research a Crypt's condition (T22 f12: string refs, each a condition
+ * like "HasTech(1043,1,1)") requires: every HasTech(id, level, …) term of an
+ * all-"&&" condition, each one needed on its own. A condition with "||" (or
+ * nothing to check, "Enabled()") locks nothing — the page then shows the
+ * level as open, never a level closed that the game opens. Other terms it
+ * can't check are skipped the same way.
+ */
+function researchNeeded(cond, str) {
+    const refs = Array.isArray(cond) ? cond : cond === undefined ? [] : [cond];
+    const texts = refs.map((r) => str(r) ?? '');
+    if (texts.some((s) => s.includes('||')))
+        return [];
+    const out = new Map();
+    for (const s of texts) {
+        for (const term of s.split('&&')) {
+            const m = /^HasTech\((\d+),(\d+)(?:,\d+)?\)$/.exec(term.trim());
+            if (m)
+                out.set(Number(m[1]), Math.max(out.get(Number(m[1])) ?? 0, Number(m[2])));
+        }
+    }
+    return [...out];
+}
+/**
+ * The Crypt levels a player's research doesn't open yet, per kind, lowest
+ * first: each level whose required research (GameCrypts.unlocks) isn't at its
+ * level in `techs` (techId → level, game_player_techs).
+ */
+function lockedCryptLevels(unlocks, techs) {
+    const out = { common: [], rare: [], epic: [], tartaros: [] };
+    for (const family of exports.CRYPT_FAMILIES) {
+        for (const [level, needs] of Object.entries(unlocks?.[family] ?? {})) {
+            if (needs.some(([tech, min]) => (techs[String(tech)] ?? 0) < min))
+                out[family].push(Number(level));
+        }
+        out[family].sort((a, b) => a - b);
+    }
+    return out;
 }
 const emptyBonus = () => ({ eff: [0, 0, 0, 0, 0], cost: [0, 0, 0, 0, 0] });
 exports.emptyBonus = emptyBonus;
