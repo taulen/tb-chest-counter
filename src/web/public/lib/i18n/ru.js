@@ -2098,6 +2098,7 @@ export const ui = {
   "No ranking from the game for this run: an epic event's ranking is read from the game when it ends.": "Для этого забега нет рейтинга из игры: рейтинг эпического события читается из игры после его окончания.",
   "The game's ranking for this run is read when it ends, in {time}.": "Рейтинг из игры для этого забега читается после его окончания, через {time}.",
   "The game's ranking for this run hasn't been read yet.": "Рейтинг из игры для этого забега ещё не прочитан.",
+  "None of the clan's members is in the game's ranking for this run.": "Ни одного участника клана нет в рейтинге из игры для этого забега.",
   "Participants ({count})": "Участвовали ({count})",
   "Scores": "Очки",
   "Vaults ({count})": "Сокровищницы ({count})",

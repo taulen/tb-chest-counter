@@ -1231,11 +1231,15 @@ function paint() {
   // nobody until the run ends (its Clan members tab answers every member at
   // 0), and the ranking is read from the journal then — say when, or that it
   // hasn't been yet, above the chests (the user, Dec 21 2026: "no ranking
-  // points on Shadow Invasion?" while its run was live).
+  // points on Shadow Invasion?" while its run was live). A ranking read with
+  // none of the clan in it (a normal kingdom's groups list their top 1,000:
+  // CWB's Doomsday of Dec 20) says that instead.
   const epicRun = !hasScores && !merged && win.from && win.to && gameStandings?.run?.rankedAtEnd ? gameStandings.run : null;
   const awaitedNote = !epicRun ? '' : epicRun.live && epicRun.endsAt
     ? t("The game's ranking for this run is read when it ends, in {time}.", { time: timeLeftUntil(epicRun.endsAt) })
-    : t("The game's ranking for this run hasn't been read yet.");
+    : epicRun.fromJournal
+      ? t("None of the clan's members is in the game's ranking for this run.")
+      : t("The game's ranking for this run hasn't been read yet.");
 
   // An event without chests (Armageddon, Shadow Invasion) and no ranking from
   // the game for the window: nothing to list — say why, in one sentence.
