@@ -168,7 +168,7 @@ function renderLevelMilestones(root, box, clanId, data) {
         <li>${escapeHtml(t('A level-up is a new {guardsmen}, {monsters}, {specialists} or {engineers} tier (G5 → G6), a new crypt level (C25 → C30), or the Dragon passing the level its evolution stops at (D100 → D101, D150 → D151).', {
           guardsmen: tGame('Guardsmen'), monsters: tGame('Monsters'), specialists: tGame('Specialists'), engineers: tGame('Engineers'),
         }))}</li>
-        <li>${t('Levels come from each member’s research and city, read once a game day and at every scan for whoever’s might or hero level moved — so a finished research usually shows at the next scan.')}</li>
+        <li>${t('Levels come from each member’s research and city, read at every scan — so a finished research shows at the next scan.')}</li>
         <li>${escapeHtml(t('At most one message every {minutes} minutes: everything new since the last one goes in the next, one line per member. What doesn’t fit in one message waits for the next.', { minutes: limits.gapMinutes ?? 60 }))}</li>
         <li>${t('Each level-up is posted once. A level a member already had when we first read them is never posted.')}</li>
         <li>${t('Only the named group chat picked here — never the clan chat, the kingdom chat or a private chat. Saving never posts.')}</li>

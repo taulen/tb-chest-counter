@@ -43,11 +43,10 @@ one for what they bring.
 
 ## When it is seen
 
-Cities are read **once a game day** (the first scan after the 17:00 UTC reset)
-and, **every scan**, for whoever's might or hero level moved since their last
-read (`collectExtras` in [game-protocol-phase.ts](../src/scheduler/game-protocol-phase.ts)).
-Finished research raises might, so a new tier normally shows at the next scan
-after it; a Dragon evolution may only show at the next daily read.
+Every member's city is read **every scan** (since Dec 21 2026; before it once a
+game day plus whoever's might or hero level moved — `citiesToRead` in
+[game-protocol-phase.ts](../src/scheduler/game-protocol-phase.ts)), so a new
+tier, crypt level or Dragon evolution shows at the next scan after it.
 
 ## The rules (clans mute spammers)
 

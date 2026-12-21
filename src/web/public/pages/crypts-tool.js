@@ -222,7 +222,7 @@ function paintWho(root) {
     : `<strong class="cr-who-name">${esc(playerName(who.name))}</strong>`;
   const est = who.estimate;
   if (!est) {
-    el.innerHTML = `${name}<span class="cr-who-read">${esc(t('Not read from the game yet. It is read once a day.'))}</span>`;
+    el.innerHTML = `${name}<span class="cr-who-read">${esc(t('Not read from the game yet. It is read at every scan.'))}</span>`;
     return;
   }
   const state = sameValues(cr.values, cr.scan)
@@ -250,7 +250,7 @@ function paintHero(root) {
       </div>
       ${a ? `<div class="cr-hero-art">
         ${art(a.icon, 'cr-hero-art-icon')}
-        <div><strong>${esc(tGame(a.name))}</strong><span>${esc(t('Level {n}', { n: a.level }))} · ★${a.star}</span></div>
+        <div><strong>${esc(tGame(a.name))}</strong><span>${esc(t('Level {n}', { n: a.level }))} · ★${a.star}</span>${a.inLineup ? '' : `<small class="cr-hero-art-seen">${esc(t('last seen {date}', { date: String(a.lastSeen).slice(0, 10) }))}</small>`}</div>
       </div>` : ''}
     </div>`;
 }

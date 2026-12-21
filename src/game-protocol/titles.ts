@@ -10,7 +10,7 @@
  *                                   [20] TitleHistory: `[[titleId, count], …]`
  *                                        — how often each title was received
  *                                        (UserTitlePair), held or not
- *   601 city, once a game day        [21] Titles: `{titleId: [titleId,
+ *   601 city, every scan             [21] Titles: `{titleId: [titleId,
  *                                        eventId, assignedAt]}` (AtomTitleDyn:
  *                                        TitleId, EventId, TimeAssigned) — in
  *                                        every archived city reply too

@@ -8,8 +8,8 @@
  *
  * Where the levels come from: a member's tiers are their research
  * (member-tiers.ts); the Dragon is city field 26 in the daily city snapshot.
- * Cities are read once a game day plus, every scan, whoever's might or hero
- * level moved — so a finished research shows at the next scan.
+ * Every member's city is read every scan — so a finished research shows at
+ * the next scan.
  *
  * The rules, as for every message the scanner posts (clans mute spammers):
  *   - each member's milestone is posted ONCE, ever (level_milestones is

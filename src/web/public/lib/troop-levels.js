@@ -89,7 +89,7 @@ function gameRowHtml(levels, game) {
     ? `<select class="input citadel-level-select citadel-level-player" data-level-player aria-label="${esc(t('Whose levels'))}">${players.map((x) => `<option value="${x.playerId}"${x.playerId === p.playerId ? ' selected' : ''}>${esc(playerName(x.name) || t('Unknown player'))}</option>`).join('')}</select>`
     : `<strong class="citadel-level-who">${esc(playerName(p.name) || t('Unknown player'))}</strong>`;
   let state;
-  if (!p.levels) state = `<span class="muted-copy">${esc(t('Not read from the game yet. It is read once a day.'))}</span>`;
+  if (!p.levels) state = `<span class="muted-copy">${esc(t('Not read from the game yet. It is read at every scan.'))}</span>`;
   else if (fromGame(levels, game)) state = `<span class="citadel-level-from" title="${esc(p.readAt ?? '')}">✓ ${esc(t('From their research, read {when}', { when: formatRelativeTime(p.readAt) }))}</span>`;
   else state = `<button type="button" class="btn btn-sm" data-level-reset>↺ ${esc(t('Reset to my in-game levels'))}</button>`;
   return `<span class="citadel-level-game">${who}${state}</span>`;

@@ -560,10 +560,10 @@ Each capture also, every cycle:
   `game_city_status_history` row whenever it flips (v112); the profile, the
   public card and the Members list show it.
 
-Once per game day: every member's city (601: research + talents into
+Every scan, every member's city (601: research + talents into
 `game_player_techs`, with `game_player_tech_history` rows only on change;
 captains into `game_player_captains` (v108); buildings + the DRAGON (field 26,
-in the column named `hero` before that was known) into `game_city_snapshots`; ≤ 120 cities a cycle, **20 per 601 request** — the game
+in the column named `hero` before that was known) into `game_city_snapshots`, the game day's row holding its latest read; all members — the game caps a clan at 100, the scan at 120 (`citiesToRead`) — **20 per 601 request** — the game
 client itself asks for a clan's 19 objects in one — split back into
 single-city bodies by `splitCityReply`; a failed batch falls back to one
 request per city), and a gzipped raw copy of the

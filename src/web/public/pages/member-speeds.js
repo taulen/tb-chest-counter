@@ -151,7 +151,7 @@ export async function mountMemberSpeeds(root, memberId) {
     return;
   }
   if (!data.latest) {
-    el.innerHTML = noteCard(t("This member's city hasn't been read from the game yet. It is read once a day."));
+    el.innerHTML = noteCard(t("This member's city hasn't been read from the game yet. It is read at every scan."));
     return;
   }
   el.innerHTML = speedsHtml(data, stats?.latest ? stats : null);

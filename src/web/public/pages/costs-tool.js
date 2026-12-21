@@ -332,7 +332,7 @@ function meRowHtml() {
     ? `<select class="input ct-me-pick" data-ct="player" aria-label="${esc(t('Whose research'))}">${cs.players.map((p) => `<option value="${p.playerId}"${p.playerId === who.playerId ? ' selected' : ''}>${esc(playerName(p.name))}</option>`).join('')}</select>`
     : `<strong class="ct-me-name">${esc(playerName(who.name))}</strong>`;
   if (!cs.me) {
-    return `<div class="ct-me"><span class="ct-me-label">${esc(t('Your research'))}</span>${name}<span class="ct-me-read">${esc(t("Not read from the game yet. It is read once a day."))}</span></div>`;
+    return `<div class="ct-me"><span class="ct-me-label">${esc(t('Your research'))}</span>${name}<span class="ct-me-read">${esc(t("Not read from the game yet. It is read at every scan."))}</span></div>`;
   }
   // Same place either way: the button takes the note's spot, nothing jumps.
   const state = movedFromGame()

@@ -3,8 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CITY_PARSERS = exports.WrongClanLoginError = void 0;
+exports.CITY_PARSERS = exports.MAX_CITIES_PER_CYCLE = exports.WrongClanLoginError = void 0;
 exports.runGameProtocolCapture = runGameProtocolCapture;
+exports.citiesToRead = citiesToRead;
 exports.collectCaptureExtras = collectCaptureExtras;
 /**
  * Game protocol capture — the first half of every clan's scan.
@@ -173,10 +174,21 @@ async function runGameProtocolCapture(clanId, opts) {
         return { ok: false, error, loggedOut: err instanceof client_js_1.SessionLoggedOutError, needsReauth };
     }
 }
-/** Cities per cycle: a big clan's daily research pass spreads over a couple of cycles. */
-const MAX_CITIES_PER_CYCLE = 120;
+/** Cities per scan, a bound only: the game caps a clan at 100 members, so every scan reads them all. */
+exports.MAX_CITIES_PER_CYCLE = 120;
 /** Game days of raw city replies kept (game_raw_snapshots kind 'city'). */
 const RAW_CITY_DAYS = 60;
+/**
+ * Whose city a scan reads: every member with a city, every scan (Dec 21 2026,
+ * user: "it should read when it scans"). The artifacts a captain wears are in
+ * the city data only while he is in the line-up — a Crypt captain often just
+ * for the crypts he explores — so reading once a game day (plus whoever's
+ * might or hero level moved) missed a member's Torch of Olympus going 59 → 60
+ * for a week.
+ */
+function citiesToRead(players, max = exports.MAX_CITIES_PER_CYCLE) {
+    return players.filter((p) => p.cityId !== null).slice(0, max);
+}
 /** Cities (or clan objects) per 601 request; the game client itself asks for 19 in one. */
 const CITY_BATCH = 20;
 /**
@@ -781,21 +793,12 @@ async function collectExtras(clanId, d, clanFrame) {
         parts.push(`archive re-read failed: ${String(err)}`);
     }
     try {
-        // Every member once a game day, plus — every scan — anyone whose might or
-        // hero level moved since their city was last read, so a finished research
-        // or talent is dated to the scan that saw it (history keeps every change).
-        const done = (0, game_protocol_repo_js_1.citySnapshotPlayers)(clanId, d.gameDate);
-        const changedSince = (0, game_protocol_repo_js_1.cityChangedSinceRead)(clanId, d.gameDate);
-        // Also anyone with no captains stored yet: a one-time backfill so the
-        // Captains tab fills on the next scan instead of after the next reset.
-        const withCaptains = (0, game_protocol_repo_js_1.playersWithCaptains)(clanId);
+        // Every member's city, every scan (citiesToRead): research, captains and
+        // the line-up's artifacts as they are now, each change dated to the scan
+        // that saw it (history keeps every change).
         // The clan's research (read earlier this scan) counts in every member's speeds.
         const clanLevels = (0, game_clan_repo_js_1.getClanTechs)(clanId).levels;
-        const todo = d.record.members
-            .map((m) => d.byId.get(m.playerId))
-            .filter((p) => !!p && p.cityId !== null
-            && (!done.has(p.playerId) || changedSince.has(p.playerId) || !withCaptains.has(p.playerId)))
-            .slice(0, MAX_CITIES_PER_CYCLE);
+        const todo = citiesToRead(d.record.members.map((m) => d.byId.get(m.playerId)).filter((p) => !!p));
         let changed = 0;
         let failed = 0;
         let requests = 0;

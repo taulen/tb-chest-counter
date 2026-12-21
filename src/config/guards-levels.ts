@@ -13,7 +13,7 @@ export const GUARDS_MAX_LEVEL = 9;
 
 /**
  * Game days since the member's research was last read before the level is
- * shown as old. Every member's city is read once a game day, so a week without
+ * shown as old. Every member's city is read every scan, so a week without
  * a read means the game stopped returning it (they left, or the reads fail) —
  * the level may have moved on since.
  */

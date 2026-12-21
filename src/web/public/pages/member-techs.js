@@ -72,7 +72,7 @@ export async function mountMemberTechs(root, memberId, kind, tiers) {
     return;
   }
   if (!techs?.linked || !techs.readAt) {
-    el.innerHTML = noteCard(t("This member's research hasn't been read from the game yet. It is read once a day."));
+    el.innerHTML = noteCard(t("This member's research hasn't been read from the game yet. It is read at every scan."));
     return;
   }
   render(el, kind, trees, techs, tiers);

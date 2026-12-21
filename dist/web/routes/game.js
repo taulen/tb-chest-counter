@@ -332,8 +332,8 @@ function createGameRouter() {
         // level plate, its level / XP and what it wears — all city field 9's
         // entry id 1 (level / XP stored since Nov 2026; the player record's hero
         // level until then). NOT city field 26: that is the dragon. The player
-        // record is read every scan, the city once a day: its level is the
-        // fresher one, and the entry's XP only counts while it is at that level.
+        // record and the city are both read every scan; the record's level is
+        // the one shown, and the entry's XP only counts while it is at that level.
         const player = (0, game_profile_repo_js_1.getGamePlayer)(clanId, playerId);
         const heroEntry = (0, game_profile_repo_js_1.getPlayerHeroEntry)(clanId, playerId);
         const heroLevel = player?.heroLevel ?? heroEntry?.level ?? null;
