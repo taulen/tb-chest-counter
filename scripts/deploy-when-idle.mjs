@@ -197,7 +197,8 @@ export function describeFingerprint(fingerprint, { tip = mainTip(), cache = new 
     const yours = commitFingerprint(head, cache) === fingerprint ? 'your HEAD\'s code'
       : isAncestor(head, oldest) ? `includes your HEAD ${short(head)}`
         : `does NOT include your HEAD ${short(head)}`;
-    return `${fingerprint} = commit ${short(newest)} "${subject(newest)}" — ${yours}`;
+    const since = oldest === newest ? '' : ` (same shipped code since ${short(oldest)} "${subject(oldest)}")`;
+    return `${fingerprint} = commit ${short(newest)} "${subject(newest)}"${since} — ${yours}`;
   } catch (err) {
     return `${fingerprint} (no commit found: ${String(err?.message ?? err).split('\n')[0]})`;
   }
