@@ -6,7 +6,13 @@
 //
 //   node scripts/deploy-when-idle.mjs            wait for idle, deploy, confirm
 //   node scripts/deploy-when-idle.mjs --check    print the verdict, deploy nothing
+//   node scripts/deploy-when-idle.mjs --live     which commit prod runs, deploy nothing
 //   node scripts/deploy-when-idle.mjs --max-wait 120   give up after 120 min (default 90)
+//
+// The build id prod shows (/api/health, the site footer's "build 308bfe6") is
+// NOT a git commit: Portainer builds without .git, so the Dockerfile hashes the
+// shipped code instead (BUILD_FINGERPRINT). This script recomputes that hash
+// for main's recent commits and names the commit prod runs.
 //
 // A redeploy restarts the container, and a restart mid-scan loses the cycle:
 // every Open click has already claimed its chest in-game. Waiting on one scan
@@ -27,6 +33,7 @@
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -91,6 +98,111 @@ function assertPushed() {
   if (/\[ahead \d+/.test(status)) throw new Error(`Local commits are not pushed (${status.trim()}). Push first.`);
 }
 
+// ── Build fingerprint → commit ────────────────────────────────────────────
+//
+// The Dockerfile's step, which this must reproduce byte for byte:
+//   find dist src/web/public -type f \( -name '*.js' -o -name '*.json'
+//     -o -name '*.html' -o -name '*.css' \) | sort | xargs sha256sum
+//     | sha256sum | cut -c1-7
+// on Portainer's Linux checkout: the committed files as git stores them (no
+// .gitattributes, so no CRLF), sorted bytewise (the image's POSIX locale).
+
+const FINGERPRINT_ROOTS = ['dist', 'src/web/public'];
+const FINGERPRINTED = /\.(js|json|html|css)$/;
+/** How far back main is searched for the commit a fingerprint belongs to. */
+const LIVE_SEARCH_DEPTH = 40;
+
+/**
+ * The Dockerfile's BUILD_FINGERPRINT from [path, sha256 hex] of every file
+ * under the fingerprint roots. Files of other types are ignored, as find does.
+ */
+export function fingerprintFromHashes(entries) {
+  const lines = entries
+    .filter(([p]) => FINGERPRINTED.test(p))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([p, sha]) => `${sha}  ${p}\n`)
+    .join('');
+  return createHash('sha256').update(lines).digest('hex').slice(0, 7);
+}
+
+function git(args, input) {
+  return execFileSync('git', args, { cwd: ROOT, input, maxBuffer: 512 * 1024 * 1024 });
+}
+
+/** sha256 of each blob not yet in `cache`, read in one `git cat-file --batch`. */
+function hashBlobs(ids, cache) {
+  const missing = [...new Set(ids.filter((id) => !cache.has(id)))];
+  if (missing.length === 0) return;
+  const out = git(['cat-file', '--batch'], `${missing.join('\n')}\n`);
+  let off = 0;
+  for (const id of missing) {
+    const nl = out.indexOf(10, off);
+    const [, type, size] = out.subarray(off, nl).toString('utf8').split(' ');
+    if (type !== 'blob') throw new Error(`git cat-file: ${id} is ${type}`);
+    const end = nl + 1 + Number(size);
+    cache.set(id, createHash('sha256').update(out.subarray(nl + 1, end)).digest('hex'));
+    off = end + 1;
+  }
+}
+
+/** The fingerprint a Docker build of `rev` gets. `cache` (blob id → sha256) spares re-reading unchanged files. */
+export function commitFingerprint(rev, cache = new Map()) {
+  const files = git(['ls-tree', '-r', '-z', rev, '--', ...FINGERPRINT_ROOTS]).toString('utf8')
+    .split('\0')
+    .filter(Boolean)
+    .map((line) => {
+      const tab = line.indexOf('\t');
+      const [mode, type, id] = line.slice(0, tab).split(' ');
+      return { mode, type, id, path: line.slice(tab + 1) };
+    })
+    // find -type f: regular files only, no symlinks or submodules.
+    .filter((f) => f.type === 'blob' && (f.mode === '100644' || f.mode === '100755') && FINGERPRINTED.test(f.path));
+  hashBlobs(files.map((f) => f.id), cache);
+  return fingerprintFromHashes(files.map((f) => [f.path, cache.get(f.id)]));
+}
+
+const short = (rev) => git(['rev-parse', '--short', rev]).toString('utf8').trim();
+const subject = (rev) => git(['log', '-1', '--format=%s', rev]).toString('utf8').trim();
+const isAncestor = (a, b) => {
+  try { git(['merge-base', '--is-ancestor', a, b]); return true; } catch { return false; }
+};
+
+/** origin/main as GitHub has it now (what Portainer builds); local HEAD if the fetch fails. */
+function mainTip() {
+  try {
+    git(['fetch', '-q', 'origin', 'main']);
+    return git(['rev-parse', 'origin/main']).toString('utf8').trim();
+  } catch {
+    return git(['rev-parse', 'HEAD']).toString('utf8').trim();
+  }
+}
+
+/**
+ * Which commit of main a build fingerprint is, said in one line, with whether
+ * it holds this checkout's HEAD. Commits that change no shipped file (docs,
+ * tests, scripts) share their parent's fingerprint; the newest is named.
+ */
+export function describeFingerprint(fingerprint, { tip = mainTip(), cache = new Map() } = {}) {
+  if (!fingerprint) return 'no fingerprint';
+  try {
+    const revs = git(['rev-list', `--max-count=${LIVE_SEARCH_DEPTH}`, tip]).toString('utf8').trim().split('\n');
+    let newest = null;
+    let oldest = null;
+    for (const rev of revs) {
+      const hit = commitFingerprint(rev, cache) === fingerprint;
+      if (hit) { newest ??= rev; oldest = rev; } else if (newest) break;
+    }
+    if (!newest) return `${fingerprint} = none of main's last ${LIVE_SEARCH_DEPTH} commits (code not on main?)`;
+    const head = git(['rev-parse', 'HEAD']).toString('utf8').trim();
+    const yours = commitFingerprint(head, cache) === fingerprint ? 'your HEAD\'s code'
+      : isAncestor(head, oldest) ? `includes your HEAD ${short(head)}`
+        : `does NOT include your HEAD ${short(head)}`;
+    return `${fingerprint} = commit ${short(newest)} "${subject(newest)}" — ${yours}`;
+  } catch (err) {
+    return `${fingerprint} (no commit found: ${String(err?.message ?? err).split('\n')[0]})`;
+  }
+}
+
 const stamp = () => new Date().toISOString().slice(11, 19);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -107,7 +219,18 @@ async function main() {
     return v.ok ? 0 : 1;
   }
 
+  if (args.includes('--live')) {
+    const health = await readHealth(site);
+    if (!health?.fingerprint) { console.log("prod's /api/health did not answer with a build fingerprint"); return 1; }
+    console.log(`prod runs build ${describeFingerprint(health.fingerprint)} (built ${health.builtAt})`);
+    return 0;
+  }
+
   assertPushed();
+  // One blob cache for every lookup below: each reads main's recent commits.
+  const cache = new Map();
+  const live = await readHealth(site);
+  if (live?.fingerprint) console.log(`[${stamp()}] prod runs ${describeFingerprint(live.fingerprint, { cache })}`);
   const deadline = Date.now() + maxWaitMs;
   let lastReason = '';
   let before = null;
@@ -127,20 +250,36 @@ async function main() {
     await sleep(POLL_MS);
   }
 
+  // What Portainer is about to build: main as it is now, after the wait.
+  // Reporting only: a git hiccup here must never stop the deploy.
+  const tip = mainTip();
+  let expected = null;
+  try { expected = commitFingerprint(tip, cache); } catch { /* the build is still confirmed by its change */ }
+  // A push that changes no shipped file (docs, tests, scripts) rebuilds to the
+  // same fingerprint, so there is no new build to wait for.
+  const sameCode = before.fingerprint === expected;
+  if (sameCode) console.log(`[${stamp()}] main ${short(tip)} ships the same code as prod (${expected}): no new build to wait for`);
+
   const res = await fetch(webhook, { method: 'POST', signal: AbortSignal.timeout(30_000) });
   console.log(`[${stamp()}] webhook: HTTP ${res.status}`);
   if (res.status !== 204 && res.status !== 200) return 4;
+  if (sameCode) {
+    console.log(`[${stamp()}] no code change to confirm: prod keeps build ${expected}`);
+    return 0;
+  }
 
   const buildDeadline = Date.now() + BUILD_WAIT_MS;
   while (Date.now() < buildDeadline) {
     await sleep(10_000);
     const now = await readHealth(site);
     if (now && now.fingerprint && now.fingerprint !== before.fingerprint) {
-      console.log(`[${stamp()}] new build live: ${now.builtAt} (${now.fingerprint})`);
+      // Named against main as it is NOW: a push that landed during the wait
+      // is what Portainer built.
+      console.log(`[${stamp()}] new build live (built ${now.builtAt}): ${describeFingerprint(now.fingerprint, { cache })}`);
       return 0;
     }
   }
-  console.log(`[${stamp()}] webhook accepted, but the build fingerprint has not changed after ${BUILD_WAIT_MS / 60_000} min. Check Portainer.`);
+  console.log(`[${stamp()}] webhook accepted, but the build fingerprint has not changed after ${BUILD_WAIT_MS / 60_000} min (expected ${expected} for ${short(tip)}). Check Portainer.`);
   return 5;
 }
 
