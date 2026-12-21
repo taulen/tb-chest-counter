@@ -87,6 +87,9 @@ const watch_js_1 = require("../../game-patch/watch.js");
 const client_version_js_1 = require("../../game-patch/client-version.js");
 const static_data_js_1 = require("../../game-protocol/static-data.js");
 const leaderboard_handler_js_1 = require("./leaderboard-handler.js");
+const performance_js_1 = require("../../data/performance.js");
+/** The member profile's Consistency card: at most this many game days, ending today. */
+const CONSISTENCY_SPAN_DAYS = 90;
 function createPreImportBackup() {
     const dbPath = path_1.default.resolve(process.env.DB_PATH || './data/tb-chests.db');
     const backupDir = path_1.default.resolve('data', 'backups');
@@ -603,17 +606,24 @@ function createApiRouter(scanLoop) {
         // Ninety game days of the member's own daily figures, for the consistency
         // card. Always this span regardless of the page's timeframe: the question
         // it answers is "am I improving against MYSELF", which needs a fixed
-        // baseline rather than one that moves with the selector.
-        const seriesTo = (0, game_day_js_1.currentGameDate)((0, index_js_1.loadConfig)().gameDayRolloverUtcHour);
+        // baseline rather than one that moves with the selector. It starts no
+        // earlier than the member's first day in the clan: the days before they
+        // joined counted as empty days, so a member here 38 days read "37 of 90",
+        // and their median day was 0, which hid the last-7-days verdict.
+        const rolloverHour = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
+        const seriesTo = (0, game_day_js_1.currentGameDate)(rolloverHour);
         const seriesFromDate = new Date(`${seriesTo}T00:00:00Z`);
-        seriesFromDate.setUTCDate(seriesFromDate.getUTCDate() - 89);
-        const seriesFrom = seriesFromDate.toISOString().slice(0, 10);
+        seriesFromDate.setUTCDate(seriesFromDate.getUTCDate() - (CONSISTENCY_SPAN_DAYS - 1));
+        const tenureStart = (0, performance_js_1.memberTenureStart)(clanId, member.id, rolloverHour);
+        const spanFrom = seriesFromDate.toISOString().slice(0, 10);
+        const seriesFrom = tenureStart && tenureStart > spanFrom && tenureStart <= seriesTo ? tenureStart : spanFrom;
         const dailySeries = chestSummaryRepo.getMemberDailySeries(clanId, member.id, seriesFrom, seriesTo);
         const sourceMix = chestRepo.getMemberSourceMix(member.id, clanId, from ? new Date(from).getTime() : undefined, to ? new Date(to).getTime() : undefined);
         res.json({
             ...member, stats, rank, totalRanked, neighbours, progress,
             singleDayBadges, triumphalStats,
-            dailySeries, seriesFrom, seriesTo, sourceMix,
+            // seriesSinceJoin: the card starts at their first day here, not the full span.
+            dailySeries, seriesFrom, seriesTo, seriesSinceJoin: seriesFrom !== spanFrom, sourceMix,
             // Time out of the clan before the current stint: the profile judges a
             // partway joiner on their own goal, as the board does (data/goal-away.ts).
             away: (0, goal_away_js_1.getGoalAwaySpan)(clanId, member.id),

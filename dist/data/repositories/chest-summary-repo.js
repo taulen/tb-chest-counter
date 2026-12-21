@@ -33,6 +33,7 @@ exports.getConcentration = getConcentration;
 exports.getMemberDailySeries = getMemberDailySeries;
 exports.getClanDataStartDay = getClanDataStartDay;
 exports.getMemberFirstChestDays = getMemberFirstChestDays;
+exports.getMemberFirstChestDay = getMemberFirstChestDay;
 exports.getClanDailyEarnedPoints = getClanDailyEarnedPoints;
 exports.resetSummaryStateForTests = resetSummaryStateForTests;
 exports.verifyClanSummary = verifyClanSummary;
@@ -497,6 +498,12 @@ function getMemberFirstChestDays(clanId) {
     ensureFresh(clanId);
     const rows = (0, database_js_1.getDb)().prepare('SELECT member_id AS memberId, MIN(game_day) AS d FROM chest_daily_summary WHERE clan_id = ? GROUP BY member_id').all(clanId);
     return new Map(rows.map((r) => [r.memberId, r.d]));
+}
+/** One member's first game day with a chest, or null when they have none. */
+function getMemberFirstChestDay(clanId, memberId) {
+    ensureFresh(clanId);
+    const row = (0, database_js_1.getDb)().prepare('SELECT MIN(game_day) AS d FROM chest_daily_summary WHERE clan_id = ? AND member_id = ?').get(clanId, memberId);
+    return row?.d ?? null;
 }
 /**
  * Every member's earned points per game day in [fromDay, toDay] — clan rewards

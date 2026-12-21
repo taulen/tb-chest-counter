@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.memberTenureStart = memberTenureStart;
 exports.getPerformanceReport = getPerformanceReport;
 /**
  * The Performance page's report: every active member scored against what the
@@ -125,6 +126,26 @@ function activeMembers(clanId, rollover, today) {
             tenureStart: minDay(seenDay, firstChest.get(r.id), firstSnapshot.get(r.id)) ?? today,
         };
     });
+}
+/**
+ * One member's first game day in the clan, by the same rule as activeMembers:
+ * the earliest of first seen, first chest and first snapshot (a player merge
+ * repoints the merged-away row's chests and snapshots, which reach back past
+ * the surviving row's first_seen). Null for a member id the clan doesn't have.
+ */
+function memberTenureStart(clanId, memberId, rollover) {
+    const db = (0, database_js_1.getDb)();
+    const row = db.prepare('SELECT first_seen AS firstSeen FROM members WHERE clan_id = ? AND id = ?')
+        .get(clanId, memberId);
+    if (!row)
+        return null;
+    const seenMs = Date.parse(row.firstSeen);
+    const seenDay = Number.isNaN(seenMs) ? null : (0, game_day_js_1.gameDateFor)(seenMs, rollover);
+    const snap = db.prepare(`
+    SELECT MIN(game_date) AS d FROM member_snapshots
+    WHERE clan_id = ? AND member_id = ? AND game_date != ''
+  `).get(clanId, memberId);
+    return minDay(seenDay, (0, chest_summary_repo_js_1.getMemberFirstChestDay)(clanId, memberId), snap?.d);
 }
 function levelOn(est, day) {
     return est ? (0, performance_score_js_1.guardsLevelOn)(day, est.level, est.levelUps) : null;

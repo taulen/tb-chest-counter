@@ -67,6 +67,10 @@ import {
   resolveWeeklyGoal,
   buildLeaderboardFaq,
 } from './leaderboard-handler.js';
+import { memberTenureStart } from '../../data/performance.js';
+
+/** The member profile's Consistency card: at most this many game days, ending today. */
+const CONSISTENCY_SPAN_DAYS = 90;
 
 function createPreImportBackup(): string {
   const dbPath = path.resolve(process.env.DB_PATH || './data/tb-chests.db');
@@ -634,11 +638,17 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
     // Ninety game days of the member's own daily figures, for the consistency
     // card. Always this span regardless of the page's timeframe: the question
     // it answers is "am I improving against MYSELF", which needs a fixed
-    // baseline rather than one that moves with the selector.
-    const seriesTo = currentGameDate(loadConfig().gameDayRolloverUtcHour);
+    // baseline rather than one that moves with the selector. It starts no
+    // earlier than the member's first day in the clan: the days before they
+    // joined counted as empty days, so a member here 38 days read "37 of 90",
+    // and their median day was 0, which hid the last-7-days verdict.
+    const rolloverHour = loadConfig().gameDayRolloverUtcHour;
+    const seriesTo = currentGameDate(rolloverHour);
     const seriesFromDate = new Date(`${seriesTo}T00:00:00Z`);
-    seriesFromDate.setUTCDate(seriesFromDate.getUTCDate() - 89);
-    const seriesFrom = seriesFromDate.toISOString().slice(0, 10);
+    seriesFromDate.setUTCDate(seriesFromDate.getUTCDate() - (CONSISTENCY_SPAN_DAYS - 1));
+    const tenureStart = memberTenureStart(clanId, member.id, rolloverHour);
+    const spanFrom = seriesFromDate.toISOString().slice(0, 10);
+    const seriesFrom = tenureStart && tenureStart > spanFrom && tenureStart <= seriesTo ? tenureStart : spanFrom;
     const dailySeries = chestSummaryRepo.getMemberDailySeries(
       clanId, member.id, seriesFrom, seriesTo,
     );
@@ -652,7 +662,8 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
     res.json({
       ...member, stats, rank, totalRanked, neighbours, progress,
       singleDayBadges, triumphalStats,
-      dailySeries, seriesFrom, seriesTo, sourceMix,
+      // seriesSinceJoin: the card starts at their first day here, not the full span.
+      dailySeries, seriesFrom, seriesTo, seriesSinceJoin: seriesFrom !== spanFrom, sourceMix,
       // Time out of the clan before the current stint: the profile judges a
       // partway joiner on their own goal, as the board does (data/goal-away.ts).
       away: getGoalAwaySpan(clanId, member.id),

@@ -1130,7 +1130,9 @@ function memberConsistencyHtml(data) {
     <div class="card">
       <div class="card-header">
         <h2>${t('Consistency')}</h2>
-        <span class="card-header-hint">${tn(series.length, 'Last {n} game days, whatever the timeframe above', 'Last {n} game days, whatever the timeframe above', { n: series.length })}</span>
+        <span class="card-header-hint">${data.seriesSinceJoin
+          ? tn(series.length, '{n} game day since first seen ({date}), whatever the timeframe above', '{n} game days since first seen ({date}), whatever the timeframe above', { n: series.length, date: esc(data.seriesFrom.replace(/-/g, '/')) })
+          : tn(series.length, 'Last {n} game days, whatever the timeframe above', 'Last {n} game days, whatever the timeframe above', { n: series.length })}</span>
       </div>
       <div class="card-body card-body-padded">
         <div class="stats-grid consistency-stats">

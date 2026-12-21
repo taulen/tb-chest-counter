@@ -49,6 +49,7 @@ import { getEventDef } from '../config/event-catalog.js';
 import {
   getClanDailyEarnedPoints,
   getClanDataStartDay,
+  getMemberFirstChestDay,
   getMemberFirstChestDays,
 } from './repositories/chest-summary-repo.js';
 import { ancientTierOn, getGuardsLevels, type MemberGuards } from './repositories/guards-repo.js';
@@ -206,6 +207,26 @@ function activeMembers(clanId: number, rollover: number, today: string): MemberB
       tenureStart: minDay(seenDay, firstChest.get(r.id), firstSnapshot.get(r.id)) ?? today,
     };
   });
+}
+
+/**
+ * One member's first game day in the clan, by the same rule as activeMembers:
+ * the earliest of first seen, first chest and first snapshot (a player merge
+ * repoints the merged-away row's chests and snapshots, which reach back past
+ * the surviving row's first_seen). Null for a member id the clan doesn't have.
+ */
+export function memberTenureStart(clanId: number, memberId: number, rollover: number): string | null {
+  const db = getDb();
+  const row = db.prepare('SELECT first_seen AS firstSeen FROM members WHERE clan_id = ? AND id = ?')
+    .get(clanId, memberId) as { firstSeen: string } | undefined;
+  if (!row) return null;
+  const seenMs = Date.parse(row.firstSeen);
+  const seenDay = Number.isNaN(seenMs) ? null : gameDateFor(seenMs, rollover);
+  const snap = db.prepare(`
+    SELECT MIN(game_date) AS d FROM member_snapshots
+    WHERE clan_id = ? AND member_id = ? AND game_date != ''
+  `).get(clanId, memberId) as { d: string | null } | undefined;
+  return minDay(seenDay, getMemberFirstChestDay(clanId, memberId), snap?.d);
 }
 
 function levelOn(est: MemberGuards | undefined, day: string): number | null {

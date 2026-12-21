@@ -2466,6 +2466,7 @@ export const ui = {
   "{day}: {points} pts": "{day} : {points} pts",
   "Consistency": "Régularité",
   "Last {n} game days, whatever the timeframe above": { one: "Dernier jour de jeu ({n}), quelle que soit la période ci-dessus", other: "{n} derniers jours de jeu, quelle que soit la période ci-dessus" },
+  "{n} game days since first seen ({date}), whatever the timeframe above": { one: "{n} jour de jeu depuis la première fois vu ({date}), quelle que soit la période ci-dessus", other: "{n} jours de jeu depuis la première fois vu ({date}), quelle que soit la période ci-dessus" },
   "Days active": "Jours actifs",
   "of {count}": "sur {count}",
   "Current streak": "Série en cours",

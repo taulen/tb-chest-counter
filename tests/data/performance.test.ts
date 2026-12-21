@@ -15,7 +15,7 @@ vi.mock('../../src/data/repositories/guards-repo.js', async (importOriginal) => 
 }));
 
 import { getDb } from '../../src/data/database.js';
-import { getPerformanceReport } from '../../src/data/performance.js';
+import { getPerformanceReport, memberTenureStart } from '../../src/data/performance.js';
 import { writeGoalStep } from '../../src/data/goal-history.js';
 import { saveEventRead, saveEventRun, saveEventStandings } from '../../src/data/repositories/game-event-repo.js';
 import { makeTestDb } from '../helpers/test-db.js';
@@ -139,6 +139,14 @@ describe('performance report', () => {
     expect(row?.signals.goalHits).toMatchObject({ units: 4, hits: 4 });
     expect(r.tooNew.map((m) => m.memberId)).toContain(newbie);
     expect(r.members.some((m) => m.memberId === newbie)).toBe(false);
+
+    // The profile's Consistency card starts at the same day for one member.
+    expect(memberTenureStart(CLAN, renamed, ROLLOVER)).toBe('2026-09-02');
+    // First seen before the 17:00 rollover is the game day before.
+    const early = member('Early', '2026-10-30T09:00:00Z');
+    expect(memberTenureStart(CLAN, early, ROLLOVER)).toBe('2026-10-29');
+    expect(memberTenureStart(CLAN, newbie, ROLLOVER)).toBe('2026-10-30');
+    expect(memberTenureStart(CLAN, 99_999, ROLLOVER)).toBeNull();
   });
 
   it('never holds a member to a week they joined part-way through', async () => {

@@ -625,6 +625,15 @@ export function getMemberFirstChestDays(clanId: number): Map<number, string> {
   return new Map(rows.map((r) => [r.memberId, r.d]));
 }
 
+/** One member's first game day with a chest, or null when they have none. */
+export function getMemberFirstChestDay(clanId: number, memberId: number): string | null {
+  ensureFresh(clanId);
+  const row = getDb().prepare(
+    'SELECT MIN(game_day) AS d FROM chest_daily_summary WHERE clan_id = ? AND member_id = ?',
+  ).get(clanId, memberId) as { d: string | null } | undefined;
+  return row?.d ?? null;
+}
+
 /**
  * Every member's earned points per game day in [fromDay, toDay] — clan rewards
  * left out, as on the Leaderboard. Days with no chests have no row.
