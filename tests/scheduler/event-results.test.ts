@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { getDb } from '../../src/data/database.js';
-import { readJournalAnnouncements, resetAnnouncementReaderForTests } from '../../src/scheduler/clan-announcements.js';
+import {
+  CHECK_EVERY_MS, RESULT_LOOKBACK_DAYS, RESULT_LOOKBACK_EVERY_MS, readJournalAnnouncements, resetAnnouncementReaderForTests,
+} from '../../src/scheduler/clan-announcements.js';
 import { readEventResult } from '../../src/scheduler/event-results.js';
 import { getEventResults } from '../../src/data/repositories/event-result-repo.js';
 import { getEventStandings } from '../../src/data/repositories/game-event-repo.js';
@@ -148,7 +150,7 @@ describe('reading results in the journal sweep', () => {
     const r = await readJournalAnnouncements(1, GOOD, {
       now: NOW, open: fakeJournal(() => journal, { [item(4)]: hellforgeItem() }, calls),
     });
-    expect(r.note).toBe('tournament results: 1 read');
+    expect(r.note).toBe('tournament results: 1 read, 1 of runs the scans never saw (1007/15)');
     expect(calls.filter(([m]) => m === JOURNAL_METHOD.items)).toEqual([[JOURNAL_METHOD.items, [id(4), [item(4)]]]]);
 
     // The standings: the result's points, ranked among the clan; who didn't play has no rank.
@@ -176,10 +178,44 @@ describe('reading results in the journal sweep', () => {
 
   it('counts an item it can’t read, keeps the zeros, and tries again on the next sweep', async () => {
     const journal = [resultEntry(4, END + 53, 1007, 19)];
-    const r = await readJournalAnnouncements(1, GOOD, { now: NOW, open: fakeJournal(() => journal, {}, []) });
-    expect(r.note).toBe('tournament results: 1 unreadable');
+    const items: Record<string, Buffer> = {};
+    const r = await readJournalAnnouncements(1, GOOD, { now: NOW, open: fakeJournal(() => journal, items, []) });
+    expect(r.note).toBe('tournament results: 1 unreadable (1007/19)');
     expect(getEventResults(1, { eventType: 1007, run: 19, occurrence: 99 })).toBeNull();
     expect(getEventStandings(1, { eventType: 1007, run: 19, occurrence: 99 }).every((s) => s.points === 0)).toBe(true);
+
+    // The item is there now. The stop cursor sits on the entry, but the run
+    // still has no result: the next sweep pages back to its end and reads it
+    // (until Dec 21 2026 the cursor alone had passed it for good).
+    items[item(4)] = hellforgeItem();
+    const again = await readJournalAnnouncements(1, GOOD, { now: NOW + CHECK_EVERY_MS, open: fakeJournal(() => journal, items, []) });
+    expect(again.note).toBe('tournament results: 1 read');
+    expect(getEventResults(1, { eventType: 1007, run: 19, occurrence: 99 })?.lines.get(DRAGONFLY)?.place).toBe(31);
+  });
+
+  it('pages back for a missing result at most every half hour, and only for a few days after its run', async () => {
+    const LONG = token(NOW_S + 10 * 86_400);
+    const journal = [resultEntry(4, END + 53, 1007, 19)];
+    const fetches = async (now: number): Promise<number> => {
+      const calls: Array<[number, Wire[]]> = [];
+      await readJournalAnnouncements(1, LONG, { now, open: fakeJournal(() => journal, {}, calls) });
+      return calls.filter(([m]) => m === JOURNAL_METHOD.items).length;
+    };
+    expect(await fetches(NOW)).toBe(1); // the first sweep: no item
+    expect(await fetches(NOW + CHECK_EVERY_MS)).toBe(1); // paged back: still none
+    expect(await fetches(NOW + 2 * CHECK_EVERY_MS)).toBe(0); // within the half hour: stops at the cursor
+    expect(await fetches(NOW + CHECK_EVERY_MS + RESULT_LOOKBACK_EVERY_MS)).toBe(1);
+    expect(await fetches((END + RESULT_LOOKBACK_DAYS * 86_400 + 60) * 1000)).toBe(0); // given up
+  });
+
+  it('never pages back for a run whose Clan members tab had points, or one still running', async () => {
+    getDb().prepare('UPDATE game_event_runs SET ends_at = ? WHERE event_type = 1007').run(NOW_S + 3_600);
+    const journal = [resultEntry(3, END - 3_600 + 3, 1015, 67)];
+    await readJournalAnnouncements(1, GOOD, { now: NOW, open: fakeJournal(() => journal, {}, []) });
+    const calls: Array<[number, Wire[]]> = [];
+    await readJournalAnnouncements(1, GOOD, { now: NOW + CHECK_EVERY_MS, open: fakeJournal(() => journal, {}, calls) });
+    // One page, stopped at the cursor: War Tools had points, Hellforge hasn't ended.
+    expect(calls.map(([m]) => m)).toEqual([JOURNAL_METHOD.page]);
   });
 });
 
@@ -207,7 +243,9 @@ describe('/api/game/events/standings for a run read from the journal', () => {
     const r = await request(app).get('/api/game/events/standings?type=1007&run=19&occurrence=99')
       .set('Accept', 'application/json').set('Cookie', cookie);
     expect(r.status).toBe(200);
-    expect(r.body.run).toMatchObject({ fromJournal: true, previousRun: { startsAt: new Date((END - 6 * 86_400) * 1000).toISOString() } });
+    expect(r.body.run).toMatchObject({
+      fromJournal: true, rankedAtEnd: true, previousRun: { startsAt: new Date((END - 6 * 86_400) * 1000).toISOString() },
+    });
     expect(r.body.standings.map((s: Record<string, unknown>) => [s.rank, s.points, s.place, s.of, s.previousRunPoints, s.previousPoints])).toEqual([
       [1, 24_763_113, 31, 384, 27_514_570, null],
       [2, 19_475_177, 40, 384, null, null], // not in the run before

@@ -25,6 +25,9 @@ import { decodeJournalValues, type Wire } from './codec.js';
 
 export const USER_RESULT_ENTRY = 'global_tournament_user_result';
 
+/** The epic events' type (Doomsday, Hellforge, Armageddon, Shadow Invasion, Arachne's Swarm): their points are only here. */
+export const EPIC_EVENT_TYPE = 1007;
+
 /**
  * The most rows the game lists for one group. A normal kingdom's epic events
  * are leagues by strength (divisions 9, 10, 12…), each split into groups of

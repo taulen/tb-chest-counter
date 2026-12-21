@@ -2096,6 +2096,8 @@ export const ui = {
   "none": "нет",
   "Every active member sent all of theirs.": "Все активные участники отправили всё.",
   "No ranking from the game for this run: an epic event's ranking is read from the game when it ends.": "Для этого забега нет рейтинга из игры: рейтинг эпического события читается из игры после его окончания.",
+  "The game's ranking for this run is read when it ends, in {time}.": "Рейтинг из игры для этого забега читается после его окончания, через {time}.",
+  "The game's ranking for this run hasn't been read yet.": "Рейтинг из игры для этого забега ещё не прочитан.",
   "Participants ({count})": "Участвовали ({count})",
   "Scores": "Очки",
   "Vaults ({count})": "Сокровищницы ({count})",

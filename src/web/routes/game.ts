@@ -68,6 +68,7 @@ import { describeArtifact } from '../../game-protocol/artifacts.js';
 import { CAPTAIN_GEAR_POSITIONS, describeItem, HERO_ENTRY_ID, HERO_GEAR_POSITIONS } from '../../game-protocol/equipment.js';
 import { catalogKeyForEventTitle } from '../../game-protocol/event-mapping.js';
 import { isMatchupRankedRun } from '../../game-protocol/olympus.js';
+import { EPIC_EVENT_TYPE } from '../../game-protocol/tournament-results.js';
 import {
   eventGroupKey, getEventRun, getEventStandings, groupEventRuns, isShortRun, listableEventRuns, listEventRuns, summarizeEventRuns,
   type StoredEventRun,
@@ -134,6 +135,8 @@ function eventRunApi(r: StoredEventRun, nowSec: number) {
     eventKey: catalogKeyForEventTitle(r.title),
     /** Ranked across its matchup (Sealed in Flame): ranks are the game's Ranking tab's, members outside its top 100 have none. */
     matchupRanked: isMatchupRankedRun(r),
+    /** An epic event: the game ranks it only once it ends (its result in the journal), every member at 0 until then. */
+    rankedAtEnd: r.eventType === EPIC_EVENT_TYPE,
     startsAt: r.startsAt ? new Date(r.startsAt * 1000).toISOString() : null,
     endsAt: r.endsAt ? new Date(r.endsAt * 1000).toISOString() : null,
     live: (r.startsAt ?? 0) <= nowSec && (r.endsAt === null || r.endsAt > nowSec),

@@ -41,6 +41,7 @@ const artifacts_js_1 = require("../../game-protocol/artifacts.js");
 const equipment_js_1 = require("../../game-protocol/equipment.js");
 const event_mapping_js_1 = require("../../game-protocol/event-mapping.js");
 const olympus_js_1 = require("../../game-protocol/olympus.js");
+const tournament_results_js_1 = require("../../game-protocol/tournament-results.js");
 const game_event_repo_js_1 = require("../../data/repositories/game-event-repo.js");
 const event_result_repo_js_1 = require("../../data/repositories/event-result-repo.js");
 const hero_levels_js_1 = require("../../game-protocol/hero-levels.js");
@@ -101,6 +102,8 @@ function eventRunApi(r, nowSec) {
         eventKey: (0, event_mapping_js_1.catalogKeyForEventTitle)(r.title),
         /** Ranked across its matchup (Sealed in Flame): ranks are the game's Ranking tab's, members outside its top 100 have none. */
         matchupRanked: (0, olympus_js_1.isMatchupRankedRun)(r),
+        /** An epic event: the game ranks it only once it ends (its result in the journal), every member at 0 until then. */
+        rankedAtEnd: r.eventType === tournament_results_js_1.EPIC_EVENT_TYPE,
         startsAt: r.startsAt ? new Date(r.startsAt * 1000).toISOString() : null,
         endsAt: r.endsAt ? new Date(r.endsAt * 1000).toISOString() : null,
         live: (r.startsAt ?? 0) <= nowSec && (r.endsAt === null || r.endsAt > nowSec),

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.JOURNAL_BACKFILL_DAYS = exports.PAGE_SIZE = exports.PAGES_PER_RUN = exports.CHECK_EVERY_MS = void 0;
+exports.RESULT_LOOKBACK_DAYS = exports.RESULT_LOOKBACK_EVERY_MS = exports.JOURNAL_BACKFILL_DAYS = exports.PAGE_SIZE = exports.PAGES_PER_RUN = exports.CHECK_EVERY_MS = void 0;
 exports.resetAnnouncementReaderForTests = resetAnnouncementReaderForTests;
 exports.readJournalAnnouncements = readJournalAnnouncements;
 /**
@@ -23,6 +23,12 @@ exports.readJournalAnnouncements = readJournalAnnouncements;
  *   - A tournament's result entry (`global_tournament_user_result`) goes to
  *     event-results.ts, which reads it when its run's Clan members tab had no
  *     points (the epic events) — on this session, in the same pass.
+ *   - An epic run that ended in the last RESULT_LOOKBACK_DAYS with no result
+ *     yet sends a sweep, every RESULT_LOOKBACK_EVERY_MS, back past where the
+ *     last one stopped to that run's end: a read that failed is tried again,
+ *     where the stop cursor alone had passed it for good (CWB's Hellforge and
+ *     Doomsday of Dec 19–20 2026 were never read). Entries seen before are
+ *     only looked at for results.
  *
  * Read-only in the game; never throws.
  */
@@ -30,6 +36,7 @@ const journal_js_1 = require("../game-protocol/journal.js");
 const journal_token_js_1 = require("../game-protocol/journal-token.js");
 const battle_report_js_1 = require("../game-protocol/battle-report.js");
 const tournament_results_js_1 = require("../game-protocol/tournament-results.js");
+const event_result_repo_js_1 = require("../data/repositories/event-result-repo.js");
 const event_results_js_1 = require("./event-results.js");
 const clan_announcement_repo_js_1 = require("../data/repositories/clan-announcement-repo.js");
 const logger_js_1 = require("../utils/logger.js");
@@ -44,13 +51,30 @@ exports.PAGES_PER_RUN = 10;
 exports.PAGE_SIZE = 21;
 /** How far back a first sweep reads. */
 exports.JOURNAL_BACKFILL_DAYS = 90;
+/** How often a sweep pages back for an epic run's result still missing. */
+exports.RESULT_LOOKBACK_EVERY_MS = 30 * 60_000;
+/** How long after its run ended a missing result is looked for. */
+exports.RESULT_LOOKBACK_DAYS = 3;
+/** How long after a run's end its result counts as missing (the entry comes within a minute or two). */
+const RESULT_GRACE_S = 5 * 60;
 const running = new Set();
 /** Clans whose service refused the ALL tab: read on the client's default tab instead. */
 const defaultTabOnly = new Set();
-/** Test seam: forget which clans fell back to the default tab. */
+/** When each clan's sweep last paged back for a missing result. */
+const lastLookback = new Map();
+/** A sweep paging back that resumes on the next run: how far back it goes (unix s). */
+const lookbackFloor = new Map();
+/** Test seam: forget which clans fell back to the default tab, and every look back. */
 function resetAnnouncementReaderForTests() {
     defaultTabOnly.clear();
     running.clear();
+    lastLookback.clear();
+    lookbackFloor.clear();
+}
+/** A result entry's run for the sweep's note: "1007/11". */
+function resultLabel(e) {
+    const head = e.payload ? (0, tournament_results_js_1.parseResultEntry)(e.payload) : null;
+    return head ? `${head.eventType}/${head.run}` : e.entryId;
 }
 /** A cursor as kept (decimal digits). */
 const keep = (c) => String(c).replace(/n$/, '');
@@ -77,6 +101,19 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
     const midSweep = state.resumeCursor !== null;
     if (!midSweep && state.checkedAt !== null && now - state.checkedAt < exports.CHECK_EVERY_MS)
         return { note: '', tokenBad: false };
+    // An epic run's result still missing: this sweep goes back past the stop
+    // cursor to the run's end (a first sweep goes back further anyway).
+    let floorAt = midSweep ? lookbackFloor.get(clanId) ?? null : null;
+    if (!midSweep && state.stopCursor !== null && now - (lastLookback.get(clanId) ?? -Infinity) >= exports.RESULT_LOOKBACK_EVERY_MS) {
+        const nowS = Math.floor(now / 1000);
+        floorAt = (0, event_result_repo_js_1.earliestAwaitedResultAt)(clanId, tournament_results_js_1.EPIC_EVENT_TYPE, nowS - exports.RESULT_LOOKBACK_DAYS * 86_400, nowS - RESULT_GRACE_S);
+        if (floorAt !== null)
+            lastLookback.set(clanId, now);
+    }
+    if (floorAt !== null)
+        lookbackFloor.set(clanId, floorAt);
+    else
+        lookbackFloor.delete(clanId);
     running.add(clanId);
     let session = null;
     try {
@@ -95,7 +132,8 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
         let added = 0;
         let otherClan = 0;
         let results = 0;
-        let resultsFailed = 0;
+        const unreadable = [];
+        const unknownRuns = [];
         for (let page = 0; page < exports.PAGES_PER_RUN && !done; page++) {
             const tab = defaultTabOnly.has(clanId) ? journal_js_1.JOURNAL_CATEGORY.allButFavorite : journal_js_1.JOURNAL_CATEGORY.all;
             let r = await (0, journal_js_1.fetchJournalPage)(session, tab, cursor === null ? null : wire(cursor), exports.PAGE_SIZE);
@@ -118,7 +156,8 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
                 const c = keep(e.cursor);
                 if (top === null)
                     top = c;
-                if (state.stopCursor !== null && atOrBefore(c, state.stopCursor)) {
+                const seen = state.stopCursor !== null && atOrBefore(c, state.stopCursor);
+                if (seen && (floorAt === null || e.at < floorAt)) {
                     done = true;
                     break;
                 }
@@ -133,9 +172,13 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
                     if (outcome === 'saved')
                         results++;
                     else if (outcome === 'failed')
-                        resultsFailed++;
+                        unreadable.push(resultLabel(e));
+                    else if (outcome === 'unknown-run' && !seen)
+                        unknownRuns.push(resultLabel(e));
                     continue;
                 }
+                if (seen)
+                    continue; // paging back for a result: the rest was read before
                 if (e.type !== 'clan_announcement' || !e.payload)
                     continue;
                 const a = (0, battle_report_js_1.parseAnnouncement)(e.payload);
@@ -155,8 +198,14 @@ async function readJournalAnnouncements(clanId, token, opts = {}) {
             ? { playerId: playerId ?? state.playerId, stopCursor: top ?? state.stopCursor, resumeCursor: null, sweepTop: null, sweptAt: new Date(now).toISOString(), checkedAt: now }
             : { ...state, playerId: playerId ?? state.playerId, resumeCursor: cursor, sweepTop: top, checkedAt: now };
         (0, clan_announcement_repo_js_1.setJournalRead)(clanId, finished);
+        if (done)
+            lookbackFloor.delete(clanId);
         const parts = [added ? `${added} new` : '', otherClan ? `${otherClan} from another clan skipped` : ''].filter(Boolean);
-        const resultParts = [results ? `${results} read` : '', resultsFailed ? `${resultsFailed} unreadable` : ''].filter(Boolean);
+        const resultParts = [
+            results ? `${results} read` : '',
+            unreadable.length ? `${unreadable.length} unreadable (${unreadable.join(', ')})` : '',
+            unknownRuns.length ? `${unknownRuns.length} of runs the scans never saw (${unknownRuns.join(', ')})` : '',
+        ].filter(Boolean);
         const notes = [
             parts.length ? `announcements: ${parts.join(', ')}` : '',
             resultParts.length ? `tournament results: ${resultParts.join(', ')}` : '',

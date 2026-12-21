@@ -26,6 +26,7 @@ const PAGES = {
   ragnarok: '/#events/ragnarok',
   darkomens: '/#events/dark-omens',
   doomsday: '/#events/doomsday',
+  arachne: "/#events/arachnes-swarm", // an epic event: the game ranks it only once a run ends
   hellforge: '/#events/hell-forge',
   forest: '/#events/gifts-of-the-forest', // Seasonal Kingdom clans only: the session's clan must be one
   doomtree: '/#events/doomtree-invasion', // a season epic: ranked by the game, its own chest (SK only)

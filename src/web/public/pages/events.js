@@ -1227,6 +1227,16 @@ function paint() {
       <div class="card-body">${npBody}</div>
     </details>${seedsShortHtml}`;
 
+  // An epic event's run on screen without the game's ranking: the game ranks
+  // nobody until the run ends (its Clan members tab answers every member at
+  // 0), and the ranking is read from the journal then — say when, or that it
+  // hasn't been yet, above the chests (the user, Dec 21 2026: "no ranking
+  // points on Shadow Invasion?" while its run was live).
+  const epicRun = !hasScores && !merged && win.from && win.to && gameStandings?.run?.rankedAtEnd ? gameStandings.run : null;
+  const awaitedNote = !epicRun ? '' : epicRun.live && epicRun.endsAt
+    ? t("The game's ranking for this run is read when it ends, in {time}.", { time: timeLeftUntil(epicRun.endsAt) })
+    : t("The game's ranking for this run hasn't been read yet.");
+
   // An event without chests (Armageddon, Shadow Invasion) and no ranking from
   // the game for the window: nothing to list — say why, in one sentence.
   const participantsHtml = !hasChests && !merged
@@ -1242,6 +1252,7 @@ function paint() {
     ${levelCardHtml}
     <section class="ev-section" aria-labelledby="ev-players-title">
       <h2 class="ev-section-title" id="ev-players-title">${t('Participants ({count})', { count: participantCount })}</h2>
+      ${awaitedNote ? `<p class="ui-copy">${esc(awaitedNote)}</p>` : ''}
       <div class="ui-table-card">
         <table class="table-responsive ui-table events-table">
           ${colGroup}

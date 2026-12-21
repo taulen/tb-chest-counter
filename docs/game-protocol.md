@@ -1792,6 +1792,20 @@ players were in are archived raw (`event_result`). v160 cleared
 `clan_journal_reads`, so the sweep re-read the last 90 days once for the runs
 read since Nov 17.
 
+**A result missed is looked for again** (Dec 21 2026): the sweep's stop
+cursor passes an entry once, so a read that failed (an item not there yet, a
+dropped socket) was lost for good — CWB's Hellforge of Dec 19 and Doomsday of
+Dec 20 were never read, while every earlier one came in with v160's re-read.
+Now an epic run (type 1007, `EPIC_EVENT_TYPE`) that ended 5 min to 3 days ago
+with no result and nobody's points sends a sweep, at most every 30 min, back
+past the stop cursor to 15 min before that run's end
+(`earliestAwaitedResultAt`); entries seen before are only looked at for
+results. The sweep's log line names a result it couldn't read and one whose
+run the scans never saw ("1 unreadable (1007/11)"). If the scanner account's
+journal never gets the entry, nothing can be read: the tab says the ranking
+"hasn't been read yet". A live epic run's tab says when its ranking is read
+(`run.rankedAtEnd`): until then the game answers every member at 0.
+
 **A normal kingdom's result is cut** (CWB, Dec 19 2026): its epic events are
 leagues by strength (divisions 9, 10, 12), each split into groups mixing
 200–300 kingdoms, and a group of divisions 9 and 10 lists exactly its top

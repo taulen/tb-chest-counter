@@ -2096,6 +2096,8 @@ export const ui = {
   "none": "ninguno",
   "Every active member sent all of theirs.": "Todos los miembros activos enviaron todo lo suyo.",
   "No ranking from the game for this run: an epic event's ranking is read from the game when it ends.": "No hay clasificación del juego para esta edición: la de un evento épico se lee del juego cuando termina.",
+  "The game's ranking for this run is read when it ends, in {time}.": "La clasificación del juego para esta edición se lee cuando termina, en {time}.",
+  "The game's ranking for this run hasn't been read yet.": "La clasificación del juego para esta edición aún no se ha leído.",
   "Participants ({count})": "Participantes ({count})",
   "Scores": "Puntuaciones",
   "Vaults ({count})": "Bóvedas ({count})",

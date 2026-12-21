@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RESULT_LIST_CAP = exports.USER_RESULT_ENTRY = void 0;
+exports.RESULT_LIST_CAP = exports.EPIC_EVENT_TYPE = exports.USER_RESULT_ENTRY = void 0;
 exports.parseResultEntry = parseResultEntry;
 exports.parseResultItem = parseResultItem;
 exports.resultsFor = resultsFor;
@@ -29,6 +29,8 @@ exports.resultsFor = resultsFor;
  */
 const codec_js_1 = require("./codec.js");
 exports.USER_RESULT_ENTRY = 'global_tournament_user_result';
+/** The epic events' type (Doomsday, Hellforge, Armageddon, Shadow Invasion, Arachne's Swarm): their points are only here. */
+exports.EPIC_EVENT_TYPE = 1007;
 /**
  * The most rows the game lists for one group. A normal kingdom's epic events
  * are leagues by strength (divisions 9, 10, 12…), each split into groups of

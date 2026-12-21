@@ -37,6 +37,26 @@ export function findRunForResult(clanId: number, eventType: number, run: number,
   } : null;
 }
 
+/**
+ * The earliest a result entry may have been written for an epic run (type
+ * `eventType`) that ended between `endedFrom` and `endedTo` (unix s) and still
+ * has no result — none read, nobody's points — or null when every such run has
+ * one. The journal sweep pages back to here for a result it missed
+ * (clan-announcements.ts): a read that failed, an item not there yet.
+ */
+export function earliestAwaitedResultAt(clanId: number, eventType: number, endedFrom: number, endedTo: number): number | null {
+  const r = getDb().prepare(
+    `SELECT MIN(r.ends_at) AS end FROM game_event_runs r
+      WHERE r.clan_id = ? AND r.event_type = ? AND r.ends_at BETWEEN ? AND ?
+        AND NOT EXISTS (SELECT 1 FROM game_event_result_reads rr
+                         WHERE rr.clan_id = r.clan_id AND rr.event_type = r.event_type AND rr.run = r.run AND rr.occurrence = r.occurrence)
+        AND NOT EXISTS (SELECT 1 FROM game_event_standings st
+                         WHERE st.clan_id = r.clan_id AND st.event_type = r.event_type AND st.run = r.run AND st.occurrence = r.occurrence
+                           AND st.points > 0)`,
+  ).get(clanId, eventType, endedFrom, endedTo) as { end: number | null } | undefined;
+  return r?.end != null ? r.end - RESULT_BEFORE_END_MAX_S : null;
+}
+
 const keyArgs = (k: EventRunKey) => [k.eventType, k.run, k.occurrence] as const;
 
 /** Whether the run's result was already read from the journal. */
