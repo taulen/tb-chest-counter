@@ -110,6 +110,9 @@ let eventSeries = null;   // this event, run over run
 let occSel = 0;
 let page = 1;
 let sort = { key: 'points', dir: 'desc' };
+// The sort the table on screen was drawn with: `sort`, unless that column isn't
+// in this table (see paint). A header click toggles what is on screen.
+let shownSort = sort;
 let currentEventKey = null;
 let catalog = null;      // [{ key, name, order, description }]
 let cache = null;        // current EventBreakdown from the API
@@ -512,9 +515,9 @@ function rankPlayers(players) {
   return ranked;
 }
 
-function sortedForDisplay(players, columns) {
+function sortedForDisplay(players, columns, by) {
   const arr = [...players];
-  const { key, dir } = sort;
+  const { key, dir } = by;
   const mul = dir === 'asc' ? 1 : -1;
   // A stale column sort (level columns can vanish across timeframes) → Total.
   const colKey = key.startsWith('col:') ? key.slice(4) : null;
@@ -572,8 +575,8 @@ function combinedRows(players, standings) {
 }
 
 /** The combined rows in the current sort: Points (and Rank) by the game's points, chests by count. */
-function sortedCombined(rows, columns) {
-  const { key, dir } = sort;
+function sortedCombined(rows, columns, by) {
+  const { key, dir } = by;
   const mul = dir === 'asc' ? 1 : -1;
   const colKey = key.startsWith('col:') ? key.slice(4) : null;
   const colValid = colKey !== null && columns.some((c) => c.key === colKey);
@@ -803,10 +806,6 @@ function paint() {
   // chests beside each member (tinman-scores.js); it tells the tiles its
   // participants and points. All time, or a run without scores: the chests.
   const scoresMerged = hasScores && scoresAvailable && occSel !== 'all' && scoresDateForSelection() !== 'all';
-  const th = (key, labelHtml, className = '', title = '') => sortableThHtml({
-    key, labelHtml, sortState: sort, title,
-    className: [className, sort.key === key ? 'is-sorted' : ''].filter(Boolean).join(' '),
-  });
   const countableCols = matrixColumns.filter((c) => c.countInTotal !== false);
   /** The event has chests of its own to count (Armageddon and Shadow Invasion have none). */
   const hasChests = matrixColumns.length > 0;
@@ -818,14 +817,25 @@ function paint() {
   // and sent, not points (the user, Dec 19 2026). An event's own points (a
   // scores card, the game's ranking) are another matter and stay.
   const chestPointsShown = !forest && !(hasChests && (cache.totalChests || 0) > 0 && (cache.totalPoints || 0) === 0);
-  if (!chestPointsShown && sort.key === 'points') sort = { key: 'total', dir: 'desc' };
   // Gifts of the Forest has one chest, so a Total column would only repeat
-  // its Forest Chest column (the user, Dec 19 2026): none, and that column
-  // takes the Total's sort.
+  // its Forest Chest column (the user, Dec 19 2026): none.
   const totalShown = !forest;
-  if (!totalShown && sort.key === 'total' && countableCols[0]) sort = { key: `col:${countableCols[0].key}`, dir: sort.dir };
+  // The chest table without its Points column sorts by the Total instead, and
+  // without a Total by the chest column. Only that table: the game's ranking
+  // always has its Points (the event's own) and a Chests column (key 'total').
+  // Worked out per paint, never written back into `sort`: it used to be, and
+  // a run whose chests score nothing then turned a click on the ranking's
+  // Points back into a sort by chests (the user, Dec 23 2026).
+  let viewSort = sort;
+  if (!merged && !chestPointsShown && viewSort.key === 'points') viewSort = { key: 'total', dir: 'desc' };
+  if (!merged && !totalShown && viewSort.key === 'total' && countableCols[0]) viewSort = { key: `col:${countableCols[0].key}`, dir: viewSort.dir };
+  shownSort = viewSort;
+  const th = (key, labelHtml, className = '', title = '') => sortableThHtml({
+    key, labelHtml, sortState: viewSort, title,
+    className: [className, viewSort.key === key ? 'is-sorted' : ''].filter(Boolean).join(' '),
+  });
 
-  const all = merged ? sortedCombined(merged, matrixColumns) : sortedForDisplay(ranked, matrixColumns);
+  const all = merged ? sortedCombined(merged, matrixColumns, viewSort) : sortedForDisplay(ranked, matrixColumns, viewSort);
   const total = all.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (page > totalPages) page = totalPages;
@@ -1396,13 +1406,11 @@ function wire(el) {
     if (th.closest('.ev-vaults') || th.closest('.ev-hits')) return;  // the Vaults and Hits views sort their own tables
     th.addEventListener('click', () => {
       const key = th.dataset.sortKey;
-      if (sort.key === key) {
-        sort.dir = sort.dir === 'asc' ? 'desc' : 'asc';
-      } else {
-        sort.key = key;
+      // Toggle what the table on screen is sorted by.
+      sort = shownSort.key === key
+        ? { key, dir: shownSort.dir === 'asc' ? 'desc' : 'asc' }
         // Name/rank default ascending; numeric/date columns descending.
-        sort.dir = (key === 'name' || key === 'rank') ? 'asc' : 'desc';
-      }
+        : { key, dir: (key === 'name' || key === 'rank') ? 'asc' : 'desc' };
       page = 1;
       paint();
     });
