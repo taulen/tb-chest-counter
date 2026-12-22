@@ -2,8 +2,9 @@
  * Rise of the Ancients between scans (scheduler/event-poller.ts): reads are
  * never further apart than 10 minutes while the event runs (5 while a summon
  * scores), each is two requests on the session the last scan left, and the
- * poller never reads while the clan's lane is busy or scanning is paused; a
- * failing or empty read drops the session until the next scan. A season
+ * poller never reads while the clan's lane is busy or scanning is paused; an
+ * unanswered or empty read makes only that reader wait its interval, the
+ * session staying for the epic watch (Dec 22 2026). A season
  * event (config/season-events.ts) is read once more in its last minutes, and
  * a running Trial of Tartaros every ~10 minutes (the Sigil planner).
  */
@@ -12,7 +13,7 @@ import type { Frame, Wire } from '../../src/game-protocol/codec.js';
 import type { GameClient } from '../../src/game-protocol/client.js';
 import {
   POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
-  pollDue, pollTick, setPollGateForTest, type PollGate,
+  pollDue, pollTick, setPollGateForTest, withKeptGameSession, type PollGate,
 } from '../../src/scheduler/event-poller.js';
 import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
 import { listEventReads, saveEventRun } from '../../src/data/repositories/game-event-repo.js';
@@ -140,19 +141,56 @@ describe('pollTick', () => {
     expect(keptSessionClans()).toEqual([]);
   });
 
-  it('drops the session when a read fails or comes back empty, until the next scan keeps a new one', async () => {
+  // SK7, Dec 22 2026: the Tin Man's 38003 went unanswered between scans while
+  // the epic watch read the kingdom's epics on the same session 30 s before;
+  // dropping the session for it left the epics unread until the next scan.
+  it('keeps the session when a read goes unanswered or comes back empty, and asks again after the interval', async () => {
     liveRun();
-    const failing = fakeClient({ left: 2, points: [0], fail: true });
+    const state = { left: 2, points: [0], fail: true };
+    const failing = fakeClient(state);
     keepGameSession(CLAN, failing.client);
-    expect(await pollTick()).toBe(0);
-    expect(keptSessionClans()).toEqual([]);
+    const t0 = Date.now();
+    expect(await pollTick(t0)).toBe(0);
+    expect(keptSessionClans()).toEqual([CLAN]);
+    // The other readers still get the session (the epic watch's map read).
+    expect(await withKeptGameSession(CLAN, async () => 'read')).toBe('read');
+    // Not asked again on every tick: the interval counts from the unanswered ask.
+    expect(await pollTick(t0 + POLL_TICK_MS)).toBe(0);
+    expect(await pollTick(t0 + 5 * POLL_TICK_MS)).toBe(0);
+    expect(failing.calls).toEqual([38000, 38003]);
+    // Answered again: read, on the same session.
+    state.fail = false;
+    expect(await pollTick(t0 + POLL_IDLE_MS)).toBe(1);
+    expect(failing.calls).toEqual([38000, 38003, 38000, 38003]);
+    expect(listEventReads(CLAN, RUN)).toHaveLength(1);
 
     const empty = fakeClient({ left: 2, points: [], empty: true });
     keepGameSession(CLAN, empty.client);
-    expect(await pollTick()).toBe(0);
+    expect(await pollTick(t0 + 2 * POLL_IDLE_MS)).toBe(0);
     expect(empty.calls).toEqual([38000, 38003]);
+    expect(keptSessionClans()).toEqual([CLAN]);
+    expect(await pollTick(t0 + 2 * POLL_IDLE_MS + POLL_TICK_MS)).toBe(0);
+    expect(empty.calls).toEqual([38000, 38003]);
+    expect(listEventReads(CLAN, RUN)).toHaveLength(1);
+  });
+
+  it('a new scan session is asked at once, whatever the last one left unanswered', async () => {
+    liveRun();
+    const failing = fakeClient({ left: 2, points: [0], fail: true });
+    keepGameSession(CLAN, failing.client);
+    const t0 = Date.now();
+    expect(await pollTick(t0)).toBe(0);
+    const fresh = fakeClient({ left: 2, points: [700] });
+    keepGameSession(CLAN, fresh.client);
+    expect(await pollTick(t0 + POLL_TICK_MS)).toBe(1);
+    expect(fresh.calls).toEqual([38000, 38003]);
+  });
+
+  it('a job that fails on the session (the epic watch, a chat token) still drops it', async () => {
+    const { client } = fakeClient({ left: 2, points: [0] });
+    keepGameSession(CLAN, client);
+    await expect(withKeptGameSession(CLAN, async () => { throw new Error('no 312 reply (an empty reply)'); })).rejects.toThrow('no 312 reply');
     expect(keptSessionClans()).toEqual([]);
-    expect(listEventReads(CLAN, RUN)).toEqual([]);
   });
 
   describe('a running Trial of Tartaros', () => {
@@ -188,13 +226,24 @@ describe('pollTick', () => {
       expect(await pollTick()).toBe(1);
     });
 
-    it('drops the session when the reply is empty', async () => {
+    it('keeps the session when the reply is empty or missing, and asks again after the interval', async () => {
       stage();
-      const empty = fakeClient({ left: 0, points: [], empty: true });
-      keepGameSession(CLAN, empty.client);
-      expect(await pollTick()).toBe(0);
-      expect(keptSessionClans()).toEqual([]);
+      const state = { left: 0, points: [5000], empty: true, fail: false };
+      const c = fakeClient(state);
+      keepGameSession(CLAN, c.client);
+      const t0 = Date.now();
+      expect(await pollTick(t0)).toBe(0);
+      expect(keptSessionClans()).toEqual([CLAN]);
+      expect(await pollTick(t0 + POLL_TICK_MS)).toBe(0);
+      expect(c.calls).toEqual([38003]);
+      state.empty = false;
+      state.fail = true;
+      expect(await pollTick(t0 + POLL_IDLE_MS)).toBe(0);
+      expect(c.calls).toEqual([38003, 38003]);
+      expect(keptSessionClans()).toEqual([CLAN]);
       expect(listEventReads(CLAN, TARTAROS)).toEqual([]);
+      state.fail = false;
+      expect(await pollTick(t0 + 2 * POLL_IDLE_MS)).toBe(1);
     });
   });
 
@@ -231,13 +280,40 @@ describe('pollTick', () => {
       expect(await pollTick()).toBe(1); // the next tick, still before the end
     });
 
-    it('drops the session when the reply is empty', async () => {
+    it('keeps the session when the reply is empty or missing, and asks again on the next tick before the end', async () => {
       endingRun(150);
-      const empty = fakeClient({ left: 0, points: [], empty: true });
-      keepGameSession(CLAN, empty.client);
-      expect(await pollTick()).toBe(0);
-      expect(keptSessionClans()).toEqual([]);
-      expect(listEventReads(CLAN, FURY)).toEqual([]);
+      const state = { left: 0, points: [4000], empty: true, fail: false };
+      const c = fakeClient(state);
+      keepGameSession(CLAN, c.client);
+      const t0 = Date.now();
+      expect(await pollTick(t0)).toBe(0);
+      expect(keptSessionClans()).toEqual([CLAN]);
+      state.empty = false;
+      state.fail = true;
+      expect(await pollTick(t0 + POLL_TICK_MS)).toBe(0);
+      expect(keptSessionClans()).toEqual([CLAN]);
+      state.fail = false;
+      expect(await pollTick(t0 + 2 * POLL_TICK_MS)).toBe(1);
+      expect(c.calls).toEqual([38003, 38003, 38003]);
+      expect(listEventReads(CLAN, FURY).map((r) => r.totalPoints)).toEqual([4000]);
+      // Past its end nothing more is asked.
+      expect(await pollTick(t0 + 3 * POLL_TICK_MS)).toBe(0);
+      expect(c.calls).toHaveLength(3);
+    });
+
+    it('one run left unanswered does not keep the next one ending from being read', async () => {
+      endingRun(150);
+      endingRun(160, 'forest_mine_tournament', 'Verdant Rebirth', { eventType: 1031, run: 1, occurrence: 361 });
+      let n = 0;
+      const client = {
+        async eventStandings(): Promise<Frame> {
+          if (n++ === 0) throw new Error('no 38003 reply (an empty reply)');
+          return frame(38003, [[[[[100], 900, 1]]]]);
+        },
+      } as unknown as GameClient;
+      keepGameSession(CLAN, client);
+      expect(await pollTick()).toBe(1);
+      expect(n).toBe(2);
     });
   });
 });

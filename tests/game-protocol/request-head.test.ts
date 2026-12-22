@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFrames, encodeFrame, type Frame, type Wire } from '../../src/game-protocol/codec.js';
-import { describeLoginReply, loginHead, loginReplySession, requestHead } from '../../src/game-protocol/client.js';
+import { describeLoginReply, describeReply, loginHead, loginReplySession, requestHead } from '../../src/game-protocol/client.js';
 
 // Shapes as the 351 client sends them (Dec 10 2026); every value is made up.
 const PLAYER = 4_599_900_000_001;
@@ -58,6 +58,22 @@ describe('describeLoginReply', () => {
   it('never repeats a token or a session: strings without a space stay out', () => {
     const text = describeLoginReply([frame(203, [[[PLAYER], 0, [SESSION], JWT, SESSION]])]);
     expect(text).toBe("the 203 reply's session slot held a list of 1");
+    expect(text).not.toContain(SESSION);
+    expect(text).not.toContain(JWT);
+  });
+});
+
+// A reply without the asked message (GameClient.ask): what came instead, so a
+// between-scans read the game left unanswered says what the game did send.
+describe('describeReply', () => {
+  it('says the reply was empty, or lists the message types that came', () => {
+    expect(describeReply([])).toBe('an empty reply');
+    expect(describeReply([frame(38000, [[1, 2]]), frame(9, [])])).toBe('message types 38000, 9');
+  });
+
+  it("quotes the game's own words, never a token or a session", () => {
+    const text = describeReply([frame(17, [[0, 'Event is not available', [SESSION, JWT]]])]);
+    expect(text).toBe('message types 17; it said "Event is not available"');
     expect(text).not.toContain(SESSION);
     expect(text).not.toContain(JWT);
   });

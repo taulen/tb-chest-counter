@@ -1589,9 +1589,14 @@ timestamp).
 - **Between scans** ([event-poller.ts](../src/scheduler/event-poller.ts)):
   while a clan's Rise of the Ancients runs, 38000 + 38003 again every ~10 min
   (~5 while a summon scores), on the game session the clan's last scan signed
-  in with, kept in memory. Never a login: a failed or empty read drops the
-  session until the next scan, and a scan drops the kept sessions of every clan
-  on its account (its login supersedes them). Never while the clan's lane has a
+  in with, kept in memory. Never a login. A read the game leaves unanswered
+  (no 38003 in the reply, or no standings) only makes that reader wait its
+  interval and ask again on the same session; the session stays for the epic
+  watch and chat tokens, whose asks are always answered and which drop it when
+  theirs fail (Dec 22 2026: SK7's Tin Man went unanswered on the first read
+  after every scan while 601 answered 30 s before, and dropping the session for
+  it left the kingdom's epics unread until the next scan). A scan drops the
+  kept sessions of every clan on its account (its login supersedes them). Never while the clan's lane has a
   scan queued or running, the read itself queued on the lane; nothing while the
   login bridge has scanning paused (which drops every session; its resume
   scans those clans again 90 s on, the restart's rule). Ticks once a
@@ -1604,8 +1609,8 @@ timestamp).
   Clan members tab as last read. The same tick reads each running one once
   more (38003 alone) when its end is under 3 minutes away and it wasn't read
   since, so the stored standings are its final points but for the last 2–3
-  minutes. Same session, lane and pause rules; an empty reply drops the
-  session. The Performance page counts a run only with a read within 5
+  minutes. Same session, lane and pause rules; a run left unanswered is asked
+  again on the next tick, still inside its 3 minutes. The Performance page counts a run only with a read within 5
   minutes of its end ([performance-page.md](performance-page.md#season-events)).
 - **Trial of Tartaros** (Dec 21 2026, `pollTartaros`): while Olympus stage 4
   runs (one game day per Trials of Olympus, known by title like every stage),
@@ -1613,7 +1618,7 @@ timestamp).
   points are each member's Olympian Sigils, which Tools → Crypts' Sigil
   planner counts their personal goal down from
   ([crypts.md](crypts.md#the-sigil-planner-fills-itself-in)). Same session,
-  lane and pause rules; an empty reply drops the session.
+  lane and pause rules; an unanswered read waits its interval.
 
 ### Trials of Olympus (v136)
 

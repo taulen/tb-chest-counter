@@ -50,7 +50,14 @@ let timer = null;
 let ticking = false;
 /** After a clan's scan: its game session, for reads until the next scan. */
 function keepGameSession(clanId, client) {
-    kept.set(clanId, { client, keptAt: Date.now() });
+    kept.set(clanId, { client, keptAt: Date.now(), unanswered: new Map() });
+}
+/** The later of a run's last read and the reader's last unanswered ask on this session: what its interval counts from. */
+function lastAsked(k, reader, lastReadMs) {
+    const miss = k.unanswered.get(reader) ?? null;
+    if (miss === null)
+        return lastReadMs;
+    return lastReadMs === null ? miss : Math.max(miss, lastReadMs);
 }
 /** Forget a clan's session (only that client's, when given: a newer scan's stays). */
 function dropGameSession(clanId, client) {
@@ -73,7 +80,9 @@ function keptSessionClans() {
  * the chat invite replies between scans use it for a chat token (message 414,
  * scheduler/chat-invites.ts). Undefined when there is no session, scanning is
  * paused (the login bridge is open) or the lane is busy: the clan's next scan
- * answers instead. A failure drops the session and is rethrown.
+ * answers instead. A failure drops the session and is rethrown: the jobs run
+ * here (the epic watch's map reads, a chat token) are asks the game always
+ * answers, unlike an event's standings.
  */
 async function withKeptGameSession(clanId, job) {
     const g = gate;
@@ -142,7 +151,7 @@ async function pollTick(nowMs = Date.now()) {
         for (const [clanId, k] of [...kept]) {
             if (await pollAncients(g, clanId, k, nowMs))
                 done++;
-            // A failed read above dropped the session: nothing more for this clan.
+            // A scan, the bridge or another reader dropped or replaced the session meanwhile: nothing more for this clan.
             if (kept.get(clanId)?.client !== k.client)
                 continue;
             if (await pollTartaros(g, clanId, k, nowMs))
@@ -167,7 +176,7 @@ async function pollAncients(g, clanId, k, nowMs) {
         const reads = (0, ancients_game_js_1.toSummonReads)((0, game_event_repo_js_1.listEventReads)(clanId, key));
         const split = (0, summon_windows_js_1.splitSummons)(reads, { now: nowMs, running: true });
         const live = split.groups[split.groups.length - 1]?.live ?? false;
-        if (!pollDue(nowMs, reads.length ? reads[reads.length - 1].at : null, live))
+        if (!pollDue(nowMs, lastAsked(k, 'ancients', reads.length ? reads[reads.length - 1].at : null), live))
             return false;
         const got = await g.runOnLane(clanId, async () => {
             // Re-checked on the lane: the bridge may have opened, or a scan kept a newer session.
@@ -184,17 +193,17 @@ async function pollAncients(g, clanId, k, nowMs) {
         if (got === undefined)
             return false;
         if (got === null) {
-            // An empty reply on a live run: treat the session as gone.
-            dropGameSession(clanId, k.client);
-            warner.warn(`empty:${clanId}`, `Clan #${clanId}: Tin Man standings came back empty between scans — waiting for the next scan`);
+            k.unanswered.set('ancients', nowMs);
+            warner.warn(`empty:${clanId}`, `Clan #${clanId}: Tin Man standings came back empty between scans — asked again after the read interval`);
             return false;
         }
+        k.unanswered.delete('ancients');
         log.debug(`Clan #${clanId} Tin Man read between scans: ${got.rows} members, ${got.changed} moved, summons left ${got.summonsLeft ?? '?'}`);
         return true;
     }
     catch (err) {
-        dropGameSession(clanId, k.client);
-        warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man reads between scans paused until its next scan: ${String(err)}`);
+        k.unanswered.set('ancients', nowMs);
+        warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
     }
 }
@@ -209,7 +218,7 @@ async function pollTartaros(g, clanId, k, nowMs) {
         const run = (0, game_event_repo_js_1.liveEventRunByTitle)(clanId, olympus_js_1.OLYMPUS_CODE, tartaros_goals_js_1.TARTAROS_STAGE_TITLE, Math.floor(nowMs / 1000));
         if (!run || g.laneBusy(clanId))
             return false;
-        if (!pollDue(nowMs, (0, game_event_repo_js_1.lastEventReadMs)(clanId, run), false))
+        if (!pollDue(nowMs, lastAsked(k, 'tartaros', (0, game_event_repo_js_1.lastEventReadMs)(clanId, run)), false))
             return false;
         const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
         const got = await g.runOnLane(clanId, async () => {
@@ -225,17 +234,17 @@ async function pollTartaros(g, clanId, k, nowMs) {
         if (got === undefined)
             return false;
         if (got === null) {
-            // A running stage's Clan members tab always lists the clan: the session is gone.
-            dropGameSession(clanId, k.client);
-            warner.warn(`empty-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings came back empty between scans — waiting for the next scan`);
+            k.unanswered.set('tartaros', nowMs);
+            warner.warn(`empty-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings came back empty between scans — asked again after the read interval`);
             return false;
         }
+        k.unanswered.delete('tartaros');
         log.debug(`Clan #${clanId} Trial of Tartaros read between scans: ${got.rows} members, ${got.changed} moved`);
         return true;
     }
     catch (err) {
-        dropGameSession(clanId, k.client);
-        warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros reads between scans paused until its next scan: ${String(err)}`);
+        k.unanswered.set('tartaros', nowMs);
+        warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
     }
 }
@@ -243,19 +252,29 @@ async function pollTartaros(g, clanId, k, nowMs) {
  * A Seasonal Kingdom's own events (config/season-events.ts) never write their
  * result anywhere: a run's points are its Clan members tab as last read, and
  * a scan catches a 2-hour run partway. So each running one is read once more
- * in its last minutes — one request (38003) on the kept session. Returns how
- * many were read.
+ * in its last minutes — one request (38003) on the kept session. A run the
+ * game leaves unanswered is asked again on the next tick, still inside its
+ * window (CLOSING_READ_LEAD_S: three asks at most). Returns how many were read.
  */
 async function pollClosingReads(g, clanId, k, nowMs) {
     let done = 0;
+    let asked = 0;
+    let ending;
     try {
-        const ending = (0, game_event_repo_js_1.endingEventRuns)(clanId, season_events_js_1.SEASON_EVENT_CODES, Math.floor(nowMs / 1000), season_events_js_1.CLOSING_READ_LEAD_S);
-        for (const run of ending) {
+        ending = (0, game_event_repo_js_1.endingEventRuns)(clanId, season_events_js_1.SEASON_EVENT_CODES, Math.floor(nowMs / 1000), season_events_js_1.CLOSING_READ_LEAD_S);
+    }
+    catch (err) {
+        warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: the events ending soon could not be listed: ${String(err)}`);
+        return 0;
+    }
+    for (const run of ending) {
+        const name = run.title || run.code;
+        try {
             if (!closingReadDue(nowMs, run.endsAt, (0, game_event_repo_js_1.lastEventReadMs)(clanId, run)))
                 continue;
             if (g.laneBusy(clanId))
                 break; // the next tick tries again, still before the end
-            if (done)
+            if (asked++)
                 await (0, request_gap_js_1.requestGap)(request_gap_js_1.READ_GAP[0], request_gap_js_1.READ_GAP[1]);
             const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
             const got = await g.runOnLane(clanId, async () => {
@@ -271,18 +290,15 @@ async function pollClosingReads(g, clanId, k, nowMs) {
             if (got === undefined)
                 break;
             if (got === null) {
-                // A running event's Clan members tab always lists the clan: the session is gone.
-                dropGameSession(clanId, k.client);
-                warner.warn(`empty-closing:${clanId}`, `Clan #${clanId}: ${run.title || run.code} standings came back empty just before its end — waiting for the next scan`);
-                break;
+                warner.warn(`empty-closing:${clanId}`, `Clan #${clanId}: ${name} standings came back empty just before its end — asked again on the next tick`);
+                continue;
             }
             done++;
-            log.debug(`Clan #${clanId} ${run.title || run.code} read before its end: ${got.rows} members, ${got.changed} moved`);
+            log.debug(`Clan #${clanId} ${name} read before its end: ${got.rows} members, ${got.changed} moved`);
         }
-    }
-    catch (err) {
-        dropGameSession(clanId, k.client);
-        warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: reading an event just before its end failed, reads between scans paused until its next scan: ${String(err)}`);
+        catch (err) {
+            warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}) — asked again on the next tick; the session stays for the epic watch`);
+        }
     }
     return done;
 }

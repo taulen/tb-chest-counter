@@ -22,6 +22,7 @@ exports.requestHead = requestHead;
 exports.loginHead = loginHead;
 exports.loginReplySession = loginReplySession;
 exports.describeLoginReply = describeLoginReply;
+exports.describeReply = describeReply;
 /**
  * A direct client for Total Battle's game server — no browser.
  *
@@ -434,6 +435,24 @@ function describeLoginReply(replies) {
     if (!login)
         return types.length ? `no 203 in the reply (message types ${types.join(', ')})` : 'an empty reply';
     const root = login.body[0];
+    const words = readableWords([root]);
+    const slot = Array.isArray(root) ? wireKind(root[2]) : `no list (${wireKind(root)})`;
+    return `the 203 reply's session slot held ${slot}${words.length ? `; it said ${words.join(', ')}` : ''}`;
+}
+/**
+ * What an answer without the asked message held, for the error (`ask`): its
+ * message types and any human-readable text in them, by describeLoginReply's
+ * rule. The game answers some asks with nothing on purpose (38003 for an event
+ * without a Clan members tab), so the error says what came instead. Pure.
+ */
+function describeReply(replies) {
+    if (!replies.length)
+        return 'an empty reply';
+    const words = readableWords(replies.flatMap((m) => m.body));
+    return `message types ${replies.map((m) => m.type ?? '?').join(', ')}${words.length ? `; it said ${words.join(', ')}` : ''}`;
+}
+/** Up to three strings with a space (≤ 120 chars) in `roots`: the game's own words, never a token. */
+function readableWords(roots) {
     const words = [];
     const walk = (v, depth) => {
         if (words.length >= 3 || depth > 4 || v === undefined || v === null)
@@ -446,9 +465,9 @@ function describeLoginReply(replies) {
             for (const x of v)
                 walk(x, depth + 1);
     };
-    walk(root, 0);
-    const slot = Array.isArray(root) ? wireKind(root[2]) : `no list (${wireKind(root)})`;
-    return `the 203 reply's session slot held ${slot}${words.length ? `; it said ${words.join(', ')}` : ''}`;
+    for (const r of roots)
+        walk(r, 0);
+    return words;
 }
 class GameClient {
     url;
@@ -548,9 +567,10 @@ class GameClient {
     }
     /** The first reply message of `type`, or throw. */
     async ask(type, body, url = this.url) {
-        const reply = (await this.request(type, body, url)).find((m) => m.type === type);
+        const replies = await this.request(type, body, url);
+        const reply = replies.find((m) => m.type === type);
         if (!reply)
-            throw new GameProtocolError(`no ${type} reply`);
+            throw new GameProtocolError(`no ${type} reply (${describeReply(replies)})`);
         return reply;
     }
     clanRecord(clanId = this.clanId) {
