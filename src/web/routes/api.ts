@@ -1823,9 +1823,10 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
 
   // POST /api/admin/source-points/changes { clanId, changes: [{ sourceKey, chestName, points }], mode, note?, dryRun? }
   // chestName '' is the source's own value. `mode` is 'forward' (from today's
-  // game day on — earlier chests keep their points) or 'history' (every
-  // recorded chest is rescored). With dryRun the save is only planned, both
-  // ways — the response says what each would change and by how much, so the
+  // game day on — earlier chests keep their points), 'week' (from the first
+  // day of the clan's week in progress, on its own week shape) or 'history'
+  // (every recorded chest is rescored). With dryRun the save is only planned, every
+  // way — the response says what each would change and by how much, so the
   // page can show it before anyone commits. Active clan only; superadmin-only.
   // See docs/chest-points-history.md.
   router.post('/admin/source-points/changes', requireSuperAdmin, (req, res) => {
@@ -1839,7 +1840,7 @@ export function createApiRouter(scanLoop?: ScanLoop): Router {
       if (req.body?.dryRun) return res.json(pointsBoard.previewPointChanges(clanId, changes));
       const mode = req.body?.mode;
       if (!pointsBoard.isSaveMode(mode)) {
-        return res.status(400).json({ error: "mode must be 'forward' or 'history'" });
+        return res.status(400).json({ error: "mode must be 'forward', 'week' or 'history'" });
       }
       const result = pointsBoard.applyPointChanges(clanId, changes, { mode, note: req.body?.note, user: req.user!.username });
       logAction(req.user!.id, 'set_source_points', {

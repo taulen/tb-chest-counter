@@ -27,16 +27,18 @@
  * lists are every clan's, so a value can be set before the first chest lands.
  *
  * Values have a history (v99, docs/chest-points-history.md). The board shows
- * and edits the values in force TODAY; a save applies them either from today's
- * game day on (a dated step — earlier chests keep their points) or to all
- * history (a correction — every record is rescored). The History view lists
+ * and edits the values in force TODAY; a save applies them from today's game
+ * day on or from the first day of the clan's week in progress (a dated step —
+ * earlier chests keep their points), or to all history (a correction — every
+ * record is rescored). The History view lists
  * the steps, and a step can be moved, re-valued or removed, each previewed the
  * same way a save is.
  */
 import { getDb } from './database.js';
 import { cached } from '../utils/ttl-cache.js';
 import { loadConfig } from '../config/index.js';
-import { getClanById } from './repositories/clan-repo.js';
+import { getClanById, getClanWeekStart } from './repositories/clan-repo.js';
+import { gameDateFor, gameWindow } from '../utils/game-day.js';
 import {
   getAllOverrides, loadPointEntries, savePointEntries, recalculatePoints, applyTimelineChange, todayGameDay,
   upsertStep, updateStep, insertPointLog, listPointChanges, getPointChange,
@@ -482,13 +484,28 @@ interface Ctx {
   /** Today's game day, and the instant it started. */
   today: string;
   todayStart: number;
+  /** First game day of the clan's week in progress (its own week shape), and the instant it started. */
+  weekStart: string;
+  weekStartMs: number;
   steps: number;
+}
+
+/**
+ * First game day of the week holding today, on the clan's own week shape
+ * (Sunday, Tinman, SK Tinman or custom) — the day a "from this week on" save
+ * applies from. Never after today.
+ */
+function currentWeekStart(clanId: number, rollover: number, today: string): string {
+  const week = gameWindow('weekly', 0, rollover, getClanWeekStart(clanId));
+  const first = week ? gameDateFor(Date.parse(week.from), rollover) : today;
+  return first < today ? first : today;
 }
 
 function context(clanId: number): Ctx {
   const rollover = loadConfig().gameDayRolloverUtcHour;
   const entries = loadPointEntries(clanId);
   const today = todayGameDay();
+  const weekStart = currentWeekStart(clanId, rollover, today);
   return {
     clanId,
     entries,
@@ -496,6 +513,8 @@ function context(clanId: number): Ctx {
     rollover,
     today,
     todayStart: dayStartMs(today, rollover),
+    weekStart,
+    weekStartMs: dayStartMs(weekStart, rollover),
     steps: listPointChanges(clanId).filter((c) => c.kind === 'step').length,
   };
 }
@@ -692,11 +711,14 @@ function planChanges(board: PointsBoard, overrides: Map<string, number>, changes
   return { writes, edits, canonKeys };
 }
 
-/** Where a save applies: from today's game day on, or to all history. */
-export type SaveMode = 'forward' | 'history';
+/**
+ * Where a save applies: from today's game day on, from the first day of the
+ * clan's week in progress on (its own week shape), or to all history.
+ */
+export type SaveMode = 'forward' | 'week' | 'history';
 
 export function isSaveMode(v: unknown): v is SaveMode {
-  return v === 'forward' || v === 'history';
+  return v === 'forward' || v === 'week' || v === 'history';
 }
 
 const NOTE_MAX = 300;
@@ -707,6 +729,25 @@ function cleanNote(note: unknown): string {
   return note.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, NOTE_MAX);
 }
 
+/** The game day a dated save starts on. */
+function savedFrom(ctx: Ctx, mode: Exclude<SaveMode, 'history'>): string {
+  return mode === 'week' ? ctx.weekStart : ctx.today;
+}
+
+/** The clan's entries once a save in `mode` is written, its dated values in step `stepId`. */
+function savedEntries(ctx: Ctx, mode: SaveMode, writes: OverrideWrite[], stepId: number | null, now: string): PointEntry[] {
+  if (mode === 'history') return applyWrites(ctx.entries, '', writes, null, now);
+  // "From this week on" holds through today, so a value an earlier save this
+  // week set for the same chests goes — it would still win from its own day.
+  return applyWrites(ctx.entries, savedFrom(ctx, mode), writes, stepId, now, { replaceLater: mode === 'week' });
+}
+
+/** Days of dated changes after `after` that lose values to a save leaving `next`. */
+function replacedSteps(entries: readonly PointEntry[], next: readonly PointEntry[], after: string): string[] {
+  const kept = new Set(next);
+  return [...new Set(entries.filter((e) => e.from !== '' && e.from > after && !kept.has(e)).map((e) => e.from))].sort();
+}
+
 export interface ChangesPreview {
   edits: PlannedEdit[];
   /** Today's game day — where a "from today on" save starts. */
@@ -715,6 +756,17 @@ export interface ChangesPreview {
     impact: PointsImpact;
     /** Today already has a dated change; this save joins it. */
     joinsStep: boolean;
+  };
+  /** From the first day of the clan's week in progress on. On that day itself
+   *  it is the same save as "from today on" (from = today). */
+  week: {
+    /** The week's first game day — where the save starts. */
+    from: string;
+    impact: PointsImpact;
+    /** That day already has a dated change; this save joins it. */
+    joinsStep: boolean;
+    /** Days later this week whose values for the same chests this save replaces. */
+    replacesSteps: string[];
   };
   history: {
     impact: PointsImpact;
@@ -733,23 +785,23 @@ interface SavePlan {
 
 function planSave(clanId: number, changes: PointChange[]): SavePlan {
   const ctx = context(clanId);
-  // Cut at today's start too: a "from today on" save splits the timeline there.
-  const groups = loadRecordGroups(clanId, cutsOf([ctx.schedule], [ctx.todayStart]));
+  // Cut at today's and the week's start too: a dated save splits the timeline there.
+  const groups = loadRecordGroups(clanId, cutsOf([ctx.schedule], [ctx.todayStart, ctx.weekStartMs]));
   const board = currentBoard(ctx, groups);
   return { ctx, groups, board, plan: planChanges(board, currentValues(ctx.schedule), changes) };
 }
 
 /**
- * Dry run of a save, both ways: the edits it amounts to, and what each mode
- * does to the clan's stored records. The page shows both and lets the admin
+ * Dry run of a save, every way: the edits it amounts to, and what each mode
+ * does to the clan's stored records. The page shows them and lets the admin
  * pick before anything is written.
  */
 export function previewPointChanges(clanId: number, changes: PointChange[]): ChangesPreview {
   const now = new Date().toISOString();
   const { ctx, groups, board, plan } = planSave(clanId, changes);
-  const forward = applyWrites(ctx.entries, ctx.today, plan.writes, null, now);
-  const history = applyWrites(ctx.entries, '', plan.writes, null, now);
-  const kept = new Set(history);
+  const forward = savedEntries(ctx, 'forward', plan.writes, null, now);
+  const history = savedEntries(ctx, 'history', plan.writes, null, now);
+  const week = savedEntries(ctx, 'week', plan.writes, null, now);
   return {
     edits: plan.edits,
     today: ctx.today,
@@ -757,9 +809,15 @@ export function previewPointChanges(clanId: number, changes: PointChange[]): Cha
       impact: computeImpact(groups, buildSchedule(forward, ctx.rollover), board, plan.canonKeys, ctx.schedule),
       joinsStep: ctx.entries.some((e) => e.from === ctx.today),
     },
+    week: {
+      from: ctx.weekStart,
+      impact: computeImpact(groups, buildSchedule(week, ctx.rollover), board, plan.canonKeys, ctx.schedule),
+      joinsStep: ctx.entries.some((e) => e.from === ctx.weekStart),
+      replacesSteps: replacedSteps(ctx.entries, week, ctx.weekStart),
+    },
     history: {
       impact: computeImpact(groups, buildSchedule(history, ctx.rollover), board, plan.canonKeys),
-      replacesSteps: [...new Set(ctx.entries.filter((e) => e.from !== '' && !kept.has(e)).map((e) => e.from))].sort(),
+      replacesSteps: replacedSteps(ctx.entries, history, ''),
     },
   };
 }
@@ -775,11 +833,13 @@ export interface SaveResult {
 
 /**
  * Save. 'forward' writes the values as today's dated step (joining one already
- * saved today) and moves only the records it changes — today's. 'history'
- * writes them for all history, replacing any dated value of the same chests,
- * logs the correction, and recalculates every record of the sources touched —
- * which also settles any that were already out of date. Either way exactly as
- * the preview reported.
+ * saved today) and moves only the records it changes — today's. 'week' does
+ * the same from the first day of the clan's week in progress, replacing what
+ * a later step this week set for the same chests. 'history' writes them for
+ * all history, replacing any dated value of the same chests, logs the
+ * correction, and recalculates every record of the sources touched — which
+ * also settles any that were already out of date. Every way exactly as the
+ * preview reported.
  */
 export function applyPointChanges(
   clanId: number,
@@ -790,34 +850,36 @@ export function applyPointChanges(
   const { ctx, groups, board, plan } = planSave(clanId, changes);
   const note = cleanNote(opts.note);
   const user = opts.user ?? '';
+  const mode = opts.mode;
   let next: PointEntry[] = ctx.entries;
   getDb().transaction(() => {
-    if (opts.mode === 'forward') {
-      const stepId = upsertStep(clanId, ctx.today, user, note, now);
-      next = applyWrites(ctx.entries, ctx.today, plan.writes, stepId, now);
-      savePointEntries(clanId, next);
-    } else {
-      next = applyWrites(ctx.entries, '', plan.writes, null, now);
+    if (mode === 'history') {
+      next = savedEntries(ctx, mode, plan.writes, null, now);
       savePointEntries(clanId, next);
       if (plan.edits.length > 0) insertPointLog(clanId, 'correction', plan.edits, note, user, now);
+    } else {
+      const stepId = upsertStep(clanId, savedFrom(ctx, mode), user, note, now);
+      next = savedEntries(ctx, mode, plan.writes, stepId, now);
+      // A step this save emptied (or one it created holding nothing) goes here.
+      savePointEntries(clanId, next);
     }
   })();
   const nextSchedule = buildSchedule(next, ctx.rollover);
   let impact: PointsImpact;
   let updated = 0;
-  if (opts.mode === 'forward') {
-    // Only what the dated change moves: today's chests, never an older one.
-    impact = computeImpact(groups, nextSchedule, board, plan.canonKeys, ctx.schedule);
-    if (plan.canonKeys.size > 0) updated = applyTimelineChange(clanId, ctx.schedule, nextSchedule, plan.canonKeys);
-  } else {
+  if (mode === 'history') {
     // Every record of the sources touched, which also settles any of them that
     // were already out of date.
     impact = computeImpact(groups, nextSchedule, board, plan.canonKeys);
     if (plan.canonKeys.size > 0) updated = recalculatePoints(clanId, plan.canonKeys);
+  } else {
+    // Only what the dated change moves: chests from its day on, never an older one.
+    impact = computeImpact(groups, nextSchedule, board, plan.canonKeys, ctx.schedule);
+    if (plan.canonKeys.size > 0) updated = applyTimelineChange(clanId, ctx.schedule, nextSchedule, plan.canonKeys);
   }
   return {
-    mode: opts.mode,
-    effectiveFrom: opts.mode === 'forward' ? ctx.today : '',
+    mode,
+    effectiveFrom: mode === 'history' ? '' : savedFrom(ctx, mode),
     edits: plan.edits,
     impact,
     updated,

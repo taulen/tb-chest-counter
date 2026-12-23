@@ -1074,12 +1074,21 @@ async function withBusy(fn) {
 
 /**
  * The save dialog: the edits once, then where they apply — from today's game
- * day on, or to all history — with what each does to the stored records, and
- * an optional note for the History view. Resolves { mode, note }, or null.
+ * day on, from the first day of the clan's week (its own week shape), or to
+ * all history — with what each does to the stored
+ * records, and an optional note for the History view. Resolves { mode, note },
+ * or null.
  */
 function saveDialog(preview) {
   const clan = esc(state.board.clan.name);
   const day = formatGameDayShort(preview.today);
+  const weekDay = formatGameDayShort(preview.week.from);
+  const weekText = preview.week.from === preview.today
+    ? t('This clan\'s week begins today, game day {day}, so this is the same as from today on.', { day: esc(weekDay) })
+    : t('This clan\'s week began on game day {day}. Chests from that day on score the new values. Chests from earlier weeks keep their points.', { day: esc(weekDay) });
+  const replacesHtml = (days) => (days.length > 0
+    ? `<span class="pb-flag">⚠ ${tn(days.length, 'It replaces what the dated change from {days} set for these chests.', 'It replaces what the dated changes from {days} set for these chests.', { days: esc(days.map(formatGameDayShort).join(', ')) })}</span>`
+    : '');
   // A source nobody had valued yet scored 0 everywhere: the fix belongs to
   // all history. Anything else defaults to leaving the past alone.
   const allUnset = preview.edits.every((e) => findSource(e.key)?.unset);
@@ -1096,14 +1105,23 @@ function saveDialog(preview) {
       ].filter(Boolean).join(' ');
       return impactHtml(p.impact, { intro });
     }
+    if (mode === 'week') {
+      const p = preview.week;
+      const intro = [
+        p.impact.records > 0
+          ? t('Chests of <strong>{clan}</strong> recorded since {day} are rescored; everything before keeps its points.', { clan, day: esc(weekDay) })
+          : t('No chest recorded since {day} changes — chests of <strong>{clan}</strong> from now on score the new values.', { clan, day: esc(weekDay) }),
+        p.joinsStep ? t('This joins the change already saved from {day}.', { day: esc(weekDay) }) : '',
+        replacesHtml(p.replacesSteps),
+      ].filter(Boolean).join(' ');
+      return impactHtml(p.impact, { intro });
+    }
     const p = preview.history;
     const intro = [
       p.impact.records > 0
         ? t('Every stored chest record of <strong>{clan}</strong> from these sources gets the new value, whatever day it was earned.', { clan })
         : t('No stored chest record of <strong>{clan}</strong> changes.', { clan }),
-      p.replacesSteps.length > 0
-        ? `<span class="pb-flag">⚠ ${tn(p.replacesSteps.length, 'It replaces what the dated change from {days} set for these chests.', 'It replaces what the dated changes from {days} set for these chests.', { days: esc(p.replacesSteps.map(formatGameDayShort).join(', ')) })}</span>`
-        : '',
+      replacesHtml(p.replacesSteps),
     ].filter(Boolean).join(' ');
     return impactHtml(p.impact, { intro });
   };
@@ -1124,6 +1142,7 @@ function saveDialog(preview) {
         <fieldset class="pb-modes">
           <legend class="pb-impact-heading">${t('Apply to')}</legend>
           ${option('forward', t('From today on'), t('Chests from game day {day} on score the new values. Chests from earlier days keep their points.', { day: esc(day) }))}
+          ${option('week', t('From this week on'), weekText)}
           ${option('history', t('All history'), t('Every chest this clan ever recorded is rescored. Use it to fix a value that was wrong.'))}
         </fieldset>
         <div class="pb-mode-impact">${modeImpact()}</div>

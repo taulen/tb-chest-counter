@@ -250,6 +250,11 @@ export function collapseRepeats(entries: readonly PointEntry[]): PointEntry[] {
  * - A date: the key's value from that day on. A value already saved for that
  *   day is replaced; one that only repeats the value in force the day before
  *   is dropped, so setting a value back leaves nothing behind.
+ *
+ * `replaceLater` also drops the key's values dated AFTER `day` — a save "from
+ * this week on" holds from the week's first day through today, so a value an
+ * earlier save this week set for the same chest goes. Without it a later
+ * dated value stays and still wins from its own day (editing a step).
  */
 export function applyWrites(
   entries: readonly PointEntry[],
@@ -257,6 +262,7 @@ export function applyWrites(
   writes: readonly OverrideWrite[],
   changeId: number | null,
   now: string,
+  { replaceLater = false } = {},
 ): PointEntry[] {
   let next = [...entries];
   for (const w of writes) {
@@ -268,7 +274,7 @@ export function applyWrites(
       }
       continue;
     }
-    next = next.filter((e) => !(sameKey(e, canon, w.chestName) && e.from === day));
+    next = next.filter((e) => !(sameKey(e, canon, w.chestName) && (replaceLater ? e.from >= day : e.from === day)));
     next.push({ sourceKey: w.sourceKey, chestName: w.chestName, from: day, value: w.points, changeId, updatedAt: now });
   }
   return collapseRepeats(next);

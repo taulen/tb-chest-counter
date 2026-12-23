@@ -9,6 +9,7 @@ import {
   getPointsForSourceAt, invalidateSourceKeySummary, loadPointSchedule, recalculatePoints,
 } from '../../src/data/repositories/source-points-repo.js';
 import { dayStartMs } from '../../src/data/point-timeline.js';
+import { setClanWeekStart } from '../../src/data/repositories/clan-repo.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
 
 /**
@@ -216,6 +217,77 @@ describe('all history', () => {
     applyPointChanges(1, [{ sourceKey: 'summoning dark omens', chestName: '', points: 60 }], { mode: 'history' });
     expect(stored('Level 10 Crypt', 'Orc Chest')).toEqual([5, 5, 5, 0]);
     expect(getPointsHistory(1).steps).toHaveLength(1);
+  });
+});
+
+describe('from this week on', () => {
+  // TODAY (2026-11-10) is a Tuesday: a Sunday week began 2026-11-08.
+  const WEEK = '2026-11-08';
+  const omens = (points: number): PointChange[] => [{ sourceKey: 'summoning dark omens', chestName: '', points }];
+
+  /** Save `changes` from today on as it was on game day `day`. */
+  function savedOn(day: string, changes: PointChange[]): void {
+    vi.setSystemTime(at(day, 5));
+    applyPointChanges(1, changes, { mode: 'forward' });
+    vi.setSystemTime(NOW);
+  }
+
+  it('rescores chests from the first day of the clan\'s week on; earlier weeks keep their points', () => {
+    seedCrypt();
+    const preview = previewPointChanges(1, crypt(0));
+    expect(preview.week).toMatchObject({ from: WEEK, joinsStep: false, replacesSteps: [], impact: { records: 2, delta: -10 } });
+
+    const result = applyPointChanges(1, crypt(0), { mode: 'week', note: 'from this week', user: 'leader' });
+    expect(result).toMatchObject({ mode: 'week', effectiveFrom: WEEK, updated: 2 });
+    expect(stored('Level 10 Crypt', 'Orc Chest')).toEqual([5, 5, 0, 0]);
+    expect(rows()).toEqual([{ source_key: 'common 10', chest_name: '', point_value: 0, effective_from: WEEK }]);
+    expect(getPointsHistory(1).steps).toEqual([expect.objectContaining({ effectiveFrom: WEEK, note: 'from this week', createdBy: 'leader' })]);
+    expect(getPointsBoard(1).sources.find((s) => s.key === 'common 10')?.points).toBe(0);
+    expect(previewRecalculate(1).records).toBe(0);
+  });
+
+  it('follows the clan\'s own week shape; on the week\'s first day it is the same save as from today on', () => {
+    seedCrypt();
+    setClanWeekStart(1, 'custom:2026-11-03:14');
+    expect(previewPointChanges(1, crypt(0)).week).toMatchObject({ from: '2026-11-03', impact: { records: 4, delta: -20 } });
+    // Tinman weeks run 2026-11-04 → 2026-11-10: today opens one.
+    setClanWeekStart(1, 'ancients');
+    const preview = previewPointChanges(1, crypt(0));
+    expect(preview.week).toMatchObject({ from: TODAY, joinsStep: false, replacesSteps: [] });
+    expect(preview.week.impact).toEqual(preview.forward.impact);
+    expect(applyPointChanges(1, crypt(0), { mode: 'week' })).toMatchObject({ effectiveFrom: TODAY, updated: 1 });
+  });
+
+  it('replaces what an earlier save this week set for the same chests, and says so first', () => {
+    seedCrypt();
+    record('Summoning Dark Omens', 'Minor Omen Chest', at('2026-11-09', 4), 50);
+    savedOn('2026-11-09', [...crypt(2), ...omens(60)]);
+    expect(stored('Level 10 Crypt', 'Orc Chest')).toEqual([5, 5, 2, 2]);
+
+    const preview = previewPointChanges(1, crypt(0));
+    expect(preview.week).toMatchObject({ from: WEEK, replacesSteps: ['2026-11-09'], impact: { records: 2, delta: -4 } });
+    applyPointChanges(1, crypt(0), { mode: 'week' });
+    // Today's value is the one saved — Monday's 2 would otherwise still win from Monday on.
+    expect(getPointsBoard(1).sources.find((s) => s.key === 'common 10')?.points).toBe(0);
+    expect(stored('Level 10 Crypt', 'Orc Chest')).toEqual([5, 5, 0, 0]);
+    // The other source's value from Monday stays, and so does Monday's change.
+    expect(stored('Summoning Dark Omens', 'Minor Omen Chest')).toEqual([60]);
+    expect(rows().filter((r) => r.chest_name === '')).toEqual([
+      { source_key: 'common 10', chest_name: '', point_value: 0, effective_from: WEEK },
+      { source_key: 'summoning dark omens', chest_name: '', point_value: 60, effective_from: '2026-11-09' },
+    ]);
+    expect(getPointsHistory(1).steps.map((s) => s.effectiveFrom)).toEqual(['2026-11-09', WEEK]);
+  });
+
+  it('a change left with nothing this week is deleted; one already on the week\'s first day is joined', () => {
+    seedCrypt();
+    savedOn('2026-11-09', crypt(2));
+    applyPointChanges(1, crypt(1), { mode: 'week' });
+    expect(getPointsHistory(1).steps.map((s) => s.effectiveFrom)).toEqual([WEEK]);
+    expect(previewPointChanges(1, crypt(3)).week?.joinsStep).toBe(true);
+    applyPointChanges(1, crypt(3), { mode: 'week' });
+    expect(rows()).toEqual([{ source_key: 'common 10', chest_name: '', point_value: 3, effective_from: WEEK }]);
+    expect(stored('Level 10 Crypt', 'Orc Chest')).toEqual([5, 5, 3, 3]);
   });
 });
 

@@ -23,11 +23,15 @@ A record resolves at `effective_at` (`COALESCE(earned_at, captured_at)`), the cl
 
 ## Saving from the board
 
-The board always shows and edits **today's** values. Every save is previewed both ways, and the admin picks one:
+The board always shows and edits **today's** values. Every save is previewed every way, and the admin picks one:
 
 - **From today on** (`mode: 'forward'`). The values are written as today's step, starting at today's reset.
   - A second save on the same day joins that step. As with the weekly goal history, the day's last word wins.
   - A dated row that only repeats the value in force the day before is dropped. A source-wide value equal to its built-in default counts as a repeat when the source has no per-chest defaults. So setting a value back leaves no step behind.
+- **From this week on** (`mode: 'week'`, Dec 2026). The same as from today on, but the step is dated on the first game day of the clan's week in progress, on the clan's own week shape (`clans.week_start`: Sunday, Tinman, SK Tinman or custom — see [clan-week.md](clan-week.md)). The week's chests all score one value, so a weekly ranking or goal isn't split mid-week.
+  - A step already on that day is joined.
+  - The step holds through today, so a value a later step this week set for the **same chests** is removed (`applyWrites` `replaceLater`); the preview lists those days (`week.replacesSteps`), and a step left with no rows is deleted. Later steps' values for other chests stay.
+  - On the week's first day it is the same save as from today on (`week.from` is today). The dialog still offers it, saying so, so the option doesn't come and go with the day.
 - **All history** (`mode: 'history'`). The written keys' whole timelines are replaced by one all-history value, and every record of those sources is recalculated.
   - Dated values of the same chests are removed. The preview lists the affected days (`replacesSteps`). A step left with no rows is deleted.
   - The save is logged as a correction.
