@@ -2394,13 +2394,16 @@ html.mp-sheet-open { overflow: hidden; }
 .hero-framed > .hero-framed-art { left: calc(13 * var(--u)); top: calc(9 * var(--u)); width: calc(72 * var(--u)); height: calc(72 * var(--u)); object-fit: cover; }
 .hero-framed > .hero-framed-frame { left: 0; top: calc(1.5 * var(--u)); width: calc(98 * var(--u)); height: calc(95 * var(--u)); object-fit: fill; }
 /* The hero level on the game's level plate (LevelView: 29 × 35, its top-left
-   53 px into and 8 px above the portrait), the number 1.5 px above centre. */
+   53 px into and 8 px above the portrait), the number 1.5 px above centre.
+   The plate is its level's (lib/game-art.js levelPlate) at its own size,
+   --pw × --ph game pixels (shields 4–6 are 35 × 36), centred where the
+   prefab's 29 × 35 one is (80.5, 18.5). */
 .hero-framed-level {
   position: absolute;
-  left: calc(66 * var(--u));
-  top: calc(1 * var(--u));
-  width: calc(29 * var(--u));
-  height: calc(35 * var(--u));
+  left: calc((80.5 - var(--pw, 29) / 2) * var(--u));
+  top: calc((18.5 - var(--ph, 35) / 2) * var(--u));
+  width: calc(var(--pw, 29) * var(--u));
+  height: calc(var(--ph, 35) * var(--u));
 }
 .hero-framed-level img { display: block; width: 100%; height: 100%; }
 /* No plate sprite yet (art index not in): a plate of ours in its place. */
@@ -10966,8 +10969,14 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .captain-gt-back,
 .captain-gt-face { left: calc(12 * var(--u)); top: calc(10.5 * var(--u)); width: calc(72 * var(--u)); height: calc(72 * var(--u)); object-fit: cover; }
 .captain-gt-frame { left: calc(1 * var(--u)); top: calc(2.5 * var(--u)); width: calc(94 * var(--u)); height: calc(92 * var(--u)); }
-/* The plate where the hero portrait's is (29 × 35, top-right of the art). */
-.captain-gt-level { left: calc(64 * var(--u)); top: 0; width: calc(29 * var(--u)); height: calc(35 * var(--u)); }
+/* The plate where the hero portrait's is (29 × 35, top-right of the art); a
+   wider one (--pw × --ph, see .hero-framed-level) centred on the same spot. */
+.captain-gt-level {
+  left: calc((78.5 - var(--pw, 29) / 2) * var(--u));
+  top: calc((17.5 - var(--ph, 35) / 2) * var(--u));
+  width: calc(var(--pw, 29) * var(--u));
+  height: calc(var(--ph, 35) * var(--u));
+}
 .captain-gt-level img { display: block; width: 100%; height: 100%; }
 .captain-gt-level.is-plain { border-radius: 6px 6px 12px 12px; background: color-mix(in srgb, var(--bg-primary) 82%, transparent); border: 1px solid var(--rarity); }
 .captain-gt-num {

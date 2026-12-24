@@ -9,7 +9,7 @@
 
 import { esc, formatDate, formatDateShort } from './ui.js';
 import { t, tGame } from './i18n.js';
-import { heroLevelBadgeUrl } from './game-art.js';
+import { levelPlate, levelPlateStyle } from './game-art.js';
 
 /** The game's clan ranks by number — official names, translated by tGame. */
 export const GAME_CLAN_RANKS = { 1: 'Leader', 2: 'Superior', 3: 'Officer', 4: 'Veteran', 5: 'Soldier' };
@@ -56,9 +56,10 @@ export function gameFactsHtml(player, { joined = true, heroLevel = false } = {})
 /**
  * The hero portrait, drawn as the game draws it: inside the player's chosen
  * frame (`frameUrl`: theirs, else the game's default "Standard"), with the
- * hero level written on the game's level plate at its top-right (the plate is
- * the game's sprite; until the art index is in, a plate of ours in the same
- * place). `size` is the portrait; the frame reaches past it on every side, so
+ * hero level written on the game's level plate at its top-right — the plate of
+ * that level's colour (levelPlate: bronze to 100, silver to 200, gold to 300,
+ * green to 400…); until the art index is in, a plate of ours in the same
+ * place. `size` is the portrait; the frame reaches past it on every side, so
  * the picture is about a third wider (98 × 95 game pixels around the
  * 72-pixel portrait). Without a frame image, the plain round portrait;
  * nothing when there is no portrait. Decorative: the name and the hero level
@@ -71,9 +72,9 @@ export function heroAvatarHtml(player, size = 40) {
   if (frame) {
     const box = Math.round((size * 98) / 72);
     const level = Number(player?.heroLevel) > 0 ? Math.floor(Number(player.heroLevel)) : null;
-    const plate = heroLevelBadgeUrl();
+    const plate = levelPlate(level);
     const badge = level === null ? ''
-      : `<span class="hero-framed-level${plate ? '' : ' is-plain'}">${plate ? `<img src="${esc(plate)}" alt="" decoding="async">` : ''}`
+      : `<span class="hero-framed-level${plate ? '' : ' is-plain'}"${levelPlateStyle(plate)}>${plate ? `<img src="${esc(plate.url)}" alt="" decoding="async">` : ''}`
         + `<span class="hero-framed-level-num${level >= 100 ? ' is-3' : ''}">${level}</span></span>`;
     return `<span class="hero-framed" style="--hero-box:${box}px;width:${box}px;height:${box}px" aria-hidden="true">`
       + `<img class="hero-framed-art" src="${esc(url)}" alt="" loading="lazy" decoding="async">`

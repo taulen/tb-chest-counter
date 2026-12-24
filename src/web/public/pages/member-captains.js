@@ -11,6 +11,7 @@ import { api } from '../lib/api.js';
 import { contentModal, esc, formatDate, formatDateShort } from '../lib/ui.js';
 import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
 import { heroAvatarHtml } from '../lib/game-facts.js';
+import { levelPlate, levelPlateStyle, loadGameArt } from '../lib/game-art.js';
 
 // City field 9's entry for the hero (gear is stored under this "captain" id).
 const HERO_ID = 1;
@@ -124,20 +125,21 @@ function portraitHtml(c, cls = 'captain-portrait') {
     : `<span class="${cls} is-empty" aria-hidden="true"></span>`;
 }
 
-// The game's shared tile art (level plate, star sprites) from the last load.
+// The game's shared tile art (star sprites) from the last load.
 let tileArt = {};
 
 /**
  * A captain's tile as the game's line-up draws it: the back and frame in the
  * captain's rarity colour (blue rare, violet epic, gold legendary, red
  * mythic — the unit icon's own sprites), the head shot between them, the
- * level on a dark shield plate at the top-right and the stars along the
- * bottom (src/game-art/unit-frames.ts). Null until that art is extracted —
+ * level on the plate of its level's colour at the top-right (levelPlate, the
+ * hero's ladder — the frame is the rarity's, the plate the level's) and the
+ * stars along the bottom (src/game-art/unit-frames.ts). Null until that art is extracted —
  * then the plain tile below stands in.
  */
 function gameTileHtml(c) {
   if (!c.tileBackUrl || !c.tileFrameUrl || !c.iconUrl) return null;
-  const plate = tileArt.levelPlateUrl;
+  const plate = levelPlate(c.level);
   const star = tileArt.starOnUrl;
   const stars = c.stars > 0
     ? `<span class="captain-gt-stars">${(star ? `<img src="${esc(star)}" alt="" decoding="async">` : '<span class="captain-star is-on">★</span>').repeat(c.stars)}</span>`
@@ -147,7 +149,7 @@ function gameTileHtml(c) {
         <img class="captain-gt-back" src="${esc(c.tileBackUrl)}" alt="" decoding="async">
         <img class="captain-gt-face" src="${esc(c.iconUrl)}" alt="" loading="lazy" decoding="async">
         <img class="captain-gt-frame" src="${esc(c.tileFrameUrl)}" alt="" decoding="async">
-        <span class="captain-gt-level${plate ? '' : ' is-plain'}">${plate ? `<img src="${esc(plate)}" alt="" decoding="async">` : ''}<span class="captain-gt-num${c.level >= 100 ? ' is-3' : ''}">${c.level}</span></span>
+        <span class="captain-gt-level${plate ? '' : ' is-plain'}"${levelPlateStyle(plate)}>${plate ? `<img src="${esc(plate.url)}" alt="" decoding="async">` : ''}<span class="captain-gt-num${c.level >= 100 ? ' is-3' : ''}">${c.level}</span></span>
         ${stars}
       </span>
       <span class="visually-hidden">${esc(t('Level {n}', { n: c.level }))}, ${esc(tn(c.stars, '{n} star', '{n} stars', { n: c.stars }))}</span>
@@ -715,7 +717,8 @@ export async function mountMemberCaptains(root, memberId) {
   el.dataset.mounted = String(memberId);
   let data;
   try {
-    data = await api(`/game/members/${memberId}/captains`);
+    // The art index too: the level plates come from it.
+    [data] = await Promise.all([api(`/game/members/${memberId}/captains`), loadGameArt()]);
   } catch {
     el.innerHTML = noteCard(t("Couldn't load this member's captains."));
     return;

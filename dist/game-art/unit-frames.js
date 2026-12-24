@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ITEM_FRAME = exports.ITEM_PLAIN_BACK = exports.ITEM_QUALITY_COLOURS = exports.CAPTAIN_STAR_OFF = exports.CAPTAIN_STAR_ON = exports.CAPTAIN_LEVEL_PLATE = exports.CAPTAIN_RARITY_COLOURS = exports.HERO_LEVEL_BADGE = exports.TIER_NUMERALS = exports.UNIT_TIER_COLOURS = void 0;
+exports.ITEM_FRAME = exports.ITEM_PLAIN_BACK = exports.ITEM_QUALITY_COLOURS = exports.CAPTAIN_STAR_OFF = exports.CAPTAIN_STAR_ON = exports.CAPTAIN_RARITY_COLOURS = exports.LEVEL_PLATES = exports.TIER_NUMERALS = exports.UNIT_TIER_COLOURS = void 0;
 exports.unitFrameTextures = unitFrameTextures;
+exports.levelPlateArt = levelPlateArt;
 exports.captainTileArt = captainTileArt;
 exports.itemFrameTextures = itemFrameTextures;
 exports.itemFrameArt = itemFrameArt;
@@ -62,32 +63,39 @@ function unitFrameTextures() {
     });
     return [...out];
 }
-/**
- * The plate the game writes a player's hero level on, at the top-right of
- * their framed portrait (prefab `UserIconView`, child `LevelView__level`:
- * 29×35, its top-left 53 px right of the portrait's left edge and 8 px above
- * it; the number centred, 1.5 px high). The view chooses among icons_tir_1 and
- * icons_tir_shield_1…6 in code we cannot read; this is the sprite the prefab
- * is saved with.
- */
-exports.HERO_LEVEL_BADGE = 'icons_tir_shield_4';
+exports.LEVEL_PLATES = [
+    { from: 1, sprite: 'icons_tir_shield_1', w: 29, h: 35 },
+    { from: 101, sprite: 'icons_tir_shield_2', w: 29, h: 35 },
+    { from: 201, sprite: 'icons_tir_shield_3', w: 29, h: 35 },
+    { from: 301, sprite: 'icons_tir_shield_4', w: 35, h: 36 },
+    { from: 401, sprite: 'icons_tir_shield_5', w: 35, h: 36 },
+    { from: 501, sprite: 'icons_tir_shield_6', w: 35, h: 36 },
+];
+/** Every step of the ladder, lowest first — a step without its sprite keeps its place (image null), so no level borrows another's colour. */
+function levelPlateArt(available) {
+    return exports.LEVEL_PLATES.map((p) => {
+        const image = (0, selection_js_1.safeArtName)(p.sprite);
+        return { from: p.from, image: available(image) ? image : null, w: p.w, h: p.h };
+    });
+}
 /**
  * A captain's tile, as the game's line-up draws it (user's screenshot, Nov
  * 2026: Carter purple = epic, Helen gold = legendary, Farhad red = mythic):
  * the unit icon's back and frame in the captain's RARITY colour (T75 f2:
  * 1 rare → blue, 2 epic → violet, 3 legendary → gold, 4 mythic → red — the
  * same back_icon_units / frame_icon_units sprites a unit icon uses), the
- * captain's head shot (T75 smallIcon) between them, the level on a dark
- * shield plate at the top-right, and the stars along the bottom edge.
+ * captain's head shot (T75 smallIcon) between them, the level on the plate
+ * of its level at the top-right (LEVEL_PLATES, the hero's ladder), and the
+ * stars along the bottom edge. The frame's colour is the RARITY's, the
+ * plate's the LEVEL's: two ladders, never one for the other.
  */
 exports.CAPTAIN_RARITY_COLOURS = {
     1: 'blue', 2: 'violet', 3: 'gold', 4: 'red',
 };
-exports.CAPTAIN_LEVEL_PLATE = 'icons_tir_shield_2';
 exports.CAPTAIN_STAR_ON = 'icons_star_up';
 exports.CAPTAIN_STAR_OFF = 'icons_star_down';
 function captainTileArt(available) {
-    const out = { backs: {}, frames: {}, levelPlate: null, starOn: null, starOff: null };
+    const out = { backs: {}, frames: {}, starOn: null, starOff: null };
     for (const [rarity, colour] of Object.entries(exports.CAPTAIN_RARITY_COLOURS)) {
         const back = (0, selection_js_1.safeArtName)(backName(colour));
         const frame = (0, selection_js_1.safeArtName)(frameName(colour));
@@ -97,7 +105,6 @@ function captainTileArt(available) {
         }
     }
     const pick = (n) => (available((0, selection_js_1.safeArtName)(n)) ? (0, selection_js_1.safeArtName)(n) : null);
-    out.levelPlate = pick(exports.CAPTAIN_LEVEL_PLATE);
     out.starOn = pick(exports.CAPTAIN_STAR_ON);
     out.starOff = pick(exports.CAPTAIN_STAR_OFF);
     return out;
@@ -140,9 +147,7 @@ function itemFrameArt(available) {
 /** Every texture we take from the client build. */
 function clientUiTextures() {
     return [...new Set([
-            ...unitFrameTextures(),
-            exports.HERO_LEVEL_BADGE,
-            exports.CAPTAIN_LEVEL_PLATE,
+            ...unitFrameTextures(), ...exports.LEVEL_PLATES.map((p) => p.sprite),
             exports.CAPTAIN_STAR_ON,
             exports.CAPTAIN_STAR_OFF,
             ...itemFrameTextures(),

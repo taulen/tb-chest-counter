@@ -58,14 +58,60 @@ export function unitFrameTextures(): string[] {
 }
 
 /**
- * The plate the game writes a player's hero level on, at the top-right of
- * their framed portrait (prefab `UserIconView`, child `LevelView__level`:
- * 29×35, its top-left 53 px right of the portrait's left edge and 8 px above
- * it; the number centred, 1.5 px high). The view chooses among icons_tir_1 and
- * icons_tir_shield_1…6 in code we cannot read; this is the sprite the prefab
- * is saved with.
+ * The plate the game writes a level on: a player's hero level at the top-right
+ * of their framed portrait (prefab `UserIconView`, child `LevelView__level`:
+ * its top-left 53 px right of the portrait's left edge and 8 px above it; the
+ * number centred, 1.5 px high), and a captain's on its line-up tile.
+ *
+ * Its colour is the LEVEL's, one step every 100 levels (user, Dec 24 2026, from
+ * the game: gold from 201, green from 301 — until then every hero plate was
+ * shield 4, the green the prefab is saved with, and every captain's shield 2):
+ *
+ *   1–100 bronze · 101–200 silver · 201–300 gold · 301–400 green
+ *   401–500 blue · 501 and up violet
+ *
+ * The client's sprites are exactly this ladder (icons_tir_shield_1…6; the
+ * brown square icons_tir_1 the view can also pick is not on it). The art index
+ * serves the steps (mappings.levelPlates) and lib/game-art.js levelPlate()
+ * picks one, so the ladder lives here only. Shields
+ * 1–3 are 29×35, 4–6 a wider 35×36: each is drawn at its own size, centred
+ * where the prefab's 29×35 plate sits (style.css .hero-framed-level and
+ * .captain-gt-level read `--pw`/`--ph`). On prod in Dec 2026 heroes ran 7–383
+ * and captains 1–445.
  */
-export const HERO_LEVEL_BADGE = 'icons_tir_shield_4';
+export interface LevelPlate {
+  /** The lowest level that gets this plate. */
+  from: number;
+  sprite: string;
+  /** The sprite's size in game pixels. */
+  w: number;
+  h: number;
+}
+
+export const LEVEL_PLATES: readonly LevelPlate[] = [
+  { from: 1, sprite: 'icons_tir_shield_1', w: 29, h: 35 },
+  { from: 101, sprite: 'icons_tir_shield_2', w: 29, h: 35 },
+  { from: 201, sprite: 'icons_tir_shield_3', w: 29, h: 35 },
+  { from: 301, sprite: 'icons_tir_shield_4', w: 35, h: 36 },
+  { from: 401, sprite: 'icons_tir_shield_5', w: 35, h: 36 },
+  { from: 501, sprite: 'icons_tir_shield_6', w: 35, h: 36 },
+];
+
+/** A level plate as the art index serves it: `image` is null when that sprite was not extracted. */
+export interface LevelPlateArt {
+  from: number;
+  image: string | null;
+  w: number;
+  h: number;
+}
+
+/** Every step of the ladder, lowest first — a step without its sprite keeps its place (image null), so no level borrows another's colour. */
+export function levelPlateArt(available: (name: string) => boolean): LevelPlateArt[] {
+  return LEVEL_PLATES.map((p) => {
+    const image = safeArtName(p.sprite);
+    return { from: p.from, image: available(image) ? image : null, w: p.w, h: p.h };
+  });
+}
 
 /**
  * A captain's tile, as the game's line-up draws it (user's screenshot, Nov
@@ -73,13 +119,14 @@ export const HERO_LEVEL_BADGE = 'icons_tir_shield_4';
  * the unit icon's back and frame in the captain's RARITY colour (T75 f2:
  * 1 rare → blue, 2 epic → violet, 3 legendary → gold, 4 mythic → red — the
  * same back_icon_units / frame_icon_units sprites a unit icon uses), the
- * captain's head shot (T75 smallIcon) between them, the level on a dark
- * shield plate at the top-right, and the stars along the bottom edge.
+ * captain's head shot (T75 smallIcon) between them, the level on the plate
+ * of its level at the top-right (LEVEL_PLATES, the hero's ladder), and the
+ * stars along the bottom edge. The frame's colour is the RARITY's, the
+ * plate's the LEVEL's: two ladders, never one for the other.
  */
 export const CAPTAIN_RARITY_COLOURS: Record<number, (typeof UNIT_TIER_COLOURS)[number]> = {
   1: 'blue', 2: 'violet', 3: 'gold', 4: 'red',
 };
-export const CAPTAIN_LEVEL_PLATE = 'icons_tir_shield_2';
 export const CAPTAIN_STAR_ON = 'icons_star_up';
 export const CAPTAIN_STAR_OFF = 'icons_star_down';
 
@@ -87,13 +134,12 @@ export interface CaptainTileArt {
   /** Rarity (1–4) → back / frame image (safeArtName), for the rarities extracted. */
   backs: Record<string, string>;
   frames: Record<string, string>;
-  levelPlate: string | null;
   starOn: string | null;
   starOff: string | null;
 }
 
 export function captainTileArt(available: (name: string) => boolean): CaptainTileArt {
-  const out: CaptainTileArt = { backs: {}, frames: {}, levelPlate: null, starOn: null, starOff: null };
+  const out: CaptainTileArt = { backs: {}, frames: {}, starOn: null, starOff: null };
   for (const [rarity, colour] of Object.entries(CAPTAIN_RARITY_COLOURS)) {
     const back = safeArtName(backName(colour));
     const frame = safeArtName(frameName(colour));
@@ -103,7 +149,6 @@ export function captainTileArt(available: (name: string) => boolean): CaptainTil
     }
   }
   const pick = (n: string): string | null => (available(safeArtName(n)) ? safeArtName(n) : null);
-  out.levelPlate = pick(CAPTAIN_LEVEL_PLATE);
   out.starOn = pick(CAPTAIN_STAR_ON);
   out.starOff = pick(CAPTAIN_STAR_OFF);
   return out;
@@ -158,7 +203,7 @@ export function itemFrameArt(available: (name: string) => boolean): ItemFrameArt
 /** Every texture we take from the client build. */
 export function clientUiTextures(): string[] {
   return [...new Set([
-    ...unitFrameTextures(), HERO_LEVEL_BADGE, CAPTAIN_LEVEL_PLATE, CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF,
+    ...unitFrameTextures(), ...LEVEL_PLATES.map((p) => p.sprite), CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF,
     ...itemFrameTextures(),
   ])];
 }

@@ -15,8 +15,8 @@ import {
   loadTroopList,
 } from '../../src/game-art/mappings.js';
 import {
-  unitFrameArt, unitFrameTextures, clientUiTextures, HERO_LEVEL_BADGE, UNIT_TIER_COLOURS, TIER_NUMERALS,
-  CAPTAIN_LEVEL_PLATE, CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF, captainTileArt,
+  unitFrameArt, unitFrameTextures, clientUiTextures, LEVEL_PLATES, UNIT_TIER_COLOURS, TIER_NUMERALS,
+  CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF, captainTileArt,
   itemFrameArt, itemFrameTextures, ITEM_FRAME, ITEM_PLAIN_BACK, ITEM_QUALITY_COLOURS,
 } from '../../src/game-art/unit-frames.js';
 import { captainScaledArt, captainFullArt } from '../../src/game-art/mappings.js';
@@ -231,7 +231,9 @@ describe('mappings', () => {
     expect(partial['6']).toEqual({ back: 'back_icon_units_72x72_red', frame: 'frame_icon_units_94x92_red', badge: null, numeral: null });
     expect(UNIT_TIER_COLOURS).toHaveLength(TIER_NUMERALS.length);
     expect(clientUiTextures()).toEqual([
-      ...textures, HERO_LEVEL_BADGE, CAPTAIN_LEVEL_PLATE, CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF, ...itemFrameTextures(),
+      ...textures,
+      'icons_tir_shield_1', 'icons_tir_shield_2', 'icons_tir_shield_3', 'icons_tir_shield_4', 'icons_tir_shield_5', 'icons_tir_shield_6',
+      CAPTAIN_STAR_ON, CAPTAIN_STAR_OFF, ...itemFrameTextures(),
     ]);
   });
 
@@ -261,7 +263,6 @@ describe('mappings', () => {
     expect(captainTileArt((n) => have.has(n))).toEqual({
       backs: { 2: 'back_icon_units_72x72_violet', 3: 'back_icon_units_72x72_gold' },
       frames: { 2: 'frame_icon_units_94x92_violet', 3: 'frame_icon_units_94x92_gold' },
-      levelPlate: 'icons_tir_shield_2',
       starOn: 'icons_star_up',
       starOff: null,
     });
@@ -301,9 +302,12 @@ describe('mappings', () => {
     expect(avatarFrameImageFrom(m, null)).toBe('custom_frame_default');
     expect(avatarFrameImageFrom({ ...m, avatarFrames: {} }, 26)).toBeNull();
     expect(avatarFrameImageFrom(null, 26)).toBeNull();
-    // The hero-level plate comes from the client build, like the unit frames.
-    expect(m.heroLevelBadge).toBe('icons_tir_shield_4');
-    expect(buildMappings(st, [], new Set(), (n) => n !== 'icons_tir_shield_4').heroLevelBadge).toBeNull();
+    // The level plates come from the client build, like the unit frames: one
+    // per 100 levels, a step whose sprite is missing kept with no image.
+    expect(m.levelPlates).toEqual(LEVEL_PLATES.map((p) => ({ from: p.from, image: p.sprite, w: p.w, h: p.h })));
+    expect(m.levelPlates?.map((p) => p.from)).toEqual([1, 101, 201, 301, 401, 501]);
+    expect(buildMappings(st, [], new Set(), (n) => n !== 'icons_tir_shield_4').levelPlates?.[3])
+      .toEqual({ from: 301, image: null, w: 35, h: 36 });
     // City looks: the step the city level has reached; the default look when unknown.
     expect(m.cityLooks).toEqual({ '9': { '1': 'player_city_lv1_icon', '20': 'player_city_lv5_icon' } });
     expect(cityLookImageFrom(m, 9, 19)).toBe('player_city_lv1_icon');

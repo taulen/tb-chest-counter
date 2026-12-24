@@ -47,12 +47,13 @@ import path from 'path';
 import type { ArtItem, ArtStatic, ArtUnit } from './art-static.js';
 import { EVENT_ART, STATUS_ART, isChestName, isResourceItem, safeArtName } from './selection.js';
 import {
-  HERO_LEVEL_BADGE,
   captainTileArt,
   itemFrameArt,
+  levelPlateArt,
   unitFrameArt,
   type CaptainTileArt,
   type ItemFrameArt,
+  type LevelPlateArt,
   type UnitFrameArt,
 } from './unit-frames.js';
 
@@ -67,8 +68,13 @@ export interface ArtMappings {
   heroAvatars: Record<string, string>;
   /** T52 frame id (game_players.avatar_frame) → the frame drawn around the hero portrait. */
   avatarFrames: Record<string, string>;
-  /** The plate the hero level is written on over a framed portrait (client UI art), or null. */
-  heroLevelBadge: string | null;
+  /**
+   * The plate a hero's or captain's level is written on, one per step of its
+   * level (unit-frames.ts LEVEL_PLATES), lowest first. Absent before selection
+   * 16, which had one plate for every hero (`heroLevelBadge`) and one for every
+   * captain (`captainTile.levelPlate`).
+   */
+  levelPlates?: LevelPlateArt[];
   /** Tools troop/defender id → icon (null: no T9 unit matched). Was `mercenaries` (mercs only) before Nov 2026. */
   troops: Record<string, string | null>;
   /** Tools troop/defender id → the matched unit's tier (null: none, or its rows disagree). */
@@ -112,7 +118,7 @@ export interface ArtMappings {
 
 export function emptyMappings(): ArtMappings {
   return {
-    heroAvatars: {}, avatarFrames: {}, heroLevelBadge: null, troops: {}, troopTiers: {}, unitFrames: {},
+    heroAvatars: {}, avatarFrames: {}, levelPlates: [], troops: {}, troopTiers: {}, unitFrames: {},
     chests: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
     artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null }, epics: {},
   };
@@ -330,7 +336,7 @@ export function buildMappings(
   return {
     heroAvatars: heroAvatarIcons(st, available),
     avatarFrames: avatarFrameIcons(st, available),
-    heroLevelBadge: available(safeArtName(HERO_LEVEL_BADGE)) ? safeArtName(HERO_LEVEL_BADGE) : null,
+    levelPlates: levelPlateArt(available),
     troops: matchTroopIcons(troops, st.units, available),
     troopTiers: matchTroopTiers(troops, st.units),
     unitFrames: unitFrameArt(available),

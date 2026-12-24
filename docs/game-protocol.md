@@ -335,9 +335,14 @@ Image sprite references), which is where the geometry below comes from:
   sprite stretched to 98×95 and centred 4 px low (`backForFrame` is opaque and
   belongs to frame previews, not drawn), and the **hero level** on a
   `LevelView` plate — 29×35, top-left 53 px into and 8 px above the portrait,
-  the number centred. The view picks among `icons_tir_1` / `icons_tir_shield_1…6`
-  in code; we use the sprite the prefab is saved with, `icons_tir_shield_4`
-  (`heroLevelBadge`).
+  the number centred. The plate's colour is the **level's**, one step every
+  100 levels (user, Dec 24 2026, from the game): 1–100 bronze
+  `icons_tir_shield_1`, 101–200 silver `_2`, 201–300 gold `_3`, 301–400 green
+  `_4`, 401–500 blue `_5`, 501+ violet `_6` (unit-frames.ts `LEVEL_PLATES`,
+  mapping `levelPlates`, picked by lib/game-art.js `levelPlate`; selection 16).
+  Shields 4–6 are 35×36, not 29×35: each is drawn at its own size, centred on
+  the prefab's plate. Until then every hero got `_4` (the sprite the prefab is
+  saved with — green on a level-255 hero) and every captain `_2`.
 - **Item tiles** (chest rewards and chests, `itemFrames`; selection 10): the
   inventory / reward-window look — a 72×72 back
   `back_icon_subject_72x72_<colour>` coloured by the item's **quality grade**
@@ -803,8 +808,9 @@ else the level-up art; the dialog and hover card show it.
 `captainTileArt`): the unit icon's back and frame in the RARITY colour
 (1 rare → blue, 2 epic → violet, 3 legendary → gold, 4 mythic → red; the same
 `back_icon_units_72x72_*` / `frame_icon_units_94x92_*` client sprites), the
-head shot between them, the level on `icons_tir_shield_2` at the top-right and
-`icons_star_up` per star along the bottom.
+head shot between them, the level at the top-right on the plate of its LEVEL
+(the hero's ladder above — the frame is the rarity's colour, the plate the
+level's) and `icons_star_up` per star along the bottom.
 
 **Levels, XP and the Stats screen come from T10 (Heroes)** — the hero and
 every captain is a row there (key = the field-9 id; f1 type 0 hero / 1

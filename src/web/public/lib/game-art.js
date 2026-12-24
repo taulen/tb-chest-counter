@@ -289,9 +289,29 @@ export function cityLookUrl(lookId, cityLevel) {
   return gameArtUrl(icons[String(step)]);
 }
 
-/** The plate the game writes the hero level on over a framed portrait, or null. */
-export function heroLevelBadgeUrl() {
-  return gameArtUrl(art?.mappings?.heroLevelBadge);
+/**
+ * The plate the game writes a hero's or captain's level on — its colour is
+ * the level's, one step every 100 levels (src/game-art/unit-frames.ts
+ * LEVEL_PLATES; the index serves the steps) — as { url, w, h } in game
+ * pixels, or null when that step's sprite isn't in (yet) or there is no level:
+ * the caller then draws a plain plate of ours. Never another step's colour.
+ */
+export function levelPlate(level) {
+  const n = Number(level);
+  const steps = art?.mappings?.levelPlates;
+  if (!Array.isArray(steps) || !(n >= 1)) return null;
+  let step = null;
+  for (const s of steps) if (s.from <= n) step = s;
+  const url = step ? gameArtUrl(step.image) : null;
+  return url ? { url, w: step.w, h: step.h } : null;
+}
+
+/**
+ * The plate's own size as inline custom properties (style.css centres the
+ * plate where the prefab's 29 × 35 one sits; shields 4–6 are 35 × 36).
+ */
+export function levelPlateStyle(plate) {
+  return plate ? ` style="--pw:${Number(plate.w) || 29};--ph:${Number(plate.h) || 35}"` : '';
 }
 
 // Start at import: by the time a page renders its first table the index is

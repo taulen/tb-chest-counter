@@ -309,8 +309,9 @@ function createGameRouter() {
                 gear.set(it.captainId, []);
             gear.get(it.captainId).push({ position: it.position, itemType: it.itemType, firstSeen: it.firstSeen, ...itemView(it.itemType, it.enchantment, it.gems) });
         }
-        // The game's captain tile pieces (rarity back + frame, level plate, stars)
-        // and the captain screen's full-body art (carter_scaled), when extracted.
+        // The game's captain tile pieces (rarity back + frame, stars) and the
+        // captain screen's full-body art (carter_scaled), when extracted. The level
+        // plate goes by the level: the page picks it (lib/game-art.js levelPlate).
         const tile = mappings?.captainTile;
         const fullArt = mappings?.captainArt ?? {};
         const describe = (id) => {
@@ -369,9 +370,8 @@ function createGameRouter() {
             hero,
             dragon: dragon ? { ...dragon, readAt: city?.capturedAt ?? null } : null,
             hallOfFame,
-            // Shared tile art: the level plate and the star sprites (null until extracted).
+            // Shared tile art: the star sprites (null until extracted).
             tileArt: {
-                levelPlateUrl: tile?.levelPlate ? (0, index_js_2.gameArtUrl)(tile.levelPlate) : null,
                 starOnUrl: tile?.starOn ? (0, index_js_2.gameArtUrl)(tile.starOn) : null,
                 starOffUrl: tile?.starOff ? (0, index_js_2.gameArtUrl)(tile.starOff) : null,
             },

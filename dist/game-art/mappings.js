@@ -75,7 +75,7 @@ const selection_js_1 = require("./selection.js");
 const unit_frames_js_1 = require("./unit-frames.js");
 function emptyMappings() {
     return {
-        heroAvatars: {}, avatarFrames: {}, heroLevelBadge: null, troops: {}, troopTiers: {}, unitFrames: {},
+        heroAvatars: {}, avatarFrames: {}, levelPlates: [], troops: {}, troopTiers: {}, unitFrames: {},
         chests: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
         artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null }, epics: {},
     };
@@ -287,7 +287,7 @@ function buildMappings(st, troops, resourceNames, available) {
     return {
         heroAvatars: heroAvatarIcons(st, available),
         avatarFrames: avatarFrameIcons(st, available),
-        heroLevelBadge: available((0, selection_js_1.safeArtName)(unit_frames_js_1.HERO_LEVEL_BADGE)) ? (0, selection_js_1.safeArtName)(unit_frames_js_1.HERO_LEVEL_BADGE) : null,
+        levelPlates: (0, unit_frames_js_1.levelPlateArt)(available),
         troops: matchTroopIcons(troops, st.units, available),
         troopTiers: matchTroopTiers(troops, st.units),
         unitFrames: (0, unit_frames_js_1.unitFrameArt)(available),
