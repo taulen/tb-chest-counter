@@ -124,9 +124,24 @@ describe('EVENT_CATALOG', () => {
     const sk = getEventCatalogSummary({ seasonalKingdom: true }).map((e) => e.key);
     expect(normal).not.toContain('gifts-of-the-forest');
     expect(sk).toContain('gifts-of-the-forest');
-    // Everything else is everyone's: the SK list is the normal one plus its own.
+    // Everything else is everyone's but the events an SK doesn't run: the SK
+    // list is the normal one minus those, plus its own.
     const skOnly = EVENT_CATALOG.filter((e) => e.seasonalKingdomOnly).map((e) => e.key);
-    expect(sk.filter((k) => !skOnly.includes(k))).toEqual(normal);
+    const normalOnly = EVENT_CATALOG.filter((e) => e.normalKingdomOnly).map((e) => e.key);
+    expect(sk.filter((k) => !skOnly.includes(k))).toEqual(normal.filter((k) => !normalOnly.includes(k)));
+  });
+
+  it('leaves Olympus and Dark Omens off an SK clan\'s list: a Seasonal Kingdom runs neither', () => {
+    const normal = getEventCatalogSummary().map((e) => e.key);
+    const sk = getEventCatalogSummary({ seasonalKingdom: true }).map((e) => e.key);
+    for (const key of ['olympus', 'dark-omens']) {
+      expect(normal, key).toContain(key);
+      expect(sk, key).not.toContain(key);
+    }
+    // An event can't be both kingdoms' only.
+    for (const def of EVENT_CATALOG) {
+      expect(def.seasonalKingdomOnly && def.normalKingdomOnly, def.key).toBeFalsy();
+    }
   });
 
   it('times Gifts of the Forest by the game, back to back like a cycle', () => {

@@ -22,7 +22,7 @@ The season opened on 2026-11-11 at 09:00 UTC and runs to 2027-02-08 09:00. Its f
 - **Ancients:** Ancients' Treasure (players call it "Vaults day"), then Rise of the Ancients (Tinman) the next day. Tinman fell on Nov 13, then every 5 days from Nov 17. The feed labels it "6-day rotation", which is wrong; go by the dates.
 - **Ragnarök:** Nov 12, Nov 15, then every 5 days from Nov 19. The last run, Feb 5–8, is 3 days long.
 - **Pursuit of Experience (Runics):** every 5 days from Nov 20.
-- **Not listed at all:** Trials of Olympus, Dark Omens. An SK clan gets no runs for those; the Events page falls back to its fixed Weekly/Monthly selector.
+- **Not listed at all:** Trials of Olympus, Dark Omens. A Seasonal Kingdom doesn't run either, so they are `normalKingdomOnly` in the catalog (Dec 24 2026): an SK clan gets no Events tab, profile card or run list for them. Until then both tabs sat on the SK clan's Events page with nothing in them.
 - **SK-only events in the feed** (Forest Mysteries, Lucky Bazaar, Summon Mastery, Pinnacle of Warfare, Path of Legend) aren't in the event catalog. Their chests are still counted like any other gift. Gifts of the Forest has a tab of its own (below), timed by the game, not the feed; so do the season's 2-hour events ([below](#the-seasons-own-events-events-tabs-dec-19-2026)).
 
 ## Gifts of the Forest (Events tab, Dec 19 2026)

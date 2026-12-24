@@ -96,6 +96,7 @@ exports.EVENT_CATALOG = [
         showLevelCard: false,
         // Five contiguous "Day x/5" VEVENTs → one 5-day occurrence.
         calendarNames: ['Trials of Olympus'],
+        normalKingdomOnly: true,
         rules: [
             { chestName: 'Tartaros Chest', label: 'Tartaros' },
             // Clan placement reward handed to the leader at the end of the run — the
@@ -128,6 +129,7 @@ exports.EVENT_CATALOG = [
         columnMode: 'chest',
         showLevelCard: false,
         calendarNames: ['Dark Omens'],
+        normalKingdomOnly: true,
         rules: [
             // Minor/Major/Epic summon chests share one column to keep the (now
             // wider) table readable; the drill-down still breaks them out.
@@ -461,11 +463,12 @@ function hasEventWindows(def) {
 }
 /**
  * Catalog trimmed to what the sub-tab bar needs, ordered. A Seasonal Kingdom
- * clan's own events are left out for every other clan.
+ * clan's own events are left out for every other clan, and the events a
+ * Seasonal Kingdom doesn't run (Olympus, Dark Omens) for an SK clan.
  */
 function getEventCatalogSummary(opts = {}) {
     return [...exports.EVENT_CATALOG]
-        .filter((e) => !e.seasonalKingdomOnly || opts.seasonalKingdom)
+        .filter((e) => (opts.seasonalKingdom ? !e.normalKingdomOnly : !e.seasonalKingdomOnly))
         .sort((a, b) => a.order - b.order)
         .map(({ key, name, order, description }) => ({ key, name, order, description }));
 }

@@ -206,6 +206,11 @@ export interface EventDefinition {
    * the tab, the profile's card and the run list exist for no other clan.
    */
   seasonalKingdomOnly?: boolean;
+  /**
+   * The reverse: a Seasonal Kingdom has no runs of this event (Olympus, Dark
+   * Omens), so an SK clan gets no tab, profile card or run list for it.
+   */
+  normalKingdomOnly?: boolean;
   rules: EventMatchRule[];
 }
 
@@ -274,6 +279,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
     showLevelCard: false,
     // Five contiguous "Day x/5" VEVENTs → one 5-day occurrence.
     calendarNames: ['Trials of Olympus'],
+    normalKingdomOnly: true,
     rules: [
       { chestName: 'Tartaros Chest', label: 'Tartaros' },
       // Clan placement reward handed to the leader at the end of the run — the
@@ -306,6 +312,7 @@ export const EVENT_CATALOG: EventDefinition[] = [
     columnMode: 'chest',
     showLevelCard: false,
     calendarNames: ['Dark Omens'],
+    normalKingdomOnly: true,
     rules: [
       // Minor/Major/Epic summon chests share one column to keep the (now
       // wider) table readable; the drill-down still breaks them out.
@@ -644,7 +651,8 @@ export function hasEventWindows(def: Pick<EventDefinition, 'cycle' | 'gameEventC
 
 /**
  * Catalog trimmed to what the sub-tab bar needs, ordered. A Seasonal Kingdom
- * clan's own events are left out for every other clan.
+ * clan's own events are left out for every other clan, and the events a
+ * Seasonal Kingdom doesn't run (Olympus, Dark Omens) for an SK clan.
  */
 export function getEventCatalogSummary(opts: { seasonalKingdom?: boolean } = {}): Array<{
   key: string;
@@ -653,7 +661,7 @@ export function getEventCatalogSummary(opts: { seasonalKingdom?: boolean } = {})
   description: string;
 }> {
   return [...EVENT_CATALOG]
-    .filter((e) => !e.seasonalKingdomOnly || opts.seasonalKingdom)
+    .filter((e) => (opts.seasonalKingdom ? !e.normalKingdomOnly : !e.seasonalKingdomOnly))
     .sort((a, b) => a.order - b.order)
     .map(({ key, name, order, description }) => ({ key, name, order, description }));
 }
