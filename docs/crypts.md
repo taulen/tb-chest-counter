@@ -66,11 +66,27 @@ Crypt reports shared in chat (`research/tools/crypt-reports.mts`, see
 - **The Tar is rounded down:** 30,541 for 30,541.5.
 
 **The 1.1** is the explore window's **"Bonus +10%"** button:
-- It sends the Crypt's maximum load at once. In shared reports that load is
-  `maxOilCount` rounded UP to whole strikes: Common 25 carries 63,000 (14
-  strikes), not 60,000. The left button sends one step.
+- It sends the Crypt's maximum, `maxOilCount` less the cost reduction, at
+  once; the window labels it that way (Common 10: "Bonus +10% 1.68K" = 3,000 ×
+  0.56). The left button sends one step.
 - The Tar the march doesn't need comes back.
-- A march that can't finish the Crypt spends its whole load.
+
+**How many marches.** A march explores whole strikes only, so one Bonus
+march takes at most ⌊maxOilCount ÷ tarPerStrike⌋ strikes: Rare 30's 80,000 is
+13⅓ strikes → 13, Common 25 13, Epic 30 15, Epic 35 15, Tartaros 35 13. A
+Crypt that needs more is a second march.
+- Found Dec 25 2026: a Rare 30 at 885 % needs 14 strikes. The first march used
+  48,126 (13 strikes) and stopped at 99 %; a second used 3,702 (1). The page had
+  rounded the load UP to 14 strikes and showed one march. Three shared first
+  marches that carried the exact maximum agree (13 of 13⅓).
+- A march that can't finish the Crypt spends all its whole strikes, and the
+  rest of the load comes back.
+- Splitting never changes the total Tar: the first march's strikes are whole,
+  so the second takes the strikes still needed.
+- About four in five shared max-size marches carry more: the maximum rounded
+  UP to the window's steps (Common 25 63,000 = 14 strikes, Rare 30 84,000,
+  Epic 30 64,000 = 16), with the 10 % too. Which control sends that is not
+  known. The page counts by the Bonus button's own amount.
 
 **Everything adds up.** Efficiency = every kind-11 line that reaches the Crypt
 (general + Common/Rare/Epic + the research tree's "Exploration efficiency",
@@ -247,7 +263,9 @@ paid `[{tar: n}, {}, 1]`, the health explored `[{69: n}, {}, 1]`, the effect
 list) and checks the rule. The first 121 (Dec 3 2026) settled four things:
 - Epic rounds per strike.
 - The Tar rounds down.
-- The Bonus load rounds up to whole strikes.
+- A max-size load is the maximum itself (the Bonus button) or the maximum
+  rounded up to the window's steps. A march uses whole strikes of it
+  ([How many marches](#the-rule), corrected Dec 25 2026).
 - The Sigils round up per health-step.
 
 They also showed that the clan's research counts. The Sigil count is in the

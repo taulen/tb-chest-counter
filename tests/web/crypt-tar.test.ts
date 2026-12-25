@@ -56,10 +56,24 @@ describe('cryptTar', () => {
     expect(cryptTar(COMMON_25, 811.5, -38.3).tar).toBe(30541);
   });
 
-  it('spends whole loads when one march cannot finish the Crypt — the maximum rounded up to whole strikes', () => {
-    // 500 %: a load is 60,000 → 14 strikes (63,000, as shared reports carry), exploring 415,800;
-    // 73,500 left → 3 more strikes.
+  it('spends whole loads when one march cannot finish the Crypt — the whole strikes in the maximum', () => {
+    // 500 %: a Bonus march carries 60,000 = 13⅓ strikes, so explores 13 (386,100);
+    // 103,200 left → 4 more strikes. The total is the same however it splits.
     expect(cryptTar(COMMON_25, 500, MAX_COST)).toEqual({ tar: 42840, steps: 17, marches: 2 });
+  });
+
+  it('takes a second march past the whole strikes in the maximum (a real Rare 30, Dec 25 2026)', () => {
+    // 885 % and −38.3 %: 14 strikes. The Bonus march carries 80,000 × 0.617 = 13⅓ strikes;
+    // it used 48,126 (13) and stopped at 99 %, a second march used 3,702 (1).
+    const RARE_30: [number, number, number, number, number] = [850000, 6000, 6000, 6000, 80000];
+    expect(cryptTar(RARE_30, 885, -38.3)).toEqual({ tar: 51828, steps: 14, marches: 2 });
+    expect(Math.floor(13 * 6000 * 0.617)).toBe(48126);
+    // 13 strikes fit one march: from 891 % on.
+    expect(cryptTar(RARE_30, 891, -38.3)).toEqual({ tar: 48126, steps: 13, marches: 1 });
+    expect(nextCryptStep(RARE_30, 885, -38.3)).toEqual({ eff: 891, tar: 48126, steps: 13, marches: 1 });
+    // A maximum of whole strikes is all usable: Common 10's 3,000 is 15 strikes of 200,
+    // so 30 strikes (10 %: 7,200 ÷ 242 = 29.75) are two full marches.
+    expect(cryptTar(COMMON_10, 10, 0)).toEqual({ tar: 6000, steps: 30, marches: 2 });
   });
 });
 

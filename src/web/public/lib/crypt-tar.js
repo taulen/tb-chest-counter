@@ -9,9 +9,13 @@
 //     window's step is two strikes (odd strike counts in shared reports);
 //   - the Tar is the strikes × tarPerStrike × (1 + cost), rounded DOWN
 //     (30,541 for 30,541.5);
-//   - a Bonus march carries the Crypt's maximum rounded UP to whole strikes
-//     (Common 25: 60,000 → 14 strikes, 63,000) and one that can't finish the
-//     Crypt spends it all; the one that finishes stops at the strike that does.
+//   - the Bonus button sends the Crypt's maximum itself, and a march explores
+//     whole strikes only, so one march takes at most ⌊maximum ÷ tarPerStrike⌋
+//     strikes (Rare 30: 80,000 → 13, not 13⅓) — Dec 25 2026, a Rare 30 at
+//     885 % needed 14: 13 in the first march (99 %), 1 in a second. One that
+//     can't finish the Crypt spends all its whole strikes; the one that
+//     finishes stops at the strike that does. Splitting never changes the
+//     total: the strikes are whole either way.
 // Every efficiency line that reaches the Crypt ADDS: general + Common / Rare /
 // Epic + the exploring captain's own.
 
@@ -24,11 +28,11 @@ const EPS = 1e-9;
  * One Crypt's numbers from names.json `crypts.families.<family>.levels[level]`:
  * [health, strike, step, tarPerStrike, maxTar] (step: the window's slider unit
  * and the reward unit; maxTar: what the Bonus button sends, before the cost
- * reduction).
+ * reduction). `load`: the whole strikes one Bonus march can explore.
  */
 function parts(spec) {
   const [hp, strike, , perStrike, max] = spec;
-  return { hp, strike, perStrike, load: max > 0 ? Math.max(1, Math.ceil(max / perStrike - EPS)) : Infinity };
+  return { hp, strike, perStrike, load: max > 0 ? Math.max(1, Math.floor(max / perStrike + EPS)) : Infinity };
 }
 
 /**
