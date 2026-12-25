@@ -65,7 +65,7 @@ function dropGameSession(clanId, client) {
     if (k && (!client || k.client === client))
         kept.delete(clanId);
 }
-/** Forget every session (the login bridge opened: its login supersedes them all); the clans that had one. */
+/** Forget every session; the clans that had one. */
 function dropAllGameSessions() {
     const clans = [...kept.keys()];
     kept.clear();
@@ -141,10 +141,9 @@ async function pollTick(nowMs = Date.now()) {
     const g = gate;
     if (!g || ticking)
         return 0;
-    if (g.paused()) {
-        kept.clear();
+    // The pause dropped the sessions the bridge's login supersedes (loop.ts dropBridgeSessions); the rest wait for the resume.
+    if (g.paused())
         return 0;
-    }
     ticking = true;
     let done = 0;
     try {

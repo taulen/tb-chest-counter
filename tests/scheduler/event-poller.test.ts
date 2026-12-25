@@ -131,14 +131,19 @@ describe('pollTick', () => {
     expect(keptSessionClans()).toEqual([CLAN]); // still kept for later
   });
 
-  it('reads nothing and forgets every session while scanning is paused (the login bridge)', async () => {
+  // The pause itself drops the sessions the bridge's login supersedes (loop.ts
+  // dropBridgeSessions); one on another account is read again after the resume.
+  it('reads nothing while scanning is paused (the login bridge), and keeps the session for after', async () => {
     liveRun();
     const { client, calls } = fakeClient({ left: 2, points: [0] });
     keepGameSession(CLAN, client);
     paused = true;
     expect(await pollTick()).toBe(0);
     expect(calls).toEqual([]);
-    expect(keptSessionClans()).toEqual([]);
+    expect(keptSessionClans()).toEqual([CLAN]);
+    paused = false;
+    expect(await pollTick()).toBe(1);
+    expect(calls).toEqual([38000, 38003]);
   });
 
   // SK7, Dec 22 2026: the Tin Man's 38003 went unanswered between scans while

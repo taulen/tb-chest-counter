@@ -280,11 +280,6 @@ function createApiRouter(scanLoop) {
                 error: 'A scan is currently running. Wait for it to finish, then try again.',
             });
         }
-        if (scanLoop && !scanLoop.pause()) {
-            return res.status(409).json({
-                error: 'Scanner could not be paused; it is still running a scan.',
-            });
-        }
         // Resolve target clan: superadmin can target any (body.clanId);
         // anyone else is pinned to their own clan and the body is ignored.
         let clanId;
@@ -294,6 +289,12 @@ function createApiRouter(scanLoop) {
         }
         else {
             clanId = req.user.clanId ?? 1;
+        }
+        // The pause drops only the game sessions kept on this clan's account.
+        if (scanLoop && !scanLoop.pause(clanId)) {
+            return res.status(409).json({
+                error: 'Scanner could not be paused; it is still running a scan.',
+            });
         }
         try {
             const dims = await login_bridge_js_1.loginBridge.start(clanId);

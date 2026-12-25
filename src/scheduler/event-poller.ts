@@ -23,8 +23,9 @@
  * It respects the scan lanes: a clan is never read while its lane (its game
  * account) has a scan queued or running, and the read itself is queued on the
  * lane, so a scan that starts meanwhile waits for it (two requests). While the
- * login bridge has scanning paused, nothing is read and every kept session is
- * dropped (the bridge's own login supersedes them).
+ * login bridge has scanning paused, nothing is read; the pause drops the
+ * sessions on the bridge clan's account (its login supersedes them), the
+ * others are read again after the resume.
  *
  * The same tick makes the closing reads (Dec 19 2026): a Seasonal Kingdom's
  * own events — 2-hour runs with no result in the journal — are read once
@@ -111,7 +112,7 @@ export function dropGameSession(clanId: number, client?: GameClient): void {
   if (k && (!client || k.client === client)) kept.delete(clanId);
 }
 
-/** Forget every session (the login bridge opened: its login supersedes them all); the clans that had one. */
+/** Forget every session; the clans that had one. */
 export function dropAllGameSessions(): number[] {
   const clans = [...kept.keys()];
   kept.clear();
@@ -187,10 +188,8 @@ export function closingReadDue(nowMs: number, endsAtSec: number, lastReadMs: num
 export async function pollTick(nowMs = Date.now()): Promise<number> {
   const g = gate;
   if (!g || ticking) return 0;
-  if (g.paused()) {
-    kept.clear();
-    return 0;
-  }
+  // The pause dropped the sessions the bridge's login supersedes (loop.ts dropBridgeSessions); the rest wait for the resume.
+  if (g.paused()) return 0;
   ticking = true;
   let done = 0;
   try {

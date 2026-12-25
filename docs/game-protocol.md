@@ -1604,8 +1604,9 @@ timestamp).
   it left the kingdom's epics unread until the next scan). A scan drops the
   kept sessions of every clan on its account (its login supersedes them). Never while the clan's lane has a
   scan queued or running, the read itself queued on the lane; nothing while the
-  login bridge has scanning paused (which drops every session; its resume
-  scans those clans again 90 s on, the restart's rule). Ticks once a
+  login bridge has scanning paused (which drops the sessions on the bridge
+  clan's account, Dec 25 2026 — every one until then; its resume scans those
+  clans again 90 s on, the restart's rule). Ticks once a
   minute and reads on the last tick before the interval would pass, so reads
   are never further apart than the interval while the session lives.
 - **Closing reads** (Dec 19 2026, `pollClosingReads`): a Seasonal Kingdom's

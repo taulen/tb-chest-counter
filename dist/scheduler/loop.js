@@ -92,6 +92,8 @@ class ScanLoop {
     restartScanPending = new Set();
     /** Clans whose kept game session the pause dropped; resume() scans them again soon. */
     sessionsDroppedByPause = new Set();
+    /** The clan the login bridge that paused the loop is for; null with no pause or no clan given. */
+    bridgeClanId = null;
     /**
      * Safety timer armed whenever the loop is paused. A pause is only ever
      * meant to be temporary (the login bridge pauses us while it's open),
@@ -326,15 +328,24 @@ class ScanLoop {
      */
     async dropSessionsSharing(clanId) {
         const { dropGameSession, keptSessionClans } = await import('./event-poller.js');
-        const others = keptSessionClans();
-        if (!others.length)
-            return;
+        for (const other of this.sessionsSharing(clanId, keptSessionClans()))
+            dropGameSession(other);
+    }
+    /**
+     * Of the clans with a kept game session, those a sign-in on `clanId`'s
+     * account supersedes: its own, every clan on the same account, and every
+     * clan whose account (or `clanId`'s) is not known yet.
+     */
+    sessionsSharing(clanId, kept) {
+        if (!kept.length)
+            return [];
         const mine = (0, scan_account_repo_js_1.getClanScanAccount)(clanId);
-        for (const other of others) {
+        return kept.filter((other) => {
+            if (other === clanId || !mine)
+                return true;
             const theirs = (0, scan_account_repo_js_1.getClanScanAccount)(other);
-            if (other === clanId || !mine || !theirs || mine === theirs)
-                dropGameSession(other);
-        }
+            return !theirs || theirs === mine;
+        });
     }
     /**
      * Check every active clan's saved login without the game client, every
@@ -385,10 +396,11 @@ class ScanLoop {
      * which takes over the account's game session — the very session the admin
      * is signing in on. Global on purpose (any lane might be that account).
      * resume() re-arms the next cycle. Clans a running cycle has queued but not
-     * started are skipped.
+     * started are skipped. `clanId` is the clan the bridge is for: only the
+     * game sessions on its account are dropped (dropBridgeSessions).
      * Returns false if a scan is already mid-flight (caller should refuse).
      */
-    pause() {
+    pause(clanId) {
         if (this.runs.size > 0)
             return false;
         if (this.timer) {
@@ -405,19 +417,31 @@ class ScanLoop {
         // resuming us, arm a watchdog so no future pause path can strand the
         // scanner the way an abandoned login session used to.
         this.armPauseWatchdog();
-        // The bridge signs in on an account: every session kept for
-        // between-scans reads is superseded (and the poller reads nothing while
-        // paused) — all of them, like the pause: the admin may sign in on any
-        // account. resume() scans those clans again soon to get them back.
+        this.bridgeClanId = clanId ?? null;
+        this.dropBridgeSessions(this.bridgeClanId);
+        log.info('Scan loop paused');
+        return true;
+    }
+    /**
+     * The login bridge signs in on its clan's account, which supersedes the game
+     * sessions kept on that account for between-scans reads (sessionsSharing;
+     * every one when no clan is given). They are dropped and their clans scanned
+     * again soon (rescanDroppedSessions). Sessions on other accounts stay, and
+     * their clans keep their schedule: until Dec 25 2026 the pause dropped every
+     * clan's, and a bridge for one clan re-signed in every other clan 10 min
+     * after its last scan.
+     */
+    dropBridgeSessions(clanId) {
         void import('./event-poller.js').then((m) => {
-            for (const id of m.dropAllGameSessions())
+            const kept = m.keptSessionClans();
+            for (const id of clanId === null ? kept : this.sessionsSharing(clanId, kept)) {
+                m.dropGameSession(id);
                 this.sessionsDroppedByPause.add(id);
-            // Resumed before the drop landed (a pause of a moment): they still come back.
+            }
+            // Resumed before the drop landed (a pause of a moment, or resume's own check): they still come back.
             if (this.running && this.rescanDroppedSessions(Date.now()))
                 this.rearmIfIdle();
         }).catch(() => { });
-        log.info('Scan loop paused');
-        return true;
     }
     resume() {
         // Clear the safety timer even if we're already running — a resume from
@@ -430,6 +454,12 @@ class ScanLoop {
         // Clans skipped by the pause were never marked scanned, so they are due.
         const now = Date.now();
         this.rescanDroppedSessions(now);
+        // A saved login records the account the bridge signed in on (api.ts):
+        // when it is another clan's (or could not be told), the sessions on it
+        // are superseded too.
+        if (this.bridgeClanId !== null)
+            this.dropBridgeSessions(this.bridgeClanId);
+        this.bridgeClanId = null;
         const soonest = (0, scan_due_js_1.soonestDue)(this.schedule(), now);
         if (soonest === null) {
             log.info('Scan loop resumed');

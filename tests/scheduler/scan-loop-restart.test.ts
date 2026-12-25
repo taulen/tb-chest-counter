@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../../src/data/database.js';
 import { clearClanNeedsReauth, markClanNeedsReauth } from '../../src/data/repositories/clan-repo.js';
 import { getLastScanAttemptAtByClan, recordScanAttempt } from '../../src/data/repositories/session-repo.js';
-import { setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
+import { clearClanScanAccount, setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
 import { ScanLoop } from '../../src/scheduler/loop.js';
 import { keepGameSession, keptSessionClans } from '../../src/scheduler/event-poller.js';
 import { RESTART_SCAN_DELAY_MS } from '../../src/scheduler/scan-due.js';
@@ -253,6 +253,56 @@ describe('after the login bridge', () => {
     await done;
     // Then its own interval again, from that scan.
     expect(secFromT0(l.getNextScanAtForClan(2))).toBe(33 * 60 + 90 + 60 * 60);
+  });
+
+  // Dec 25 2026: a bridge for clan 2 dropped clan 5's session too (another
+  // account), and clan 5 signed in again 10 min after its manual scan.
+  it('drops only the sessions its clan\'s login supersedes: other accounts keep theirs and their schedule', async () => {
+    const { l, started, open, fire } = await scannedOnce({ 2: 60, 5: 60, 6: 60, 7: 60 }, [2, 5, 6, 7]);
+    setClanScanAccount(6, 'tb:2', null, 'scan'); // on the bridge clan's account
+    clearClanScanAccount(7); // account not known: it may be the bridge's
+    at(T0 + 30 * MIN);
+    expect(l.pause(2)).toBe(true);
+    await tick();
+    expect(keptSessionClans()).toEqual([5]);
+
+    at(T0 + 33 * MIN);
+    l.resume();
+    await tick();
+    expect(keptSessionClans()).toEqual([5]);
+    for (const id of [2, 6, 7]) expect(secFromT0(l.getNextScanAtForClan(id))).toBe(33 * 60 + 90);
+    // Another account: its own interval, from its scan.
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(90 + 60 * 60);
+
+    at(T0 + 33 * MIN + RESTART_SCAN_DELAY_MS);
+    const { done } = await fire();
+    for (const id of [2, 6, 7]) await open(id);
+    await done;
+    expect(started.sort()).toEqual([2, 6, 7]);
+  });
+
+  it('drops every session while the bridge clan\'s own account is not known', async () => {
+    const { l } = await scannedOnce({ 2: 60, 5: 60 }, [2, 5]);
+    clearClanScanAccount(2);
+    at(T0 + 30 * MIN);
+    l.pause(2);
+    await tick();
+    expect(keptSessionClans()).toEqual([]);
+  });
+
+  it('when the saved login is another clan\'s account, that clan\'s session goes too, at the resume', async () => {
+    const { l } = await scannedOnce({ 2: 60, 5: 60 }, [2, 5]);
+    at(T0 + 30 * MIN);
+    l.pause(2);
+    await tick();
+    expect(keptSessionClans()).toEqual([5]);
+    setClanScanAccount(2, 'tb:5', null, 'login'); // the save learned the bridge signed in on clan 5's account
+    at(T0 + 33 * MIN);
+    l.resume();
+    await tick();
+    expect(keptSessionClans()).toEqual([]);
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(33 * 60 + 90);
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(33 * 60 + 90);
   });
 
   it('a clan due sooner anyway keeps its time, and a resume before the drop landed still brings the rest back', async () => {

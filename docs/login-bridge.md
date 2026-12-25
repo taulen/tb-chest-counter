@@ -245,12 +245,21 @@ would take over the session being driven) and resumes it from a teardown hook,
 so every exit path — save, cancel, idle, max-session, browser death — resumes
 the scanner.
 
-The pause also drops every clan's kept game session (the admin may sign in on
-any account, and that login supersedes it), so the resume scans each of those
-clans again soon, by the restart's rule: 90 s on, never within 10 min of the
-clan's last scan attempt (`rescanDroppedSessions` in loop.ts, Dec 20 2026).
-Until then the between-scans reads — the epic watch, Tin Man, chat replies —
-sat idle until each clan's next scheduled scan, up to an hour.
+The pause also drops the kept game sessions the bridge's login supersedes:
+its clan's, every clan's on the same account, and any clan's whose account is
+not known yet (all of them while the bridge clan's own is unknown). The resume
+checks again with the account the save recorded, so a login on another clan's
+account drops that clan's session too. The resume scans each of those clans
+again soon, by the restart's rule: 90 s on, never within 10 min of the clan's
+last scan attempt (`rescanDroppedSessions` in loop.ts, Dec 20 2026). Until then
+the between-scans reads — the epic watch, Tin Man, chat replies — sat idle
+until each clan's next scheduled scan, up to an hour.
+
+Clans on other accounts keep their session (read again after the resume) and
+their schedule (`dropBridgeSessions`, Dec 25 2026). Until then the pause dropped
+every clan's: a bridge for clan 2 re-signed in clan 5, on another account, 10
+min after its manual scan, which looked like the manual scan no longer pushed
+the schedule back.
 
 ### Surviving a browser that dies (or wedges)
 
