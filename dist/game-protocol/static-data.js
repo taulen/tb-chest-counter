@@ -13,6 +13,8 @@ exports.readTables = readTables;
 exports.asIdRecord = asIdRecord;
 exports.makeBattleData = makeBattleData;
 exports.buildNames = buildNames;
+exports.buildBuildingIcons = buildBuildingIcons;
+exports.buildingIconAt = buildingIconAt;
 exports.buildFactory = buildFactory;
 exports.buildSpeeds = buildSpeeds;
 exports.nameTexts = nameTexts;
@@ -274,10 +276,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * crypts.unlocks — the research each Crypt level needs, so Tools → Crypts
  * recommends only the levels a player can explore; 30: buildings — the city
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
- * a member's "Right now" and Tools → Costs' research in progress); a cached
- * file with an older format is rebuilt.
+ * a member's "Right now" and Tools → Costs' research in progress; 31:
+ * buildingIcons — each building's picture by level, for "Right now"); a
+ * cached file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 30;
+exports.NAMES_FORMAT = 31;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',
@@ -717,6 +720,7 @@ function buildNames(version, strings, vectors, tables, en) {
         if (name)
             buildings[id] = name;
     }
+    const buildingIcons = buildBuildingIcons(rows(exports.TABLE_BUILDINGS), str);
     const units = (0, battle_data_js_1.battleUnitNames)(makeBattleData(version, strings, vectors, tables, en));
     return {
         version, builtAt: new Date().toISOString(), format: exports.NAMES_FORMAT,
@@ -734,8 +738,43 @@ function buildNames(version, strings, vectors, tables, en) {
         crypts: (0, crypts_js_1.buildCrypts)(tables, str, vec),
         ...(nameSpelling ? { nameSpelling } : {}),
         buildings,
+        buildingIcons,
         factory: buildFactory(tables.get(exports.TABLE_TRAINING), rows(exports.TABLE_TECHS), units, equipment),
     };
+}
+/**
+ * Each building's picture by level (GameNames.buildingIcons): T14 f6's level
+ * rows carry the sprite at f10, one per look (10 across 45 levels); kept only
+ * where it changes. All 420 were in the extracted art on Dec 27 2026. Pure.
+ */
+function buildBuildingIcons(buildingRows, str) {
+    const out = {};
+    for (const [id, row] of buildingRows) {
+        const levels = row[6];
+        if (!levels || typeof levels !== 'object' || Array.isArray(levels))
+            continue;
+        const steps = [];
+        const byLevel = Object.values(levels)
+            .filter((lv) => Array.isArray(lv) && typeof lv[0] === 'number')
+            .sort((a, b) => a[0] - b[0]);
+        for (const lv of byLevel) {
+            const icon = str(lv[10]);
+            if (!icon || !/^[A-Za-z0-9_-]{2,128}$/.test(icon) || steps[steps.length - 1]?.icon === icon)
+                continue;
+            steps.push({ from: lv[0], icon });
+        }
+        if (steps.length)
+            out[id] = steps;
+    }
+    return out;
+}
+/** A building's picture at a level (the step it falls in), or null. */
+function buildingIconAt(steps, level) {
+    let icon = null;
+    for (const s of steps ?? [])
+        if (s.from <= level)
+            icon = s.icon;
+    return icon;
 }
 /**
  * What each T12 Factory row a city's queue can point at makes (GameFactory):
@@ -841,7 +880,7 @@ function nameTexts(version, strings, vectors, tables, lookup) {
 }
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t) {
-    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, cityStats, clanBuildings, ...rest } = t.names;
+    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, cityStats, clanBuildings, ...rest } = t.names;
     // cityStats' tens of thousands of effects are numbers: only its labels are text.
     // The clan buildings' text is their names and the garrison units'; the rest is numbers.
     return {

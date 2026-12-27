@@ -16,8 +16,15 @@
  * at or before the read is finished and waiting to be collected.
  *
  * Boosts keep only what adds to the three speeds (names.json `speeds`), and
- * never VIP's level effects (4000–4024): city-speeds.ts already adds VIP by
- * the player record's level, and counting the timed copy would add it twice.
+ * never VIP's level effects (4000–4024): VIP is added by level
+ * (city-speeds.ts, city-stats.ts, crypts.ts), and counting the timed copy
+ * would add it twice.
+ *
+ * VIP itself (activeVipLevel): the player record keeps a VIP LEVEL after the
+ * status runs out, but the game gives VIP's bonuses only while it runs — and
+ * then VIP's own level effect is in field 16. Checked Dec 27 2026 on 192
+ * members' cities: 137 had it running at exactly their record's level, 55 had
+ * a level and no effect (lapsed). Until then the site added VIP to all of them.
  *
  * Stored per city read in game_city_snapshots.activity (v164). Pure;
  * tests/game-protocol/city-activity.test.ts.
@@ -38,6 +45,35 @@ export interface CityActivity {
   unknown: number;
   /** Speed boosts running at the read: [construction, training, research] percent each. */
   boosts: Array<{ effectId: number; endsAt: number; speeds: SpeedTriple }>;
+  /** The VIP level running at the read (activeVipLevel); null: not running. Absent: the reply had no field 16. */
+  vip?: number | null;
+}
+
+/** VIP's level effects (T21 tech 1000's levels) → the level. */
+function vipLevels(speeds: GameSpeeds): Map<number, number> {
+  return new Map(Object.entries(speeds.techs[String(VIP_TECH_ID)] ?? {}).map(([level, effect]) => [effect, Number(level)]));
+}
+
+/**
+ * The VIP level whose bonuses a city has at `readAt` (unix seconds): the level
+ * of VIP's own effect running in field 16, null when none runs (the status
+ * ran out). Without field 16 or the speeds table nothing can be told: the
+ * player record's level, as before.
+ */
+export function activeVipLevel(
+  timedEffects: CityRecord['timedEffects'],
+  speeds: GameSpeeds | undefined,
+  readAt: number,
+  recordVip: number | null,
+): number | null {
+  if (timedEffects === null || !speeds) return recordVip;
+  const levels = vipLevels(speeds);
+  let level: number | null = null;
+  for (const e of timedEffects) {
+    const lv = levels.get(e.id);
+    if (lv !== undefined && e.endsAt > readAt && (level === null || lv > level)) level = lv;
+  }
+  return level;
 }
 
 /**
@@ -71,12 +107,13 @@ export function cityActivity(
   for (const u of city.upgrades) {
     out.buildings.push({ type: u.type, level: u.level + 1, startedAt: u.startedAt, endsAt: u.endsAt });
   }
-  const vip = new Set(Object.values(names.speeds?.techs[String(VIP_TECH_ID)] ?? {}));
-  for (const e of city.timedEffects) {
+  const vip = names.speeds ? vipLevels(names.speeds) : new Map<number, number>();
+  for (const e of city.timedEffects ?? []) {
     const speeds = names.speeds?.effects[String(e.id)];
     if (!speeds || vip.has(e.id) || e.endsAt <= readAt) continue;
     out.boosts.push({ effectId: e.id, endsAt: e.endsAt, speeds: [...speeds] as SpeedTriple });
   }
+  if (city.timedEffects !== null && names.speeds) out.vip = activeVipLevel(city.timedEffects, names.speeds, readAt, null);
   const byEnd = <T extends { endsAt: number }>(a: T, b: T): number => a.endsAt - b.endsAt;
   out.training.sort(byEnd);
   out.forge.sort(byEnd);

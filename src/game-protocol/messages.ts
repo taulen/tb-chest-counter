@@ -464,9 +464,10 @@ export interface CityRecord {
   /**
    * Field 16: the city's timed effects, `[effectId, 0, startedAt, endsAt]` —
    * T20 effects that run out: boost items, the kingdom's boosts, VIP's own
-   * level effect. None of them is in field 14.
+   * level effect (there only while the VIP status runs). None of them is in
+   * field 14. Null when the reply has no field 16 at all.
    */
-  timedEffects: CityTimedEffect[];
+  timedEffects: CityTimedEffect[] | null;
 }
 
 export interface CityQueueEntry {
@@ -582,10 +583,12 @@ export function parseCityRecord(frame: Frame): CityRecord | null {
       if (factoryPosId && endsAt) queue.push({ factoryPosId, count: count ?? 1, startedAt: startedAt ?? 0, endsAt });
     }
   }
-  const timedEffects: CityTimedEffect[] = arr(r[16])
-    .map((e) => arr(e))
-    .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
-    .map((e) => ({ id: e[0] as number, startedAt: num(e[2]) ?? 0, endsAt: e[3] as number }));
+  const timedEffects: CityTimedEffect[] | null = Array.isArray(r[16])
+    ? r[16]
+      .map((e) => arr(e))
+      .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
+      .map((e) => ({ id: e[0] as number, startedAt: num(e[2]) ?? 0, endsAt: e[3] as number }))
+    : null;
   const d = r[26];
   const dragonRow = d && typeof d === 'object' && !Array.isArray(d) && !('$bin' in d) && !('$pairs' in d) ? arr(Object.values(d)[0]) : [];
   return {

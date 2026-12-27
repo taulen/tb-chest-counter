@@ -1943,6 +1943,8 @@ body:has(#content .mp-page) #pageHead { display: none; }
 .mp-fact.is-gold { color: var(--accent-gold); font-weight: 600; }
 .mp-fact.is-burning { color: var(--accent-warn-text); }
 .mp-fact.is-left { color: var(--accent-warn-text); }
+/* A VIP level whose status ran out: kept by the game, no bonuses. */
+.mp-fact.is-off { color: var(--text-muted); }
 .mp-titles .member-titles { flex-wrap: wrap; justify-content: center; }
 .mp-read { margin: 0; font-size: 12px; color: var(--text-muted); }
 

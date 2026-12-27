@@ -274,6 +274,13 @@ export interface GameNames {
   nameSpelling?: NameSpelling;
   /** A city's buildings by T14 type (city field 12): their names ("Capitol"). Format 30+. */
   buildings?: Record<string, string>;
+  /**
+   * A building's picture by T14 type: the game draws it per level (T14 f6
+   * `{level: [..., f10 icon]}`: academy_1_72 at 1, academy_5_72 at 20) — kept
+   * as the level each picture starts at, oldest first. `icon` is the key the
+   * art pipeline collects sprite names by. Format 31+.
+   */
+  buildingIcons?: Record<string, Array<{ from: number; icon: string }>>;
   /** What a city's queue entry makes (city field 11), by T12 Factory row: a research level, a troop, a forge item. Format 30+. */
   factory?: GameFactory;
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
@@ -559,10 +566,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * crypts.unlocks — the research each Crypt level needs, so Tools → Crypts
  * recommends only the levels a player can explore; 30: buildings — the city
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
- * a member's "Right now" and Tools → Costs' research in progress); a cached
- * file with an older format is rebuilt.
+ * a member's "Right now" and Tools → Costs' research in progress; 31:
+ * buildingIcons — each building's picture by level, for "Right now"); a
+ * cached file with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 30;
+export const NAMES_FORMAT = 31;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -1001,6 +1009,7 @@ export function buildNames(
     const name = vecText(row[3]);
     if (name) buildings[id] = name;
   }
+  const buildingIcons = buildBuildingIcons(rows(TABLE_BUILDINGS), str);
   const units = battleUnitNames(makeBattleData(version, strings, vectors, tables, en));
   return {
     version, builtAt: new Date().toISOString(), format: NAMES_FORMAT,
@@ -1018,8 +1027,43 @@ export function buildNames(
     crypts: buildCrypts(tables, str, vec),
     ...(nameSpelling ? { nameSpelling } : {}),
     buildings,
+    buildingIcons,
     factory: buildFactory(tables.get(TABLE_TRAINING), rows(TABLE_TECHS), units, equipment),
   };
+}
+
+/**
+ * Each building's picture by level (GameNames.buildingIcons): T14 f6's level
+ * rows carry the sprite at f10, one per look (10 across 45 levels); kept only
+ * where it changes. All 420 were in the extracted art on Dec 27 2026. Pure.
+ */
+export function buildBuildingIcons(
+  buildingRows: Array<[string, Wire[]]>,
+  str: (ref: Wire) => string | undefined,
+): Record<string, Array<{ from: number; icon: string }>> {
+  const out: Record<string, Array<{ from: number; icon: string }>> = {};
+  for (const [id, row] of buildingRows) {
+    const levels = row[6];
+    if (!levels || typeof levels !== 'object' || Array.isArray(levels)) continue;
+    const steps: Array<{ from: number; icon: string }> = [];
+    const byLevel = Object.values(levels as Record<string, Wire>)
+      .filter((lv): lv is Wire[] => Array.isArray(lv) && typeof lv[0] === 'number')
+      .sort((a, b) => (a[0] as number) - (b[0] as number));
+    for (const lv of byLevel) {
+      const icon = str(lv[10]);
+      if (!icon || !/^[A-Za-z0-9_-]{2,128}$/.test(icon) || steps[steps.length - 1]?.icon === icon) continue;
+      steps.push({ from: lv[0] as number, icon });
+    }
+    if (steps.length) out[id] = steps;
+  }
+  return out;
+}
+
+/** A building's picture at a level (the step it falls in), or null. */
+export function buildingIconAt(steps: Array<{ from: number; icon: string }> | undefined, level: number): string | null {
+  let icon: string | null = null;
+  for (const s of steps ?? []) if (s.from <= level) icon = s.icon;
+  return icon;
 }
 
 /**
@@ -1125,7 +1169,7 @@ export function nameTexts(
 
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t: ReturnType<typeof nameTexts>): unknown {
-  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, cityStats, clanBuildings, ...rest } = t.names;
+  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, cityStats, clanBuildings, ...rest } = t.names;
   // cityStats' tens of thousands of effects are numbers: only its labels are text.
   // The clan buildings' text is their names and the garrison units'; the rest is numbers.
   return {

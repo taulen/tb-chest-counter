@@ -75,10 +75,17 @@ function treesWithIcons(trees) {
     withIconsMemo = { key, value };
     return value;
 }
-/** Every research's sprite URL by tech id, from the trees (null when the art has none). */
+/** Every research's sprite URL by tech id, from the trees — the ones the game doesn't draw too (null when the art has none). */
 function techIconUrls(trees) {
     const withIcons = treesWithIcons(trees);
-    return new Map(withIcons.trees.flatMap((t) => t.nodes.map((n) => [n.techId, n.iconUrl])));
+    const out = new Map();
+    for (const t of trees.trees)
+        for (const n of t.unplaced ?? [])
+            out.set(n.techId, n.icon ? (0, index_js_2.gameArtUrl)((0, selection_js_1.safeArtName)(n.icon)) : null);
+    for (const t of withIcons.trees)
+        for (const n of t.nodes)
+            out.set(n.techId, n.iconUrl);
+    return out;
 }
 /** Unix seconds → ISO. */
 const isoOf = (s) => new Date(s * 1000).toISOString();
@@ -129,6 +136,11 @@ function activityView(a, names, techIcons) {
         buildings: a.buildings.map((x) => ({
             type: x.type,
             name: names?.buildings?.[String(x.type)] ?? null,
+            // The game's picture of the building at the level being built.
+            iconUrl: (() => {
+                const icon = (0, static_data_js_1.buildingIconAt)(names?.buildingIcons?.[String(x.type)], x.level);
+                return icon ? (0, index_js_2.gameArtUrl)((0, selection_js_1.safeArtName)(icon)) : null;
+            })(),
             level: x.level,
             startedAt: isoOf(x.startedAt),
             endsAt: isoOf(x.endsAt),
@@ -218,9 +230,13 @@ function createGameRouter() {
             const img = map?.[String(id)];
             return img ? (0, index_js_2.gameArtUrl)(img) : null;
         };
+        // Whether their VIP status ran at the newest city read (field 16, city-activity.ts):
+        // the record keeps a level after it lapses. Null: not known (not read since v164).
+        const vip = (0, game_profile_repo_js_1.getLatestCityActivity)(clanId, playerId)?.activity.vip;
         res.json({
             linked: true,
             player: (0, game_profile_repo_js_1.getGamePlayer)(clanId, playerId),
+            vipActive: vip === undefined ? null : vip !== null,
             // When they left, for a member off the roster (the header says "Left the clan …"), else null.
             leftAt: (0, member_repo_js_1.getMemberLeftAt)(memberId, clanId),
             // The photo the player's own account uploaded (the profile shows it before the hero portrait), or null.

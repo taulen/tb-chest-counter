@@ -363,10 +363,12 @@ function parseCityRecord(frame) {
                 queue.push({ factoryPosId, count: count ?? 1, startedAt: startedAt ?? 0, endsAt });
         }
     }
-    const timedEffects = arr(r[16])
-        .map((e) => arr(e))
-        .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
-        .map((e) => ({ id: e[0], startedAt: num(e[2]) ?? 0, endsAt: e[3] }));
+    const timedEffects = Array.isArray(r[16])
+        ? r[16]
+            .map((e) => arr(e))
+            .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
+            .map((e) => ({ id: e[0], startedAt: num(e[2]) ?? 0, endsAt: e[3] }))
+        : null;
     const d = r[26];
     const dragonRow = d && typeof d === 'object' && !Array.isArray(d) && !('$bin' in d) && !('$pairs' in d) ? arr(Object.values(d)[0]) : [];
     return {

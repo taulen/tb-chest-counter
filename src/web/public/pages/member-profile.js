@@ -93,7 +93,7 @@ function avatarHtml(name, game) {
  * leaving: they "Left the clan" that day and "Joined" before it, never "In the
  * clan since". A leave from before the current join belongs to an earlier stint.
  */
-function identityFactsHtml(player, leftAt) {
+function identityFactsHtml(player, leftAt, vipActive = null) {
   const p = player;
   if (!p) return '';
   const facts = [];
@@ -114,7 +114,12 @@ function identityFactsHtml(player, leftAt) {
   }
   if (p.heroLevel) facts.push(`<li class="mp-fact">${t('Hero level {n}', { n: p.heroLevel })}</li>`);
   if (p.cityLevel) facts.push(`<li class="mp-fact">${t('City level {n}', { n: p.cityLevel })}</li>`);
-  if (p.vip) facts.push(`<li class="mp-fact">${t('VIP {n}', { n: p.vip })}</li>`);
+  // The game keeps the level after the status runs out; its bonuses only count while it runs.
+  if (p.vip) {
+    facts.push(vipActive === false
+      ? `<li class="mp-fact is-off">${esc(t('VIP {n}, not active', { n: p.vip }))}</li>`
+      : `<li class="mp-fact">${t('VIP {n}', { n: p.vip })}</li>`);
+  }
   if (p.goldIngots != null) facts.push(`<li class="mp-fact">${esc(tGame('Gold Ingots'))} ${Number(p.goldIngots).toLocaleString()}</li>`);
   if (p.goldPass) facts.push(`<li class="mp-fact is-gold">${termHtml('gold-pass', `<span aria-hidden="true">✦</span> ${esc(t('Gold Pass'))}`)}</li>`);
   // The map, as plain facts.
@@ -129,7 +134,7 @@ export function identityHtml({ name, game, titlesHtml }) {
   return `<section class="mp-card mp-identity" aria-label="${esc(t('About {name}', { name }))}">
       <div class="mp-avatar">${avatarHtml(name, game)}</div>
       <h1 class="mp-name">${esc(name)}</h1>
-      ${identityFactsHtml(p, game?.leftAt)}
+      ${identityFactsHtml(p, game?.leftAt, game?.vipActive ?? null)}
       ${titlesHtml ? `<div class="mp-titles">${titlesHtml}</div>` : ''}
       ${read ? `<p class="mp-read">${t('Read from the game {when}', { when: esc(formatDate(read)) })}</p>` : ''}
     </section>`;
@@ -233,7 +238,7 @@ function nowHtml(a) {
   }
   for (const b of a.buildings || []) {
     const name = nameOf(b.name, `#${b.type}`);
-    rows.push({ icon: nowIcon(null, name), name, what: t('Upgrade to Lv {level}', { level: b.level }), endsAt: b.endsAt });
+    rows.push({ icon: nowIcon(b.iconUrl, name), name, what: t('Upgrade to Lv {level}', { level: b.level }), endsAt: b.endsAt });
   }
   for (const x of a.training || []) {
     const name = nameOf(x.name, `#${x.unitId}`);

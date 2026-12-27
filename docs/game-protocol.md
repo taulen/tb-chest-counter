@@ -705,9 +705,15 @@ gear with its gems and enchantments (the hero and the three line-up captains
 only — a benched captain's preset is not in field 14 and not in the game's
 total), 128 captain levels and star levels (one captain's level = +1 %
 research per level), 256 titles, 1 / 8192 / 16384 artifacts, 2048 / 4096
-shop offers. **Not in field 14**: VIP (tech 1000, the player record's level:
-+33 % at VIP 21) and the clan's research (10113 / 10130 "Research speed": +50 %
-at level 10) — both added by level. Checked on Nov 26 2026 against a member's
+shop offers. **Not in field 14**: VIP (tech 1000: +33 % at VIP 21) and the
+clan's research (10113 / 10130 "Research speed": +50 % at level 10) — both
+added by level. **VIP only while its status runs** (Dec 27 2026): the player
+record keeps a VIP level after it lapses, the game's bonuses don't; VIP's own
+level effect is in field 16 while it runs, at that level (137 of 192 members'
+cities that day — the other 55 had a level and no effect, and the site had
+added VIP to them all). `activeVipLevel` decides it for speeds, every bonus
+and crypts, live and in the archive replay (speeds 2, stats 2, crypts 3); the
+profile header says "VIP 10, not active". Checked on Nov 26 2026 against a member's
 Statistics page: 2016.25 vs 2026.3 (research), 1335.75 vs 1345.8
 (construction) — the same +10 % on both from a boost that runs out (the clan's
 7-day bonus items, `clanbonus13/14`, or a speed item); training 2249 vs 2374.
@@ -737,13 +743,17 @@ Decoded Dec 27 2026 from the raw city archive (7 members' cities over 4 days,
 - **Field 12 rows with a timer**: `[slot, type, level, startedAt, endsAt, x,
   y, seq]` — an idle row holds 0, 0. `level` is the one the building HAS: a
   read showed level 44 with a timer and the next day 45 without. Type names
-  from T14 (names.json `buildings`, translated like every name).
+  from T14 (names.json `buildings`, translated like every name); its picture
+  per level from T14 f6's level rows, f10 (`fermer_house_1_72` … `_10_72`, one
+  look per five levels; names.json `buildingIcons`, format 31 — all 420 in the
+  extracted art).
 - **Field 16, timed effects**: `[effectId, 0, startedAt, endsAt]`, T20 effects
   that run out — boost items (T8 kind 2, 7800–7814, grant effect = their own
   id for 3600 / 21600 s), the kingdom's boosts (50101 +25 % training on every
   city, same end), and **VIP's own level effect** (4000–4024 = VIP 1–25,
-  `speeds.techs[1000]`). None of them is in field 14. VIP is left out of the
-  boosts: city-speeds.ts already adds it by the player record's level.
+  `speeds.techs[1000]`), there only while the VIP status runs. None of them is
+  in field 14. VIP is left out of the boosts (it is added by level, and only
+  while it runs — see Speeds above).
 - **The end times move**: they are the game's estimate at the read, and a
   speed-up or boost shortens them (one research went from 18 Feb to 26 Jan
   within an hour). An end at or before the read is finished, waiting to be

@@ -56,7 +56,7 @@ import { loadTechLevels, loadTechTrees, type TechLevel, type TechLevels, type Te
 import { firstSeenFor } from '../../game-protocol/tech-first-seen.js';
 import { tierCosts, tiersForPlayer, type FamilyTiers } from '../../game-protocol/tier-costs.js';
 import { statChanges } from '../../game-protocol/city-stats.js';
-import { loadGameNames, type GameNames } from '../../game-protocol/static-data.js';
+import { buildingIconAt, loadGameNames, type GameNames } from '../../game-protocol/static-data.js';
 import { currentGameArt, gameArtUrl } from '../../game-art/index.js';
 import { CLAN_RANKING_ICONS, safeArtName } from '../../game-art/selection.js';
 import { clanLogoUrl } from '../../game-art/clan-logo.js';
@@ -107,10 +107,13 @@ function treesWithIcons(trees: TechTrees): unknown {
   return value;
 }
 
-/** Every research's sprite URL by tech id, from the trees (null when the art has none). */
+/** Every research's sprite URL by tech id, from the trees — the ones the game doesn't draw too (null when the art has none). */
 function techIconUrls(trees: TechTrees): Map<number, string | null> {
   const withIcons = treesWithIcons(trees) as { trees: Array<{ nodes: Array<{ techId: number; iconUrl: string | null }> }> };
-  return new Map(withIcons.trees.flatMap((t) => t.nodes.map((n) => [n.techId, n.iconUrl] as const)));
+  const out = new Map<number, string | null>();
+  for (const t of trees.trees) for (const n of t.unplaced ?? []) out.set(n.techId, n.icon ? gameArtUrl(safeArtName(n.icon)) : null);
+  for (const t of withIcons.trees) for (const n of t.nodes) out.set(n.techId, n.iconUrl);
+  return out;
 }
 
 /** Unix seconds → ISO. */
@@ -163,6 +166,11 @@ function activityView(a: CityActivity, names: GameNames | null, techIcons: Map<n
     buildings: a.buildings.map((x) => ({
       type: x.type,
       name: names?.buildings?.[String(x.type)] ?? null,
+      // The game's picture of the building at the level being built.
+      iconUrl: (() => {
+        const icon = buildingIconAt(names?.buildingIcons?.[String(x.type)], x.level);
+        return icon ? gameArtUrl(safeArtName(icon)) : null;
+      })(),
       level: x.level,
       startedAt: isoOf(x.startedAt),
       endsAt: isoOf(x.endsAt),
@@ -258,9 +266,13 @@ export function createGameRouter(): Router {
       const img = map?.[String(id)];
       return img ? gameArtUrl(img) : null;
     };
+    // Whether their VIP status ran at the newest city read (field 16, city-activity.ts):
+    // the record keeps a level after it lapses. Null: not known (not read since v164).
+    const vip = getLatestCityActivity(clanId, playerId)?.activity.vip;
     res.json({
       linked: true,
       player: getGamePlayer(clanId, playerId),
+      vipActive: vip === undefined ? null : vip !== null,
       // When they left, for a member off the roster (the header says "Left the clan …"), else null.
       leftAt: getMemberLeftAt(memberId, clanId),
       // The photo the player's own account uploaded (the profile shows it before the hero portrait), or null.

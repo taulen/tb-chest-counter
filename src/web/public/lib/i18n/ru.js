@@ -2260,6 +2260,7 @@ export const ui = {
   "Titles": "Титулы",
   "Left the clan {date}": "Покинул клан {date}",
   "In the clan since {date}": "В клане с {date}",
+  "VIP {n}, not active": "VIP {n}, не активен",
   "City burning on the map": "Город горит на карте",
   "What the game reports": "Что сообщает игра",
   "About {name}": "О игроке {name}",

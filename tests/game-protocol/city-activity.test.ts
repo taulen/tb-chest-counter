@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
 import { parseCityRecord } from '../../src/game-protocol/messages.js';
-import { cityActivity, paidLevels } from '../../src/game-protocol/city-activity.js';
-import { buildFactory, type GameFactory, type GameSpeeds } from '../../src/game-protocol/static-data.js';
+import { activeVipLevel, cityActivity, paidLevels } from '../../src/game-protocol/city-activity.js';
+import { buildBuildingIcons, buildFactory, buildingIconAt, type GameFactory, type GameSpeeds } from '../../src/game-protocol/static-data.js';
 
 const frame = (body: Wire[]): Frame => ({ type: 601, seq: 1, head: [601, 1], body, children: [], events: [] });
 
@@ -49,7 +49,7 @@ describe('city fields 11, 12 and 16', () => {
     expect(rec.upgrades).toEqual([{ slot: 64, type: 2, level: 30, startedAt: 1798391981, endsAt: 1799164106 }]);
     // Buildings keep their shape: the timer is not part of a level.
     expect(rec.buildings).toEqual({ 1: { type: 11, level: 19 }, 64: { type: 2, level: 30 } });
-    expect(rec.timedEffects.map((e) => e.id)).toEqual([4015, 50101, 7800, 4024]);
+    expect(rec.timedEffects?.map((e) => e.id)).toEqual([4015, 50101, 7800, 4024]);
   });
 
   it('names what the city is doing: the level researched, the unit trained, the level built', () => {
@@ -71,6 +71,42 @@ describe('city fields 11, 12 and 16', () => {
     expect(cityActivity(rec, { speeds }, READ)).toBeNull();
   });
 
+  it('says which VIP level runs: the running level effect, not the one that ended', () => {
+    expect(cityActivity(rec, { factory, speeds }, READ)!.vip).toBe(16);
+  });
+});
+
+describe('activeVipLevel', () => {
+  const fx = (id: number, endsAt: number) => ({ id, startedAt: 0, endsAt });
+
+  it("counts VIP at its running effect's level", () => {
+    expect(activeVipLevel([fx(4015, READ + 60), fx(50101, READ + 60)], speeds, READ, 16)).toBe(16);
+  });
+
+  it('counts no VIP once the status ran out, whatever level the record keeps', () => {
+    // 55 of 192 members on Dec 27 2026: a level on record, no VIP effect.
+    expect(activeVipLevel([fx(50101, READ + 60)], speeds, READ, 16)).toBeNull();
+    expect(activeVipLevel([fx(4015, READ - 1)], speeds, READ, 16)).toBeNull();
+    expect(activeVipLevel([], speeds, READ, 25)).toBeNull();
+  });
+
+  it("keeps the record's level when nothing can be told (no field 16, no speeds table)", () => {
+    expect(activeVipLevel(null, speeds, READ, 16)).toBe(16);
+    expect(activeVipLevel([fx(50101, READ + 60)], undefined, READ, 16)).toBe(16);
+  });
+});
+
+describe('city fields 11, 12 and 16 (no field 16)', () => {
+  it('leaves VIP unknown in the activity', () => {
+    const c = city();
+    delete c[16];
+    const rec = parseCityRecord(frame([[[c], []]]))!;
+    expect(rec.timedEffects).toBeNull();
+    const a = cityActivity(rec, { factory, speeds }, READ)!;
+    expect(a.vip).toBeUndefined();
+    expect(a.boosts).toEqual([]);
+  });
+
   it('counts the level in progress as paid', () => {
     const research = { techId: 1607, level: 10, startedAt: 0, endsAt: 1 };
     expect(paidLevels({ 1607: 9, 1: 3 }, research)).toEqual({ 1607: 10, 1: 3 });
@@ -90,5 +126,26 @@ describe('buildFactory', () => {
     };
     const out = buildFactory(t12, techRows, { 83: 'Heavy halberdier VII' }, { 4247: { name: 'Magnificent Cloak of Harmony', icon: '', grade: 8, lines: [] } });
     expect(out).toEqual({ research: { 31160: [1607, 9], 31161: [1607, 10] }, units: { 183: 83 }, forge: { 13143: 4247 } });
+  });
+});
+
+describe('buildBuildingIcons', () => {
+  // T14 level rows carry the picture at f10 (a string-pool ref): one look per few levels.
+  const pool = ['academy_1_72', 'academy_2_72', '{"props":[]}'];
+  const str = (ref: Wire) => (typeof ref === 'number' ? pool[ref] : undefined);
+  const lv = (level: number, icon: number): Wire[] => [level, 0, 0, 0, 0, [], [], [], [], 0, icon, 2];
+
+  it('keeps the level each picture starts at, and finds the one for any level', () => {
+    const rows: Array<[string, Wire[]]> = [['1', [1, 0, 0, 0, 0, 0, { 1: lv(1, 0), 2: lv(2, 0), 5: lv(5, 1), 6: lv(6, 1), 3: lv(3, 0) }]]];
+    const icons = buildBuildingIcons(rows, str);
+    expect(icons).toEqual({ 1: [{ from: 1, icon: 'academy_1_72' }, { from: 5, icon: 'academy_2_72' }] });
+    expect(buildingIconAt(icons['1'], 4)).toBe('academy_1_72');
+    expect(buildingIconAt(icons['1'], 45)).toBe('academy_2_72');
+    expect(buildingIconAt(undefined, 4)).toBeNull();
+  });
+
+  it('skips a level row whose f10 is not a sprite name', () => {
+    const rows: Array<[string, Wire[]]> = [['9', [9, 0, 0, 0, 0, 0, { 1: lv(1, 2) }]]];
+    expect(buildBuildingIcons(rows, str)).toEqual({});
   });
 });

@@ -1,8 +1,31 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.activeVipLevel = activeVipLevel;
 exports.cityActivity = cityActivity;
 exports.paidLevels = paidLevels;
 const city_speeds_js_1 = require("./city-speeds.js");
+/** VIP's level effects (T21 tech 1000's levels) → the level. */
+function vipLevels(speeds) {
+    return new Map(Object.entries(speeds.techs[String(city_speeds_js_1.VIP_TECH_ID)] ?? {}).map(([level, effect]) => [effect, Number(level)]));
+}
+/**
+ * The VIP level whose bonuses a city has at `readAt` (unix seconds): the level
+ * of VIP's own effect running in field 16, null when none runs (the status
+ * ran out). Without field 16 or the speeds table nothing can be told: the
+ * player record's level, as before.
+ */
+function activeVipLevel(timedEffects, speeds, readAt, recordVip) {
+    if (timedEffects === null || !speeds)
+        return recordVip;
+    const levels = vipLevels(speeds);
+    let level = null;
+    for (const e of timedEffects) {
+        const lv = levels.get(e.id);
+        if (lv !== undefined && e.endsAt > readAt && (level === null || lv > level))
+            level = lv;
+    }
+    return level;
+}
 /**
  * The activity of one city read at `readAt` (unix seconds). Null when names.json
  * has no factory table yet (an older build): nothing can be named then.
@@ -34,13 +57,15 @@ function cityActivity(city, names, readAt) {
     for (const u of city.upgrades) {
         out.buildings.push({ type: u.type, level: u.level + 1, startedAt: u.startedAt, endsAt: u.endsAt });
     }
-    const vip = new Set(Object.values(names.speeds?.techs[String(city_speeds_js_1.VIP_TECH_ID)] ?? {}));
-    for (const e of city.timedEffects) {
+    const vip = names.speeds ? vipLevels(names.speeds) : new Map();
+    for (const e of city.timedEffects ?? []) {
         const speeds = names.speeds?.effects[String(e.id)];
         if (!speeds || vip.has(e.id) || e.endsAt <= readAt)
             continue;
         out.boosts.push({ effectId: e.id, endsAt: e.endsAt, speeds: [...speeds] });
     }
+    if (city.timedEffects !== null && names.speeds)
+        out.vip = activeVipLevel(city.timedEffects, names.speeds, readAt, null);
     const byEnd = (a, b) => a.endsAt - b.endsAt;
     out.training.sort(byEnd);
     out.forge.sort(byEnd);

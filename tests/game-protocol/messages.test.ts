@@ -116,7 +116,8 @@ describe('game messages', () => {
       titles: [{ titleId: 29, assignedAt: 1794392169, eventId: 0 }],
       queue: [],
       upgrades: [],
-      timedEffects: [],
+      // No field 16 at all: nothing can be told about VIP (activeVipLevel keeps the record's).
+      timedEffects: null,
     });
   });
 
