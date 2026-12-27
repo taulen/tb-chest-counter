@@ -20,6 +20,14 @@
  * hour and a half. Those readers, whose asks the game always answers, drop the
  * session when theirs fails; so does a scan on the same account.
  *
+ * Not settled (Dec 27 2026): once the failure said why, SK7's 38003 came back
+ * "Session is expired" — every Tin Man read of the run that began 17:00 UTC,
+ * one 9 min after a fresh login, and some closing reads (forest runs then
+ * keep a read 25–50 min before their end) — while the epic watch's 601 kept
+ * answering on the same session. Each failure's warning now carries the
+ * session's age and its last answers (GameClient.sessionNote) to tell an
+ * idle timeout from an age limit.
+ *
  * It respects the scan lanes: a clan is never read while its lane (its game
  * account) has a scan queued or running, and the read itself is queued on the
  * lane, so a scan that starts meanwhile waits for it (two requests). While the
@@ -97,6 +105,12 @@ let ticking = false;
 /** After a clan's scan: its game session, for reads until the next scan. */
 export function keepGameSession(clanId: number, client: GameClient): void {
   kept.set(clanId, { client, keptAt: Date.now(), unanswered: new Map() });
+}
+
+/** The kept session's age and last answers, for a failed read's warning ('' when the client can't say). */
+function sessionNote(k: Kept, type: number): string {
+  const c = k.client as Partial<Pick<GameClient, 'sessionNote'>>;
+  return typeof c.sessionNote === 'function' ? c.sessionNote(type) : `kept ${Math.round((Date.now() - k.keptAt) / 60_000)} min`;
 }
 
 /** The later of a run's last read and the reader's last unanswered ask on this session: what its interval counts from. */
@@ -240,7 +254,7 @@ async function pollAncients(g: PollGate, clanId: number, k: Kept, nowMs: number)
     return true;
   } catch (err) {
     k.unanswered.set('ancients', nowMs);
-    warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
+    warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
     return false;
   }
 }
@@ -277,7 +291,7 @@ async function pollTartaros(g: PollGate, clanId: number, k: Kept, nowMs: number)
     return true;
   } catch (err) {
     k.unanswered.set('tartaros', nowMs);
-    warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
+    warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
     return false;
   }
 }
@@ -324,7 +338,7 @@ async function pollClosingReads(g: PollGate, clanId: number, k: Kept, nowMs: num
       done++;
       log.debug(`Clan #${clanId} ${name} read before its end: ${got.rows} members, ${got.changed} moved`);
     } catch (err) {
-      warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}) — asked again on the next tick; the session stays for the epic watch`);
+      warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}; ${sessionNote(k, 38003)}) — asked again on the next tick; the session stays for the epic watch`);
     }
   }
   return done;

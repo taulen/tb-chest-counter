@@ -469,6 +469,10 @@ function readableWords(roots) {
         walk(r, 0);
     return words;
 }
+/** A span for a warning: "40 s", "9 min". */
+function spanText(ms) {
+    return ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+}
 class GameClient {
     url;
     playerId;
@@ -481,6 +485,11 @@ class GameClient {
     servers;
     journalToken;
     seq = 1;
+    /** When this session signed in (epoch ms). */
+    signedInAt = Date.now();
+    /** When each message type last came back answered (its own type in the reply), epoch ms. */
+    answeredAt = new Map();
+    lastAnswer = null;
     constructor(url, playerId, realmId, clanId, nickname, 
     /** Opaque, echoed in every head: a base64 string since Dec 10 2026 (a 12-byte binary before). */
     session, 
@@ -563,7 +572,28 @@ class GameClient {
     async request(type, body, url = this.url, headers = {}) {
         this.seq += 1;
         const frame = (0, codec_js_1.encodeFrame)(requestHead(type, this.seq, this.playerId, this.session, this.accessToken), body);
-        return (0, codec_js_1.messages)((0, codec_js_1.decodeFrames)(await post(url, frame, headers)));
+        const replies = (0, codec_js_1.messages)((0, codec_js_1.decodeFrames)(await post(url, frame, headers)));
+        if (replies.some((m) => m.type === type)) {
+            const at = Date.now();
+            this.answeredAt.set(type, at);
+            this.lastAnswer = { type, at };
+        }
+        return replies;
+    }
+    /**
+     * How this session stands, for a warning about a `type` ask that failed:
+     * "session 9 min old; 38003 last answered 9 min ago; last answer: 601, 12 s
+     * ago". SK7's event standings (38003) came back "Session is expired" between
+     * scans on Dec 27 2026 while the epic watch's 601 kept answering on the same
+     * session; these spans tell an idle timeout from an age limit.
+     */
+    sessionNote(type, now = Date.now()) {
+        const parts = [`session ${spanText(now - this.signedInAt)} old`];
+        const at = this.answeredAt.get(type);
+        parts.push(at === undefined ? `${type} never answered on it` : `${type} last answered ${spanText(now - at)} ago`);
+        if (this.lastAnswer)
+            parts.push(`last answer: ${this.lastAnswer.type}, ${spanText(now - this.lastAnswer.at)} ago`);
+        return parts.join('; ');
     }
     /** The first reply message of `type`, or throw. */
     async ask(type, body, url = this.url) {

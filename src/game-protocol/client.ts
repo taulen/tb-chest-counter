@@ -514,8 +514,18 @@ function readableWords(roots: Wire[]): string[] {
   return words;
 }
 
+/** A span for a warning: "40 s", "9 min". */
+function spanText(ms: number): string {
+  return ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+}
+
 export class GameClient {
   private seq = 1;
+  /** When this session signed in (epoch ms). */
+  readonly signedInAt = Date.now();
+  /** When each message type last came back answered (its own type in the reply), epoch ms. */
+  private readonly answeredAt = new Map<number, number>();
+  private lastAnswer: { type: number; at: number } | null = null;
 
   private constructor(
     readonly url: string,
@@ -602,7 +612,28 @@ export class GameClient {
   async request(type: number, body: Wire[], url = this.url, headers: Record<string, string> = {}): Promise<Frame[]> {
     this.seq += 1;
     const frame = encodeFrame(requestHead(type, this.seq, this.playerId, this.session, this.accessToken), body);
-    return messages(decodeFrames(await post(url, frame, headers)));
+    const replies = messages(decodeFrames(await post(url, frame, headers)));
+    if (replies.some((m) => m.type === type)) {
+      const at = Date.now();
+      this.answeredAt.set(type, at);
+      this.lastAnswer = { type, at };
+    }
+    return replies;
+  }
+
+  /**
+   * How this session stands, for a warning about a `type` ask that failed:
+   * "session 9 min old; 38003 last answered 9 min ago; last answer: 601, 12 s
+   * ago". SK7's event standings (38003) came back "Session is expired" between
+   * scans on Dec 27 2026 while the epic watch's 601 kept answering on the same
+   * session; these spans tell an idle timeout from an age limit.
+   */
+  sessionNote(type: number, now = Date.now()): string {
+    const parts = [`session ${spanText(now - this.signedInAt)} old`];
+    const at = this.answeredAt.get(type);
+    parts.push(at === undefined ? `${type} never answered on it` : `${type} last answered ${spanText(now - at)} ago`);
+    if (this.lastAnswer) parts.push(`last answer: ${this.lastAnswer.type}, ${spanText(now - this.lastAnswer.at)} ago`);
+    return parts.join('; ');
   }
 
   /** The first reply message of `type`, or throw. */

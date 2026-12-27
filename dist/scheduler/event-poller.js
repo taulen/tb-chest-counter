@@ -52,6 +52,11 @@ let ticking = false;
 function keepGameSession(clanId, client) {
     kept.set(clanId, { client, keptAt: Date.now(), unanswered: new Map() });
 }
+/** The kept session's age and last answers, for a failed read's warning ('' when the client can't say). */
+function sessionNote(k, type) {
+    const c = k.client;
+    return typeof c.sessionNote === 'function' ? c.sessionNote(type) : `kept ${Math.round((Date.now() - k.keptAt) / 60_000)} min`;
+}
 /** The later of a run's last read and the reader's last unanswered ask on this session: what its interval counts from. */
 function lastAsked(k, reader, lastReadMs) {
     const miss = k.unanswered.get(reader) ?? null;
@@ -202,7 +207,7 @@ async function pollAncients(g, clanId, k, nowMs) {
     }
     catch (err) {
         k.unanswered.set('ancients', nowMs);
-        warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
+        warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
     }
 }
@@ -243,7 +248,7 @@ async function pollTartaros(g, clanId, k, nowMs) {
     }
     catch (err) {
         k.unanswered.set('tartaros', nowMs);
-        warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}) — asked again after the read interval; the session stays for the epic watch`);
+        warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
     }
 }
@@ -296,7 +301,7 @@ async function pollClosingReads(g, clanId, k, nowMs) {
             log.debug(`Clan #${clanId} ${name} read before its end: ${got.rows} members, ${got.changed} moved`);
         }
         catch (err) {
-            warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}) — asked again on the next tick; the session stays for the epic watch`);
+            warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}; ${sessionNote(k, 38003)}) — asked again on the next tick; the session stays for the epic watch`);
         }
     }
     return done;
