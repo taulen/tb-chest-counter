@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFrames, encodeFrame, type Frame, type Wire } from '../../src/game-protocol/codec.js';
-import { describeLoginReply, describeReply, loginHead, loginReplySession, requestHead } from '../../src/game-protocol/client.js';
+import {
+  GameClient, GameProtocolError, SessionExpiredError, describeLoginReply, describeReply, loginHead, loginReplySession, requestHead, saysSessionExpired,
+} from '../../src/game-protocol/client.js';
 
 // Shapes as the 351 client sends them (Dec 10 2026); every value is made up.
 const PLAYER = 4_599_900_000_001;
@@ -76,5 +78,28 @@ describe('describeReply', () => {
     expect(text).toBe('message types 17; it said "Event is not available"');
     expect(text).not.toContain(SESSION);
     expect(text).not.toContain(JWT);
+  });
+});
+
+// SK7, Dec 27 2026: a login elsewhere on the scanner account (its owner plays
+// it) ends the scan's session for the event service; the poller stops asking.
+describe('a reply saying the session expired', () => {
+  const EXPIRED = frame(4294767294, [[0, 'Session is expired: You: guid: `4599900000001` session key hash: `1234567890`']]);
+
+  it('is told from any other missing answer', () => {
+    expect(saysSessionExpired([EXPIRED])).toBe(true);
+    expect(saysSessionExpired([frame(17, [[0, 'Event is not available']])])).toBe(false);
+    expect(saysSessionExpired([])).toBe(false);
+  });
+
+  it('makes ask throw SessionExpiredError, still a GameProtocolError, with the same words', async () => {
+    const client = (replies: Frame[]) => Object.assign(Object.create(GameClient.prototype), { request: async () => replies }) as GameClient;
+    const err = await client([EXPIRED]).ask(38003, [[[1024, 2]]]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SessionExpiredError);
+    expect(err).toBeInstanceOf(GameProtocolError);
+    expect(String(err)).toContain('no 38003 reply (message types 4294767294; it said "Session is expired');
+    const other = await client([frame(17, [[0, 'Event is not available']])]).ask(38003, []).catch((e: unknown) => e);
+    expect(other).toBeInstanceOf(GameProtocolError);
+    expect(other).not.toBeInstanceOf(SessionExpiredError);
   });
 });

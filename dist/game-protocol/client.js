@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GameClient = exports.WrongAccountError = exports.SessionLoggedOutError = exports.GameProtocolError = exports.USER_AGENT = void 0;
+exports.GameClient = exports.WrongAccountError = exports.SessionLoggedOutError = exports.SessionExpiredError = exports.GameProtocolError = exports.USER_AGENT = void 0;
 exports.classifySitePage = classifySitePage;
 exports.checkSiteSession = checkSiteSession;
 exports.oneSiteCallAtATime = oneSiteCallAtATime;
@@ -23,6 +23,7 @@ exports.loginHead = loginHead;
 exports.loginReplySession = loginReplySession;
 exports.describeLoginReply = describeLoginReply;
 exports.describeReply = describeReply;
+exports.saysSessionExpired = saysSessionExpired;
 /**
  * A direct client for Total Battle's game server — no browser.
  *
@@ -68,6 +69,22 @@ class GameProtocolError extends Error {
     }
 }
 exports.GameProtocolError = GameProtocolError;
+/**
+ * The game answered an ask with "Session is expired" (message type 4294767294,
+ * i.e. −200002) instead of the asked message. On Dec 27 2026 SK7's event
+ * standings (38003) came back with it between scans whenever the scanner
+ * account had been signed in somewhere else since the scan's login: its owner
+ * plays it on their own device, and a login takes the account's session over
+ * (docs/game-protocol.md). The map's 601 kept answering on the same session;
+ * the event service never answered it again.
+ */
+class SessionExpiredError extends GameProtocolError {
+    constructor(message) {
+        super(message);
+        this.name = 'SessionExpiredError';
+    }
+}
+exports.SessionExpiredError = SessionExpiredError;
 /** The site served its logged-out page for the stored cookies: a definite re-auth. */
 class SessionLoggedOutError extends GameProtocolError {
     constructor() {
@@ -451,6 +468,10 @@ function describeReply(replies) {
     const words = readableWords(replies.flatMap((m) => m.body));
     return `message types ${replies.map((m) => m.type ?? '?').join(', ')}${words.length ? `; it said ${words.join(', ')}` : ''}`;
 }
+/** The reply says the session has expired ("Session is expired: You: guid …"): SessionExpiredError. Pure. */
+function saysSessionExpired(replies) {
+    return readableWords(replies.flatMap((m) => m.body)).some((w) => w.includes('Session is expired'));
+}
 /** Up to three strings with a space (≤ 120 chars) in `roots`: the game's own words, never a token. */
 function readableWords(roots) {
     const words = [];
@@ -585,7 +606,8 @@ class GameClient {
      * "session 9 min old; 38003 last answered 9 min ago; last answer: 601, 12 s
      * ago". SK7's event standings (38003) came back "Session is expired" between
      * scans on Dec 27 2026 while the epic watch's 601 kept answering on the same
-     * session; these spans tell an idle timeout from an age limit.
+     * session; these spans ruled out an idle timeout and an age limit (a sign-in
+     * elsewhere it was: SessionExpiredError).
      */
     sessionNote(type, now = Date.now()) {
         const parts = [`session ${spanText(now - this.signedInAt)} old`];
@@ -599,8 +621,10 @@ class GameClient {
     async ask(type, body, url = this.url) {
         const replies = await this.request(type, body, url);
         const reply = replies.find((m) => m.type === type);
-        if (!reply)
-            throw new GameProtocolError(`no ${type} reply (${describeReply(replies)})`);
+        if (!reply) {
+            const text = `no ${type} reply (${describeReply(replies)})`;
+            throw saysSessionExpired(replies) ? new SessionExpiredError(text) : new GameProtocolError(text);
+        }
         return reply;
     }
     clanRecord(clanId = this.clanId) {

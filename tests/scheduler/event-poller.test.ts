@@ -8,9 +8,24 @@
  * event (config/season-events.ts) is read once more in its last minutes, and
  * a running Trial of Tartaros every ~10 minutes (the Sigil planner).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Frame, Wire } from '../../src/game-protocol/codec.js';
-import type { GameClient } from '../../src/game-protocol/client.js';
+import { SessionExpiredError, type GameClient } from '../../src/game-protocol/client.js';
+
+// The poller's warnings, as they would reach the System page.
+const warned = vi.hoisted(() => [] as string[]);
+vi.mock('../../src/utils/logger.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/utils/logger.js')>();
+  return {
+    ...real,
+    childLogger: (module: string) => module !== 'event-poll' ? real.childLogger(module) : {
+      warn: (...args: unknown[]) => { warned.push(String(args[args.length - 1])); },
+      info: () => {},
+      debug: () => {},
+      error: () => {},
+    },
+  };
+});
 import {
   POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
   pollDue, pollTick, setPollGateForTest, withKeptGameSession, type PollGate,
@@ -54,16 +69,21 @@ describe('poll scheduling', () => {
 const frame = (type: number, body: Wire[]): Frame => ({ type, seq: 1, head: [type, 1], body, children: [], events: [] });
 
 /** A stand-in for the game client: the window header and the standings, from `state`. */
-function fakeClient(state: { left: number; points: number[]; fail?: boolean; empty?: boolean }) {
+function fakeClient(state: { left: number; points: number[]; fail?: boolean; empty?: boolean; expired?: boolean }) {
   const calls: number[] = [];
+  const expired = (type: number) => new SessionExpiredError(
+    `no ${type} reply (message types 4294767294; it said "Session is expired: You: guid: \`4599900000001\` session key hash: \`123456\`")`,
+  );
   const client = {
     async eventProgress(): Promise<Frame> {
       calls.push(38000);
+      if (state.expired) throw expired(38000);
       if (state.fail) throw new Error('no 38000 reply');
       return frame(38000, [[[242, 6053, state.left, 0, [0], [0, 0, 0]], { 1: [17, 80015], 2: [2, 6156], 3: [12, 40235] }]]);
     },
     async eventStandings(): Promise<Frame> {
       calls.push(38003);
+      if (state.expired) throw expired(38003);
       if (state.fail) throw new Error('no 38003 reply');
       return frame(38003, [[state.empty ? [] : state.points.map((p, i) => [[100 + i], p, i + 1])]]);
     },
@@ -191,6 +211,30 @@ describe('pollTick', () => {
     expect(fresh.calls).toEqual([38000, 38003]);
   });
 
+  // SK7, Dec 27 2026: its owner also plays the scanner account on their own
+  // device, and their login ends the scan's session for the event service for
+  // good ("Session is expired") while the map's 601 keeps answering on it.
+  it('asks the event service nothing more on a session the game says has expired, and keeps it for the epic watch', async () => {
+    liveRun();
+    const dead = fakeClient({ left: 2, points: [0], expired: true });
+    keepGameSession(CLAN, dead.client);
+    const t0 = Date.now();
+    const before = warned.length;
+    expect(await pollTick(t0)).toBe(0);
+    expect(dead.calls).toEqual([38000, 38003]);
+    expect(warned.slice(before).filter((w) => w.startsWith(`Clan #${CLAN}: the game ended this session's event reads`))).toHaveLength(1);
+    expect(keptSessionClans()).toEqual([CLAN]);
+    expect(await withKeptGameSession(CLAN, async () => 'read')).toBe('read');
+    // Never asked again on it, however long it is kept.
+    for (let i = 1; i <= 6; i++) expect(await pollTick(t0 + i * POLL_IDLE_MS)).toBe(0);
+    expect(dead.calls).toEqual([38000, 38003]);
+    // The next scan's session is read at once.
+    const fresh = fakeClient({ left: 2, points: [700] });
+    keepGameSession(CLAN, fresh.client);
+    expect(await pollTick(t0 + 7 * POLL_IDLE_MS)).toBe(1);
+    expect(fresh.calls).toEqual([38000, 38003]);
+  });
+
   it('a job that fails on the session (the epic watch, a chat token) still drops it', async () => {
     const { client } = fakeClient({ left: 2, points: [0] });
     keepGameSession(CLAN, client);
@@ -304,6 +348,23 @@ describe('pollTick', () => {
       // Past its end nothing more is asked.
       expect(await pollTick(t0 + 3 * POLL_TICK_MS)).toBe(0);
       expect(c.calls).toHaveLength(3);
+    });
+
+    it('on a session the game says has expired, names each run left without its closing read once and asks nothing more', async () => {
+      endingRun(150);
+      endingRun(160, 'forest_mine_tournament', 'Verdant Rebirth', { eventType: 1031, run: 1, occurrence: 361 });
+      const c = fakeClient({ left: 0, points: [4000], expired: true });
+      keepGameSession(CLAN, c.client);
+      const t0 = Date.now();
+      const before = warned.length;
+      expect(await pollTick(t0)).toBe(0);
+      expect(await pollTick(t0 + POLL_TICK_MS)).toBe(0);
+      expect(c.calls).toEqual([38003]); // the first ask said so; the second run is never asked
+      const lost = warned.slice(before).filter((w) => w.includes('ends without its closing read')).sort();
+      expect(lost).toHaveLength(2);
+      expect(lost[0]).toMatch(/^Clan #1: Forest Fury ends without its closing read — .*; it has no read$/);
+      expect(lost[1]).toMatch(/^Clan #1: Verdant Rebirth ends without its closing read/);
+      expect(listEventReads(CLAN, FURY)).toEqual([]);
     });
 
     it('one run left unanswered does not keep the next one ending from being read', async () => {

@@ -1447,6 +1447,10 @@ login into another's file.
   admin has open in the login bridge, which is why the scan loop pauses while
   the bridge is open. Never run the client while someone is driving the same
   account through the bridge.
+  The same goes for someone playing the scanner account on their own device:
+  their login ends the scan's session for the event service (between-scans
+  reads get "Session is expired", Dec 27 2026), and each scan's login takes the
+  account back from their device.
 - **The game server gets no cookies.** Its only auth is the session id from
   the login reply. The website cookies are only for steps 1–2 below.
 - Only our own clan's record carries members and gifts; records of other clans
@@ -1670,6 +1674,18 @@ timestamp).
   clans again 90 s on, the restart's rule). Ticks once a
   minute and reads on the last tick before the interval would pass, so reads
   are never further apart than the interval while the session lives.
+- **"Session is expired"** (Dec 27 2026, `SessionExpiredError`): an event ask
+  answered with message type 4294767294 saying `Session is expired: You: guid …
+  session key hash …` means the scanner account was signed in somewhere else
+  since the scan — SK7's owner also plays it on their own device, and a login
+  takes the account's session over. The game's event service never answers that
+  session again, while the map's 601 does (the epic watch keeps it). So the
+  poller asks the event service nothing more on it until the clan's next scan
+  signs in again, and names each season run that ends meanwhile once ("ends
+  without its closing read"). Not an idle timeout or an age limit: SK7's 38003
+  answered up to 84 min after a scan's login when nobody else signed in, and the
+  Dec 22 "unanswered" reads were most likely the same thing before the error
+  said why.
 - **Closing reads** (Dec 19 2026, `pollClosingReads`): a Seasonal Kingdom's
   own events ([config/season-events.ts](../src/config/season-events.ts): the
   forest hunts and tournaments, 2-hour runs) write no result to the journal

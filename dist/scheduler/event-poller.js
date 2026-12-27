@@ -12,6 +12,56 @@ exports.stopEventPoller = stopEventPoller;
 exports.setPollGateForTest = setPollGateForTest;
 exports.closingReadDue = closingReadDue;
 exports.pollTick = pollTick;
+/**
+ * Rise of the Ancients between scans: while the event runs, each clan's Tin Man
+ * standings are read again every ~10 minutes (every ~5 while a summon is
+ * scoring), so the summons a run is split into (data/summon-windows.ts) are
+ * not blurred by the scan interval. Two requests per clan per read: the window
+ * header (38000, summons left) and the standings (38003) — event-read.ts.
+ *
+ * It never signs in. It reuses the game session the clan's last scan signed in
+ * with (kept in memory by keepGameSession at the end of the scan), the way the
+ * chat poller reuses its chat key. Nothing is kept across a restart.
+ *
+ * A read the game leaves unanswered (no 38003 in the reply, or no standings in
+ * it) only makes that one reader wait — it asks again after its interval, on
+ * the same session — and the session stays for the other readers on it (the
+ * epic watch, chat tokens). Until Dec 22 2026 every unanswered read dropped
+ * the session, which left the kingdom's epics unread until the clan's next
+ * scan, up to an hour and a half. Those readers, whose asks the game always
+ * answers, drop the session when theirs fails; so does a scan on the same
+ * account.
+ *
+ * A reply that says "Session is expired" (SessionExpiredError) ends the event
+ * reads on that session for good (Dec 27 2026): the scanner account was
+ * signed in somewhere else since the scan — SK7's owner also plays it on
+ * their own device, and a login takes the account's session over
+ * (docs/game-protocol.md) — and the game's event service never answers that
+ * session again, while the map's 601 does, so the epic watch keeps it. The
+ * Dec 22 unanswered Tin Man reads were most likely the same thing before the
+ * error said why: SK7's 38003 has answered up to 84 min after a scan's login
+ * when nobody else signed in, so it is neither an idle timeout nor an age
+ * limit. Nothing more is asked of the event service on such a session (the
+ * clan's next scan signs in again), and each season run that ends meanwhile
+ * is named once as ending without its closing read.
+ *
+ * It respects the scan lanes: a clan is never read while its lane (its game
+ * account) has a scan queued or running, and the read itself is queued on the
+ * lane, so a scan that starts meanwhile waits for it (two requests). While the
+ * login bridge has scanning paused, nothing is read; the pause drops the
+ * sessions on the bridge clan's account (its login supersedes them), the
+ * others are read again after the resume.
+ *
+ * The same tick makes the closing reads (Dec 19 2026): a Seasonal Kingdom's
+ * own events — 2-hour runs with no result in the journal — are read once
+ * more in their last minutes, so a run's stored points are its final ones
+ * (config/season-events.ts, pollClosingReads).
+ *
+ * And while a Trial of Tartaros (Olympus stage 4) runs, its standings every
+ * ~10 minutes too (Dec 21 2026, pollTartaros): Tools → Crypts' Sigil planner
+ * counts each member's personal goal down from them (data/tartaros-goal.ts).
+ */
+const client_js_1 = require("../game-protocol/client.js");
 const ancients_js_1 = require("../game-protocol/ancients.js");
 const game_event_repo_js_1 = require("../data/repositories/game-event-repo.js");
 const season_events_js_1 = require("../config/season-events.js");
@@ -56,6 +106,41 @@ function keepGameSession(clanId, client) {
 function sessionNote(k, type) {
     const c = k.client;
     return typeof c.sessionNote === 'function' ? c.sessionNote(type) : `kept ${Math.round((Date.now() - k.keptAt) / 60_000)} min`;
+}
+/**
+ * The game said this session's event reads expired: the account was signed in
+ * somewhere else since the scan. Nothing more is asked of the event service on
+ * it; the session stays for the epic watch (its 601 still answers).
+ */
+function markExpired(clanId, k, nowMs) {
+    if (k.expiredAt !== undefined)
+        return;
+    k.expiredAt = nowMs;
+    warner.warn(`expired:${clanId}`, `Clan #${clanId}: the game ended this session's event reads ("Session is expired"; ${sessionNote(k, 38003)}) — the scanner account was signed in somewhere else since the scan, e.g. someone playing it; Tin Man, Trial of Tartaros and closing reads wait for the clan's next scan, the epic watch keeps the session`);
+}
+/**
+ * On a session whose event reads expired: each season run now in its
+ * closing-read window, named once — it ends at the points of its last read.
+ */
+function noteLostClosingReads(clanId, k, nowMs) {
+    let ending;
+    try {
+        ending = (0, game_event_repo_js_1.endingEventRuns)(clanId, season_events_js_1.SEASON_EVENT_CODES, Math.floor(nowMs / 1000), season_events_js_1.CLOSING_READ_LEAD_S);
+    }
+    catch {
+        return;
+    }
+    for (const run of ending) {
+        const last = (0, game_event_repo_js_1.lastEventReadMs)(clanId, run);
+        if (!closingReadDue(nowMs, run.endsAt, last))
+            continue;
+        const id = `${run.eventType}:${run.run}:${run.occurrence}`;
+        if (k.missed?.has(id))
+            continue;
+        (k.missed ??= new Set()).add(id);
+        const stays = last === null ? 'it has no read' : `its points stay at the read of ${new Date(last).toISOString().slice(11, 16)} UTC`;
+        warner.warn(`lost-closing:${clanId}:${id}`, `Clan #${clanId}: ${run.title || run.code} ends without its closing read — the scanner account was signed in somewhere else since the scan, which ended this session's event reads; ${stays}`);
+    }
 }
 /** The later of a run's last read and the reader's last unanswered ask on this session: what its interval counts from. */
 function lastAsked(k, reader, lastReadMs) {
@@ -153,16 +238,20 @@ async function pollTick(nowMs = Date.now()) {
     let done = 0;
     try {
         for (const [clanId, k] of [...kept]) {
-            if (await pollAncients(g, clanId, k, nowMs))
+            // A session whose event reads expired (signed in elsewhere) is asked nothing more of the event service.
+            if (k.expiredAt === undefined && await pollAncients(g, clanId, k, nowMs))
                 done++;
             // A scan, the bridge or another reader dropped or replaced the session meanwhile: nothing more for this clan.
             if (kept.get(clanId)?.client !== k.client)
                 continue;
-            if (await pollTartaros(g, clanId, k, nowMs))
+            if (k.expiredAt === undefined && await pollTartaros(g, clanId, k, nowMs))
                 done++;
             if (kept.get(clanId)?.client !== k.client)
                 continue;
-            done += await pollClosingReads(g, clanId, k, nowMs);
+            if (k.expiredAt === undefined)
+                done += await pollClosingReads(g, clanId, k, nowMs);
+            if (k.expiredAt !== undefined)
+                noteLostClosingReads(clanId, k, nowMs);
         }
     }
     finally {
@@ -206,6 +295,10 @@ async function pollAncients(g, clanId, k, nowMs) {
         return true;
     }
     catch (err) {
+        if (err instanceof client_js_1.SessionExpiredError) {
+            markExpired(clanId, k, nowMs);
+            return false;
+        }
         k.unanswered.set('ancients', nowMs);
         warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
@@ -247,6 +340,10 @@ async function pollTartaros(g, clanId, k, nowMs) {
         return true;
     }
     catch (err) {
+        if (err instanceof client_js_1.SessionExpiredError) {
+            markExpired(clanId, k, nowMs);
+            return false;
+        }
         k.unanswered.set('tartaros', nowMs);
         warner.warn(`fail-tartaros:${clanId}`, `Clan #${clanId}: Trial of Tartaros standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
         return false;
@@ -301,6 +398,10 @@ async function pollClosingReads(g, clanId, k, nowMs) {
             log.debug(`Clan #${clanId} ${name} read before its end: ${got.rows} members, ${got.changed} moved`);
         }
         catch (err) {
+            if (err instanceof client_js_1.SessionExpiredError) {
+                markExpired(clanId, k, nowMs); // pollTick then names every run this leaves without its closing read
+                break;
+            }
             warner.warn(`fail-closing:${clanId}`, `Clan #${clanId}: ${name} not read just before its end (${String(err)}; ${sessionNote(k, 38003)}) — asked again on the next tick; the session stays for the epic watch`);
         }
     }
