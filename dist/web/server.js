@@ -41,12 +41,20 @@ const auth_js_2 = require("./middleware/auth.js");
 const client_key_js_1 = require("./client-key.js");
 const user_repo_js_1 = require("../data/repositories/user-repo.js");
 const logger_js_1 = require("../utils/logger.js");
+const log_throttle_js_1 = require("../utils/log-throttle.js");
 const user_repo_js_2 = require("../data/repositories/user-repo.js");
 const login_bridge_js_1 = require("./login-bridge.js");
 const link_quality_js_1 = require("./login-bridge/link-quality.js");
 const build_info_js_1 = require("../utils/build-info.js");
 const db_backup_js_1 = require("../utils/db-backup.js");
 const log = (0, logger_js_1.childLogger)('web');
+/**
+ * One line when a visitor hits the /api ceiling, then a "repeated N×" summary
+ * per 10 minutes. No address: the path that was refused is what says which
+ * page ran away (Dec 27 2026: the Events page reloading itself in a loop left
+ * nothing in the log but a member's report).
+ */
+const apiLimitWarner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 10 * 60_000);
 const PUBLIC_DIR = path_1.default.resolve('src/web/public');
 // Build identifier for content-versioned static URLs. Prefer the
 // fingerprint baked at docker-build time (changes whenever any bundled
@@ -315,6 +323,10 @@ function startWebServer(port, scanLoop, options = {}) {
         message: { error: 'Too many requests. Slow down and try again shortly.' },
         validate: { xForwardedForHeader: false },
         keyGenerator: client_key_js_1.clientKey,
+        handler: (req, res, _next, options) => {
+            apiLimitWarner.warn('api-rate-limit', `A visitor reached the /api limit (${options.limit} a minute) — refused ${req.method} ${req.baseUrl}${req.path}; a page fetching in a loop, or abuse`);
+            res.status(options.statusCode).json(options.message);
+        },
     }));
     if (setupMode) {
         app.use('/api/setup', (0, setup_js_1.createSetupRouter)());

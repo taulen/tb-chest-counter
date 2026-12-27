@@ -756,6 +756,8 @@ export const ui = {
   "Invalid username or password": "Ungültiger Benutzername oder Passwort",
   "Username and password required": "Benutzername und Passwort erforderlich",
   "Too many authentication attempts. Please try again later.": "Zu viele Anmeldeversuche. Bitte versuch es später noch einmal.",
+  "Too many requests. Slow down and try again shortly.": "Zu viele Anfragen. Warte kurz und versuch es gleich noch einmal.",
+  "Could not reach the server. Trying again…": "Der Server ist nicht erreichbar. Neuer Versuch …",
   "Your player is no longer in this clan in the game.": "Dein Spieler ist im Spiel nicht mehr in diesem Clan.",
   "Login failed": "Anmeldung fehlgeschlagen",
   // pages/admin.js

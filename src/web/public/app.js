@@ -32,6 +32,7 @@ import { applyTheme, bindThemeSwitcher } from './lib/theme.js';
 import { adoptAccountLanguage, bindLanguageSwitcher, t, tn } from './lib/i18n.js';
 import { initMobileRows } from './lib/mobile-rows.js';
 import { checkLiveBuild, initBuildCheck, noteLiveBuild, reloadIfNewBuild } from './lib/build-check.js';
+import { createPageLoads } from './lib/page-loads.js';
 import { initSortableHeaders } from './lib/sort-headers.js';
 import { renderScanCards, tickScanCards } from './lib/scan-card.js';
 import { openAvatarEditor } from './lib/avatar-editor.js';
@@ -183,11 +184,47 @@ let nextScanInProgress = false; // true while a scan is running — suppress the
 // ./pages/system.js.
 
 // ─── Auth ───
+/**
+ * The signed-in account, or null after sending the reader to /login. Only a
+ * 401 means "not signed in". A refusal (429), a server error or no answer at
+ * all (a deploy restarting the server) says nothing about the session, so it
+ * waits and asks again: sending those to /login put a signed-in reader on the
+ * sign-in page, where signing in was refused by the same limit (Dec 27 2026).
+ */
+async function readSession() {
+  for (let attempt = 0; ; attempt++) {
+    let res = null;
+    try {
+      res = await fetch('/api/auth/me');
+    } catch { /* no answer: wait and ask again */ }
+    if (res?.status === 401) {
+      window.location.href = '/login';
+      return null;
+    }
+    if (res?.ok) {
+      try {
+        return await res.json();
+      } catch { /* not JSON (a proxy's error page): wait and ask again */ }
+    }
+    // The limiter's Retry-After (seconds) when it gave one; else 2 s, 4 s, 8 s… up to 30 s.
+    const retryAfter = Number(res?.headers?.get('retry-after'));
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter, 60) * 1000
+      : Math.min(2000 * 2 ** attempt, 30_000);
+    const content = $('#content');
+    if (content) {
+      content.innerHTML = `<p class="muted-copy" role="status">${esc(res?.status === 429
+        ? t('Too many requests. Slow down and try again shortly.')
+        : t('Could not reach the server. Trying again…'))}</p>`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 async function checkAuth() {
   try {
-    const res = await fetch('/api/auth/me');
-    if (!res.ok) { window.location.href = '/login'; return; }
-    const data = await res.json();
+    const data = await readSession();
+    if (!data) return;
     currentUser = data.user;
     // Stash the active clan name on currentUser so other UI surfaces
     // can render the clan label without re-fetching.
@@ -693,18 +730,21 @@ window.addEventListener('unhandledrejection', (event) => {
 // stop that:
 //   1. We abort the previous load's in-flight GETs (api() attaches this
 //      signal), so most stale renders never reach their DOM write.
-//   2. A monotonic token catches anything the abort can't — e.g. a page
-//      that fetches with raw fetch() (clans) and ignores the signal: if
-//      it writes stale content anyway, we re-render the live page so the
-//      wrong one can't stick.
-let navToken = 0;
+//   2. A token catches anything the abort can't — e.g. a page that fetches
+//      with raw fetch() (clans) and ignores the signal, or one that catches
+//      its own fetch errors (Events): if it writes stale content after the
+//      live page was drawn, we re-render the live page so the wrong one
+//      can't stick. Only then: while the live page is still loading it
+//      writes over the stale one itself, and re-rendering anyway was an
+//      endless chain of loads (lib/page-loads.js says how).
+const pageLoads = createPageLoads();
 let pageLoadController = null;
 
 // With no page it redraws the current route — what a page's action handlers
 // want when the page has sub-routes (Admin's tabs) and they don't know which
 // one is showing.
 async function loadPage(page = currentPage) {
-  const myToken = ++navToken;
+  const myToken = pageLoads.begin();
   pageLoadController?.abort();
   pageLoadController = new AbortController();
   setPageLoadSignal(pageLoadController.signal);
@@ -713,25 +753,29 @@ async function loadPage(page = currentPage) {
   try {
     await renderRoute(page, content);
   } catch (err) {
+    pageLoads.fail(myToken);
     // A newer navigation aborted this load (or otherwise superseded it).
     // Its response is moot — swallow it instead of surfacing an error
     // toast for a page the user already left. Drop the pending scroll reset
     // with it: the navigation that superseded us arms its own, and leaving
     // this set would fire it on whatever re-render happens to come next.
-    if (err?.name === 'AbortError' || myToken !== navToken) {
+    if (err?.name === 'AbortError' || !pageLoads.isLatest(myToken)) {
       resetScrollAfterRender = false;
       return;
     }
     throw err;
   }
 
-  // Superseded after the render had already written to #content (a page
-  // that didn't honour the abort signal). Re-render whatever the user is
-  // actually on so the stale page can't stick.
-  if (myToken !== navToken) {
+  // Superseded, and the render wrote to #content anyway (a page that didn't
+  // honour the abort signal). Re-render whatever the user is actually on so
+  // the stale page can't stick — unless that load is still running: it
+  // writes over this one when it lands.
+  const outcome = pageLoads.end(myToken);
+  if (outcome === 'redraw') {
     loadPage(currentPage);
     return;
   }
+  if (outcome === 'superseded') return;
 
   // Re-apply any remembered <details> open/closed state. Pages re-render
   // by replacing #content's HTML, which would otherwise close every

@@ -36,6 +36,7 @@ import { denyCaching, requireAdmin, requireAuth, requireClanContext, SESSION_COO
 import { clientKey } from './client-key.js';
 import { firstSuperadmin, logAction } from '../data/repositories/user-repo.js';
 import { childLogger } from '../utils/logger.js';
+import { createCoalescedWarner } from '../utils/log-throttle.js';
 import { validateSession } from '../data/repositories/user-repo.js';
 import { loginBridge } from './login-bridge.js';
 import { clientAddressFor } from './login-bridge/link-quality.js';
@@ -45,6 +46,14 @@ import type { ScanLoop } from '../scheduler/loop.js';
 import type { ExternalLoop, MultiClanExternalLoop } from '../scheduler/external-loop.js';
 
 const log = childLogger('web');
+
+/**
+ * One line when a visitor hits the /api ceiling, then a "repeated N×" summary
+ * per 10 minutes. No address: the path that was refused is what says which
+ * page ran away (Dec 27 2026: the Events page reloading itself in a loop left
+ * nothing in the log but a member's report).
+ */
+const apiLimitWarner = createCoalescedWarner((m) => log.warn({ noAlert: true }, m), 10 * 60_000);
 
 const PUBLIC_DIR = path.resolve('src/web/public');
 
@@ -338,6 +347,10 @@ export function startWebServer(port: number, scanLoop?: ScanLoop, options: WebSe
     message: { error: 'Too many requests. Slow down and try again shortly.' },
     validate: { xForwardedForHeader: false },
     keyGenerator: clientKey,
+    handler: (req, res, _next, options) => {
+      apiLimitWarner.warn('api-rate-limit', `A visitor reached the /api limit (${options.limit} a minute) — refused ${req.method} ${req.baseUrl}${req.path}; a page fetching in a loop, or abuse`);
+      res.status(options.statusCode).json(options.message);
+    },
   }));
 
   if (setupMode) {
