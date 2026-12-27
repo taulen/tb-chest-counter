@@ -292,9 +292,10 @@ function saveTechs(clanId, playerId, techs, now = new Date().toISOString()) {
 function saveCitySnapshot(clanId, playerId, gameDate, snap, now = new Date().toISOString()) {
     // The `hero` column holds the city's field 26 — the DRAGON (named before
     // that was known; CityRecord.dragon). `speeds`: city-speeds.ts, `stats`:
-    // city-stats.ts, `crypts`: crypts.ts cryptCity, or NULL.
-    (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_city_snapshots (clan_id, player_id, game_date, captured_at, tech_count, buildings, hero, speeds, stats, crypts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, playerId, gameDate, now, snap.techCount, JSON.stringify(snap.buildings), JSON.stringify(snap.dragon), snap.speeds ? JSON.stringify(snap.speeds) : null, snap.stats ? JSON.stringify(snap.stats) : null, snap.crypts ? JSON.stringify(snap.crypts) : null);
+    // city-stats.ts, `crypts`: crypts.ts cryptCity, `activity`: city-activity.ts,
+    // or NULL.
+    (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_city_snapshots (clan_id, player_id, game_date, captured_at, tech_count, buildings, hero, speeds, stats, crypts, activity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, playerId, gameDate, now, snap.techCount, JSON.stringify(snap.buildings), JSON.stringify(snap.dragon), snap.speeds ? JSON.stringify(snap.speeds) : null, snap.stats ? JSON.stringify(snap.stats) : null, snap.crypts ? JSON.stringify(snap.crypts) : null, snap.activity ? JSON.stringify(snap.activity) : null);
 }
 /** The same as updateCitySpeeds for the city's part of a Crypt march (crypts.ts). */
 function updateCityCrypts(clanId, playerId, gameDate, crypts) {

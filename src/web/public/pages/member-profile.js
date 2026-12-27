@@ -17,6 +17,8 @@ import { chestLabelHtml } from '../lib/game-art.js';
 import { computeGameWindow, gameDayKeyFor, getCurrentGameDayKey } from '../lib/period.js';
 import { formatCompact } from '../lib/ancient-planner.js';
 import { gameRankName, heroAvatarHtml } from '../lib/game-facts.js';
+import { loadGameArt, unitIconHtml } from '../lib/game-art.js';
+import { formatSeconds } from '../lib/tech-levels.js';
 import { entryParts } from './member-timeline.js';
 
 /** How many game days the feed tells (older ones: the Timeline sheet). */
@@ -188,6 +190,77 @@ export function pinsHtml({ progress, goal, goalPartial = false, week, player, gu
         ${guardsHtml ? `<span class="mp-pin-sub">${termHtml('guards', esc(t('Guardsmen tier')))} ${guardsHtml}</span>` : ''}
       </div>` : ''}
     </section>`;
+}
+
+// ─── Right now ──────────────────────────────────────────────────────────
+// What the city was doing at its last read (GET /api/game/members/:id/
+// activity; src/game-protocol/city-activity.ts): the research in progress,
+// buildings being upgraded, troops in training, the forge. The times are the
+// game's own estimate at the read — a speed-up makes them shorter.
+
+/** The card's place: filled once its read is in. Only for a member linked to a game player. */
+export function nowSlotHtml() {
+  return `<section class="mp-card mp-now" data-mp-now aria-labelledby="mpNowH" hidden></section>`;
+}
+
+/** A row's picture: the game's own when the art has one, else the name's first letter on a tile. */
+const nowIcon = (url, name) => (url
+  ? `<img class="mp-now-img" src="${esc(url)}" alt="" width="34" height="34" loading="lazy" decoding="async">`
+  : unitIconHtml(null, name, { size: 34 }));
+
+function nowRowHtml({ icon, name, what, endsAt }, nowMs) {
+  const left = Date.parse(endsAt) - nowMs;
+  const when = left > 0
+    ? `<span class="mp-now-left">${esc(t('{time} left', { time: formatSeconds(left / 1000) }))}</span> <span class="mp-now-date">${esc(formatDateShort(endsAt))}</span>`
+    : `<span class="mp-now-left is-done">✓ ${esc(t('Done'))}</span>`;
+  // The name gets the whole width (German research names are long); what and when share the line under it.
+  return `<li class="mp-now-row">
+      <span class="mp-now-icon">${icon}</span>
+      <span class="mp-now-main">
+        <span class="mp-now-name">${esc(name)}</span>
+        <span class="mp-now-sub"><span class="mp-now-what">${esc(what)}</span><span class="mp-now-when" title="${esc(formatDate(endsAt))}">${when}</span></span>
+      </span>
+    </li>`;
+}
+
+function nowHtml(a) {
+  const nowMs = Date.now();
+  const nameOf = (name, fallback) => (name ? tGame(name) : fallback);
+  const rows = [];
+  if (a.research) {
+    const name = nameOf(a.research.name, `#${a.research.techId}`);
+    rows.push({ icon: nowIcon(a.research.iconUrl, name), name, what: t('Research to Lv {level}', { level: a.research.level }), endsAt: a.research.endsAt });
+  }
+  for (const b of a.buildings || []) {
+    const name = nameOf(b.name, `#${b.type}`);
+    rows.push({ icon: nowIcon(null, name), name, what: t('Upgrade to Lv {level}', { level: b.level }), endsAt: b.endsAt });
+  }
+  for (const x of a.training || []) {
+    const name = nameOf(x.name, `#${x.unitId}`);
+    rows.push({ icon: unitIconHtml(x.icon ? { icon: x.icon, tier: x.tier } : null, name, { size: 34 }), name, what: tn(x.count, '{n} in training', '{n} in training'), endsAt: x.endsAt });
+  }
+  for (const f of a.forge || []) {
+    const name = nameOf(f.name, `#${f.equipmentId}`);
+    rows.push({ icon: nowIcon(f.iconUrl, name), name, what: f.gradeName ? t('Being forged · {grade}', { grade: tGame(f.gradeName) }) : t('Being forged'), endsAt: f.endsAt });
+  }
+  const read = `<span title="${esc(formatDate(a.readAt))}">${esc(formatDateShort(a.readAt))} ${esc(timeOf(a.readAt))}</span>`;
+  const body = rows.length
+    ? `<ul class="mp-now-list">${rows.map((r) => nowRowHtml(r, nowMs)).join('')}</ul>`
+    : `<p class="mp-muted">${esc(t('Nothing was being researched, built, trained or forged at the last read.'))}</p>`;
+  const more = a.unknown ? `<p class="mp-muted">${esc(tn(a.unknown, 'And {n} more the site can’t name yet', 'And {n} more the site can’t name yet'))}</p>` : '';
+  return `<h2 class="mp-label" id="mpNowH">${esc(t('Right now'))}</h2>
+    ${body}
+    ${more}
+    <p class="mp-read">${t('Read from the game {when}', { when: read })} · ${esc(t('speed-ups make these times shorter'))}</p>`;
+}
+
+/** Fill the "Right now" card, or leave it hidden when the city has not been read since this was added. */
+async function loadNow(el, memberId) {
+  const [res] = await Promise.all([api(`/game/members/${memberId}/activity`), loadGameArt()]);
+  if (!res?.linked || !res.readAt) return '';
+  el.innerHTML = nowHtml(res);
+  el.hidden = false;
+  return el.innerHTML;
 }
 
 // ─── Everything else (the sheets) ───────────────────────────────────────
@@ -395,11 +468,11 @@ async function loadFeed(el, { memberId, name, dailySeries }) {
 // ─── Mounting ───────────────────────────────────────────────────────────
 
 /** The page around the pieces: columns on desktop, one column on a phone. */
-export function profilePageHtml({ backHtml, identity, pins, more, sheets }) {
+export function profilePageHtml({ backHtml, identity, pins, now = '', more, sheets }) {
   return `<div class="mp-page">
       <div class="mp-top">${backHtml}</div>
       <div class="mp-grid">
-        <div class="mp-side">${identity}${pins}${more}</div>
+        <div class="mp-side">${identity}${pins}${now}${more}</div>
         <div class="mp-feed" data-mp-feed aria-live="polite"><h2 class="mp-feed-title">${t('What happened')}</h2><p class="mp-muted">${t('Loading…')}</p></div>
         <aside class="mp-card mp-today" data-mp-today aria-label="${esc(t('Collected today'))}"><p class="mp-muted">${t('Loading…')}</p></aside>
       </div>
@@ -522,7 +595,7 @@ function openTerm(btn) {
  * asking the server again.
  */
 const PIECES_REUSE_MS = 3 * 60 * 1000;
-const pieces = { memberId: null, at: 0, feed: '', today: '' };
+const pieces = { memberId: null, at: 0, feed: '', today: '', now: '' };
 
 export function mountProfile(root, { memberId, name, dailySeries, reopen, onSheet }) {
   // The previous render's sheet (its DOM is gone): let go of its focus hold.
@@ -555,7 +628,17 @@ export function mountProfile(root, { memberId, name, dailySeries, reopen, onShee
   if (reopen) openSheet(root, reopen, onSheet);
 
   const fresh = pieces.memberId === memberId && Date.now() - pieces.at < PIECES_REUSE_MS;
-  if (!fresh) Object.assign(pieces, { memberId, at: Date.now(), feed: '', today: '' });
+  if (!fresh) Object.assign(pieces, { memberId, at: Date.now(), feed: '', today: '', now: '' });
+  const nowCard = root.querySelector('[data-mp-now]');
+  if (nowCard && fresh && pieces.now) {
+    nowCard.innerHTML = pieces.now;
+    nowCard.hidden = false;
+  } else if (nowCard) {
+    // Quietly absent on any failure: the rest of the profile stands without it.
+    loadNow(nowCard, memberId)
+      .then((html) => { if (pieces.memberId === memberId) pieces.now = html; })
+      .catch(() => {});
+  }
   const feed = root.querySelector('[data-mp-feed]');
   if (feed && fresh && pieces.feed) feed.innerHTML = pieces.feed;
   else if (feed) {

@@ -251,7 +251,8 @@ levels) names the fields; read Nov 26 2026:
   appears once the reader picks another range. Only the caller's own players
   (alts: a dropdown, `?player=`); the same response carries the clan's levels,
   which tick off the clan trees in "Every research". The levels are the last
-  daily research read — research since then isn't counted yet.
+  research read; the level being researched at the last city read is taken
+  off too — its cost is paid — and said so ([What a city is doing](#what-a-city-is-doing-city-fields-11-12-16)).
 - **Live yet?** `/api/game/tech-tree-status`: per tree whether any player (a
   clan, for a clan tree) the site reads has a level in it, and since when this
   install has seen it in the data ([tech-first-seen.ts](../src/game-protocol/tech-first-seen.ts),
@@ -709,10 +710,50 @@ shop offers. **Not in field 14**: VIP (tech 1000, the player record's level:
 at level 10) — both added by level. Checked on Nov 26 2026 against a member's
 Statistics page: 2016.25 vs 2026.3 (research), 1335.75 vs 1345.8
 (construction) — the same +10 % on both from a boost that runs out (the clan's
-7-day bonus items, `clanbonus13/14`, or a speed item: neither reaches the
-site); training 2249 vs 2374. The game rounds to one decimal. Members →
-profile → Speed bonuses shows the three, where they come from and every
-change; Tools → Costs fills the reader's research speed from it.
+7-day bonus items, `clanbonus13/14`, or a speed item); training 2249 vs 2374.
+The game rounds to one decimal. Those boosts are **field 16** (below, since
+Dec 27 2026): the stored speeds stay the lasting bonuses, and Members →
+profile → City bonuses adds the boosts still running on top, as the game
+does, with their end times — the history and changes stay the lasting ones.
+That sheet shows the three, where they come from and every change; Tools →
+Costs fills the reader's research speed from it (without boosts).
+
+### What a city is doing (city fields 11, 12, 16)
+
+Decoded Dec 27 2026 from the raw city archive (7 members' cities over 4 days,
+12 that day), read for **any** member's city every scan
+([city-activity.ts](../src/game-protocol/city-activity.ts), stored per read in
+`game_city_snapshots.activity`, v164):
+
+- **Field 11, the production queue**: `{qid: [qid, factoryPosId, count,
+  startedAt, endsAt, seq]}` (unix seconds; qid a per-city counter, seq a
+  global change counter). factoryPosId is a **T12 Factory** row, and names.json
+  (format 30, `factory`) says what it makes: a **research level** when a T21
+  level's f5 `[level, effectId, factoryPosId, …]` points at it — the level
+  being researched; field 17 still has the one before, one research per city —
+  a **troop** for positionType 0, the T9 unit of f4[1] (row **183 trains unit
+  83**, Heavy halberdier VII — not unit 183), count = troops, or a **forge**
+  item for positionType 2, the T11 row of f4[3][0][0].
+- **Field 12 rows with a timer**: `[slot, type, level, startedAt, endsAt, x,
+  y, seq]` — an idle row holds 0, 0. `level` is the one the building HAS: a
+  read showed level 44 with a timer and the next day 45 without. Type names
+  from T14 (names.json `buildings`, translated like every name).
+- **Field 16, timed effects**: `[effectId, 0, startedAt, endsAt]`, T20 effects
+  that run out — boost items (T8 kind 2, 7800–7814, grant effect = their own
+  id for 3600 / 21600 s), the kingdom's boosts (50101 +25 % training on every
+  city, same end), and **VIP's own level effect** (4000–4024 = VIP 1–25,
+  `speeds.techs[1000]`). None of them is in field 14. VIP is left out of the
+  boosts: city-speeds.ts already adds it by the player record's level.
+- **The end times move**: they are the game's estimate at the read, and a
+  speed-up or boost shortens them (one research went from 18 Feb to 26 Jan
+  within an hour). An end at or before the read is finished, waiting to be
+  collected.
+
+Shown as the profile's **Right now** card (`/api/game/members/:id/activity`)
+and in Tools → Costs: the game takes a research level's cost when it starts,
+so the level in progress is taken off what is left (`paidLevels`,
+`tiersForPlayer`'s `paid`), said in a note with its time left, while the tier
+still goes by what the player has.
 
 ### Every bonus (city field 14, named)
 

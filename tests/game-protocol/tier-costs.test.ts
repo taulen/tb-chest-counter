@@ -130,4 +130,18 @@ describe('tiersForPlayer', () => {
     expect(g1({ 1202: 1 }).map((o) => [o.techId, o.from, o.to, o.cost])).toEqual([[1202, 1, 2, { 8: 700 }]]);
     expect(g1({ 1202: 2 })).toEqual([]);
   });
+
+  it('takes a level in progress off what is left, but not off their tier', () => {
+    // Riders II (1203) being researched: paid when it started, not theirs yet.
+    const [busy] = tiersForPlayer(families, have, levels, { ...have, 1202: 2, 1203: 1 });
+    expect(busy.steps.find((s) => s.label === 'G2')!.items).toEqual([]);
+    expect(busy.steps.find((s) => s.label === 'G2')!.cost).toEqual({});
+    expect([busy.current, busy.next]).toEqual([2, 8]);
+    // A G8 unit in progress leaves them at G2 until it is done.
+    const [g8] = tiersForPlayer(families, have, levels, { ...have, 2005: 1 });
+    expect([g8.current, g8.next]).toEqual([2, 8]);
+    expect(g8.steps.find((s) => s.label === 'G8')!.units.find((u) => u.techId === 2005)!.cost).toEqual({});
+    // Without it: as before.
+    expect(step('G2').cost).toEqual({ 8: 700 + 45000 });
+  });
 });

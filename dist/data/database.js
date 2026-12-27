@@ -3520,6 +3520,21 @@ const MIGRATIONS = [
             }
         },
     },
+    {
+        // game_city_snapshots.activity (Dec 27 2026, game-protocol/city-activity.ts):
+        // what the city was doing at the read — the research in progress, troops
+        // in training, the forge, buildings being upgraded (city fields 11, 12)
+        // — and the speed boosts running in it (field 16). A member's "Right
+        // now", Tools → Costs' research in progress, Speed bonuses' boosts. JSON
+        // or NULL (read before this, or names.json without its factory table).
+        // Guarded: runMigrations may replay this.
+        version: 164,
+        run: (database) => {
+            const cols = database.prepare('PRAGMA table_info(game_city_snapshots)').all();
+            if (!cols.some((c) => c.name === 'activity'))
+                database.exec('ALTER TABLE game_city_snapshots ADD COLUMN activity TEXT');
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

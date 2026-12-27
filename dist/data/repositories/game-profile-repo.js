@@ -6,6 +6,7 @@ exports.gamePlayerIdForMember = gamePlayerIdForMember;
 exports.getGamePlayer = getGamePlayer;
 exports.getGamePlayersByMember = getGamePlayersByMember;
 exports.getLatestCity = getLatestCity;
+exports.getLatestCityActivity = getLatestCityActivity;
 exports.getPlayerSpeeds = getPlayerSpeeds;
 exports.getPlayerStats = getPlayerStats;
 exports.getLatestCityCrypts = getLatestCityCrypts;
@@ -91,6 +92,24 @@ function getLatestCity(clanId, playerId) {
         buildings: JSON.parse(r.buildings || '{}'),
         dragon: JSON.parse(r.hero || '{}'),
     };
+}
+/**
+ * What the player's city was doing at its newest read (city-activity.ts):
+ * research in progress, training, forge, upgrades, running speed boosts.
+ * Null when the newest read has none (read before v164, or names.json had no
+ * factory table) — an older read's would be stale.
+ */
+function getLatestCityActivity(clanId, playerId) {
+    const r = (0, database_js_1.getDb)().prepare(`SELECT captured_at, activity FROM game_city_snapshots
+      WHERE clan_id = ? AND player_id = ? ORDER BY game_date DESC LIMIT 1`).get(clanId, playerId);
+    if (!r?.activity)
+        return null;
+    try {
+        return { capturedAt: r.captured_at, activity: JSON.parse(r.activity) };
+    }
+    catch {
+        return null;
+    }
 }
 /**
  * A player's city speeds (city-speeds.ts), one per game day the city was read

@@ -109,6 +109,7 @@ import { artifactsFromEffects } from '../game-protocol/artifacts.js';
 import { citySpeeds } from '../game-protocol/city-speeds.js';
 import { cityStats } from '../game-protocol/city-stats.js';
 import { cryptCity } from '../game-protocol/crypts.js';
+import { cityActivity } from '../game-protocol/city-activity.js';
 import { captainEquipment, HERO_ENTRY_ID } from '../game-protocol/equipment.js';
 import { currentGameDate } from '../utils/game-day.js';
 import { READ_GAP, requestGap } from '../utils/request-gap.js';
@@ -949,7 +950,10 @@ async function collectExtras(clanId: number, d: CaptureData, clanFrame: Frame): 
           const stats = d.names.cityStats ? cityStats(city.effects, d.names.cityStats, { vip: p.vip, clanLevels }) : null;
           // The city's part of every Crypt march (crypts.ts), for Tools → Crypts.
           const crypts = d.names.crypts ? cryptCity(city.effects, d.names.crypts, d.names.cityStats?.techs, { vip: p.vip, clanLevels }) : null;
-          saveCitySnapshot(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts }, now);
+          // What it is doing (city-activity.ts): research in progress, training, forge,
+          // upgrades and the speed boosts running — a member's Right now, Tools → Costs.
+          const activity = cityActivity(city, d.names, Math.floor(Date.parse(now) / 1000));
+          saveCitySnapshot(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts, activity }, now);
           // Field 9 also holds the hero (id 1, no T75 row): kept for its level
           // and XP (no history row); otherwise named captains only.
           const captains = city.captains.filter((c) => c.id === HERO_ENTRY_ID || d.names.captains?.[String(c.id)]);

@@ -1558,6 +1558,8 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
       player: game?.player,
       guardsHtml: guards?.summary ? guardsCellHtml(guards.summary) : '',
     }),
+    // What their city is doing (research, upgrades, training, forge): a member linked to a game player.
+    now: game ? profile.nowSlotHtml() : '',
     more: profile.moreListHtml(sheets),
     sheets,
   });

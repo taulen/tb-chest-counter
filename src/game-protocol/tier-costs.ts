@@ -253,10 +253,18 @@ function leftOf(it: PathItem, have: Record<string, number>, levels: TechLevels):
  * Every family's steps as one player still has them: each step's research
  * from the levels they have, what is left of each unit alone and of the
  * optional research, and their tier (the site's G6) with the next one. A step
- * they have all of keeps its place with nothing in it.
+ * they have all of keeps its place with nothing in it. `paid` (default: what
+ * they have) is what is taken off — their levels with the one in progress
+ * (city-activity.ts paidLevels: the game takes a level's cost when it starts);
+ * the tier still goes by what they have.
  */
-export function tiersForPlayer(families: FamilyTiers[], have: Record<string, number>, levels: TechLevels): PlayerFamilyTiers[] {
-  const left = (items: PathItem[]): PathItem[] => items.map((it) => leftOf(it, have, levels)).filter((it): it is PathItem => it !== null);
+export function tiersForPlayer(
+  families: FamilyTiers[],
+  have: Record<string, number>,
+  levels: TechLevels,
+  paid: Record<string, number> = have,
+): PlayerFamilyTiers[] {
+  const left = (items: PathItem[]): PathItem[] => items.map((it) => leftOf(it, paid, levels)).filter((it): it is PathItem => it !== null);
   return families.map((f) => {
     let current = f.family === 'crypts' ? 1 : 0;
     for (const s of f.steps) if (s.unlocks.some((u) => (have[String(u)] ?? 0) >= 1)) current = Math.max(current, s.tier);

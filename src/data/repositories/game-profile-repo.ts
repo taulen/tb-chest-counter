@@ -9,6 +9,7 @@ import { getDb } from '../database.js';
 import { avatarFrameImage, gameArtUrl, heroAvatarImage } from '../../game-art/index.js';
 import { HERO_ENTRY_ID } from '../../game-protocol/equipment.js';
 import type { CitySpeeds } from '../../game-protocol/city-speeds.js';
+import type { CityActivity } from '../../game-protocol/city-activity.js';
 import type { CityStats } from '../../game-protocol/city-stats.js';
 import type { CryptBonus } from '../../game-protocol/crypts.js';
 
@@ -135,6 +136,25 @@ export function getLatestCity(clanId: number, playerId: number): GameCitySnapsho
     buildings: JSON.parse(r.buildings || '{}'),
     dragon: JSON.parse(r.hero || '{}'),
   };
+}
+
+/**
+ * What the player's city was doing at its newest read (city-activity.ts):
+ * research in progress, training, forge, upgrades, running speed boosts.
+ * Null when the newest read has none (read before v164, or names.json had no
+ * factory table) — an older read's would be stale.
+ */
+export function getLatestCityActivity(clanId: number, playerId: number): { capturedAt: string; activity: CityActivity } | null {
+  const r = getDb().prepare(
+    `SELECT captured_at, activity FROM game_city_snapshots
+      WHERE clan_id = ? AND player_id = ? ORDER BY game_date DESC LIMIT 1`,
+  ).get(clanId, playerId) as { captured_at: string; activity: string | null } | undefined;
+  if (!r?.activity) return null;
+  try {
+    return { capturedAt: r.captured_at, activity: JSON.parse(r.activity) as CityActivity };
+  } catch {
+    return null;
+  }
 }
 
 /**

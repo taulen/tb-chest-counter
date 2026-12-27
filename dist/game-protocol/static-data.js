@@ -13,6 +13,7 @@ exports.readTables = readTables;
 exports.asIdRecord = asIdRecord;
 exports.makeBattleData = makeBattleData;
 exports.buildNames = buildNames;
+exports.buildFactory = buildFactory;
 exports.buildSpeeds = buildSpeeds;
 exports.nameTexts = nameTexts;
 exports.buildNamesInLanguages = buildNamesInLanguages;
@@ -271,10 +272,12 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * epic's chests and points, for the epic watch, docs/kingdom-epics.md; 28:
  * format 7 — points for every epic, from its event rewards too; 29:
  * crypts.unlocks — the research each Crypt level needs, so Tools → Crypts
- * recommends only the levels a player can explore); a cached file with an
- * older format is rebuilt.
+ * recommends only the levels a player can explore; 30: buildings — the city
+ * buildings' names (T14) — and factory, what a city's queue entry makes, for
+ * a member's "Right now" and Tools → Costs' research in progress); a cached
+ * file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 29;
+exports.NAMES_FORMAT = 30;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',
@@ -708,9 +711,16 @@ function buildNames(version, strings, vectors, tables, en) {
         catch { /* no visual */ }
         inserts[id] = { name, icon, kind: row[1] === 8 ? 'gem' : 'enchantment' };
     }
+    const buildings = {};
+    for (const [id, row] of rows(exports.TABLE_BUILDINGS)) {
+        const name = vecText(row[3]);
+        if (name)
+            buildings[id] = name;
+    }
+    const units = (0, battle_data_js_1.battleUnitNames)(makeBattleData(version, strings, vectors, tables, en));
     return {
         version, builtAt: new Date().toISOString(), format: exports.NAMES_FORMAT,
-        gifts, techs, objects, citadels, units: (0, battle_data_js_1.battleUnitNames)(makeBattleData(version, strings, vectors, tables, en)),
+        gifts, techs, objects, citadels, units,
         terrains, heroes, captains, medals, artifacts, equipment, equipmentGrades, inserts,
         items,
         events: buildEvents(tables.get(exports.TABLE_TOURNAMENTS), str, en),
@@ -723,7 +733,44 @@ function buildNames(version, strings, vectors, tables, en) {
         clanBuildings: (0, clan_buildings_js_1.buildClanBuildings)(tables, str, vecText, (vref) => str(vec(vref)?.[0] ?? null)),
         crypts: (0, crypts_js_1.buildCrypts)(tables, str, vec),
         ...(nameSpelling ? { nameSpelling } : {}),
+        buildings,
+        factory: buildFactory(tables.get(exports.TABLE_TRAINING), rows(exports.TABLE_TECHS), units, equipment),
     };
+}
+/**
+ * What each T12 Factory row a city's queue can point at makes (GameFactory):
+ * every research level, every troop the site names, every forge item it
+ * names. Checked on Dec 27 2026 against 7 members' cities over 4 days: the
+ * level in progress is the one after the city's field 17 level, the troops
+ * and counts are the barracks', a building's queue row is in field 12. Pure.
+ */
+function buildFactory(factory, techRows, units, equipment) {
+    const out = { research: {}, units: {}, forge: {} };
+    for (const [id, row] of techRows) {
+        const levels = row[5];
+        if (!levels || typeof levels !== 'object' || Array.isArray(levels))
+            continue;
+        for (const lv of Object.values(levels)) {
+            if (Array.isArray(lv) && typeof lv[0] === 'number' && typeof lv[2] === 'number')
+                out.research[String(lv[2])] = [Number(id), lv[0]];
+        }
+    }
+    for (const [id, row] of Object.entries(factory ?? {})) {
+        if (!Array.isArray(row) || !Array.isArray(row[4]))
+            continue;
+        const product = row[4];
+        if (row[1] === 0 && product[1] && typeof product[1] === 'object' && !Array.isArray(product[1])) {
+            const unit = Object.keys(product[1])[0];
+            if (unit && units[unit])
+                out.units[id] = Number(unit);
+        }
+        else if (row[1] === 2 && Array.isArray(product[3]) && Array.isArray(product[3][0])) {
+            const item = product[3][0][0];
+            if (typeof item === 'number' && equipment[String(item)])
+                out.forge[id] = item;
+        }
+    }
+    return out;
 }
 /** Effect kinds (T20 f3 entry [0]) behind the Statistics page's three speeds. */
 const SPEED_KIND = { construction: 0, training: 2, research: 17 };
@@ -794,7 +841,7 @@ function nameTexts(version, strings, vectors, tables, lookup) {
 }
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t) {
-    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, cityStats, clanBuildings, ...rest } = t.names;
+    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, cityStats, clanBuildings, ...rest } = t.names;
     // cityStats' tens of thousands of effects are numbers: only its labels are text.
     // The clan buildings' text is their names and the garrison units'; the rest is numbers.
     return {

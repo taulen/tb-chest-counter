@@ -20,6 +20,9 @@
 // research levels taken off, step by step (tier-costs.ts tiersForPlayer). The
 // table ticks off the levels they (or, in a clan tree, the clan) have. Picking
 // another range is exploring; "Reset to my in-game research" brings it back.
+// The research in progress at their last city read (city-activity.ts) is
+// taken off too — the game took its cost when it started — and said so, with
+// the time it has left; their tier counts it only once it is done.
 //
 // The blueprints card is still kingdom289.com's (the game's building upgrade
 // costs aren't read yet). On a phone a research row collapses to name + total
@@ -252,6 +255,8 @@ function applyProgress(p) {
   cs.me = player?.readAt && asList(player.path).length ? { ...player, levels: player.levels || {}, path: asList(player.path) } : null;
   cs.unread = player && !player.readAt ? player : null;
   cs.clan = p?.clan?.readAt ? p.clan : null;
+  // The research in progress at their last city read: its cost is paid, so the path leaves it out.
+  cs.researching = cs.me && player.researching?.techId ? player.researching : null;
   // Their research speed from their city (city-speeds.ts) fills the field; typing another is exploring too.
   const pct = Number(player?.researchSpeed?.pct);
   cs.gameSpeed = cs.me && Number.isFinite(pct) ? Math.round(pct * 10) / 10 : null;
@@ -346,6 +351,21 @@ function meRowHtml() {
     </div>`;
 }
 
+/** The research in progress at their last city read, and why it isn't in the numbers: its cost is already paid. */
+function busyHtml() {
+  const r = cs.researching;
+  if (!r) return '';
+  const left = Date.parse(r.endsAt) - Date.now();
+  const when = left > 0 ? t('{time} left', { time: formatSeconds(left / 1000) }) : t('done');
+  return `<p class="ct-busy" title="${esc(formatDate(r.endsAt))}">
+      ${techIcon(r.techId, 'ct-busy-icon')}
+      <span>${esc(t('Being researched: {name} Lv {level}, {when}. Its cost is already paid, so it is not counted here.', { name: techName(r.techId), level: r.level, when }))}</span>
+    </p>`;
+}
+
+/** The level a research is being researched to, or 0 (never in a clan tree: that is the clan's research). */
+const busyLevel = (techId, tree = null) => (tree?.kind !== 'clan' && cs.researching?.techId === techId ? cs.researching.level : 0);
+
 /** A line's button: its letter — the player's tier when linked — its name, and (wide screens) what their next tier costs. */
 function familyButtonHtml(f, on) {
   const mine = mineOf(f);
@@ -402,6 +422,7 @@ function paintTiers(root) {
   const familyButtons = cs.families.map((f) => familyButtonHtml(f, f.family === fam.family)).join('');
   root.querySelector('.ct-controls').innerHTML = `
     ${meRowHtml()}
+    ${busyHtml()}
     <div class="ct-families" role="group" aria-label="${esc(t('Troops'))}">${familyButtons}</div>
     <span class="ct-family-current" aria-hidden="true">${esc(FAMILY_NAME[fam.family]?.() ?? fam.family)}</span>
     <div class="ct-pick">
@@ -432,11 +453,12 @@ function itemRowHtml(it, fromMe = false) {
     ? `<span class="costs-tag">${esc(t('Unlock'))}</span>`
     : `<span class="ct-lv">${esc(it.from + 1 === it.to ? t('Lv {level}', { level: it.to }) : t('Lv {from}–{to}', { from: it.from + 1, to: it.to }))}</span>`;
   const had = fromMe ? Number(cs.me?.levels?.[it.techId] || 0) : 0;
+  const busy = fromMe ? busyLevel(it.techId) : 0;
   return `<li class="ct-item">
       ${techIcon(it.techId, 'ct-item-icon')}
       <span class="ct-item-main">
         <span class="ct-item-name">${esc(techName(it.techId))}</span>
-        <span class="ct-item-sub">${levels}${had ? `<span class="ct-had">✓ ${esc(t('you have Lv {level}', { level: had }))}</span>` : ''}<span class="ct-item-time">${esc(timeText(it.seconds))}</span></span>
+        <span class="ct-item-sub">${levels}${had ? `<span class="ct-had">✓ ${esc(t('you have Lv {level}', { level: had }))}</span>` : ''}${busy ? `<span class="ct-had is-busy">${esc(t('Lv {level} being researched', { level: busy }))}</span>` : ''}<span class="ct-item-time">${esc(timeText(it.seconds))}</span></span>
       </span>
       <span class="ct-item-cost">${costHtml(it.cost, cs.items)}</span>
     </li>`;
@@ -662,11 +684,11 @@ function tableHtml() {
     if (words.length) body.push(sectionRow(tGame(tree.name)));
     for (const g of groups) {
       if (g.title) body.push(sectionRow(g.title));
-      for (const n of g.nodes) body.push(rowHtml(n, valuesOf(n), words, had(n)));
+      for (const n of g.nodes) body.push(rowHtml(n, valuesOf(n), words, had(n), busyLevel(n.techId, tree)));
     }
     if (later.length) {
       body.push(sectionRow(t("Not drawn in the game's tree")));
-      for (const n of later) body.push(rowHtml(n, valuesOf(n), words, had(n)));
+      for (const n of later) body.push(rowHtml(n, valuesOf(n), words, had(n), busyLevel(n.techId, tree)));
     }
   }
   if (!body.length) {
@@ -694,15 +716,17 @@ const titleOf = (v) => (cs.view === 'time' ? `${exact(v)} s` : exact(v));
 
 /**
  * One research. `had`: the level the player (the clan, in a clan tree) has —
- * those levels are crossed out, and the name says how far they are.
+ * those levels are crossed out, and the name says how far they are. `busy`: the level
+ * being researched now (its cost is paid; not crossed out until it is done).
  */
-function rowHtml(n, values, words, had = 0) {
+function rowHtml(n, values, words, had = 0, busy = 0) {
   const sum = values.reduce((a, b) => a + b, 0);
   const max = values.length;
   const have = had > 0
     ? `<span class="costs-have${had >= max ? ' is-full' : ''}">${had >= max ? `✓ ${esc(max === 1 ? t('Unlocked') : t('Lv {level}', { level: had }))}` : esc(t('Lv {level} of {max}', { level: had, max }))}</span>`
     : '';
-  const name = `<span class="costs-names">${techIcon(n.techId, 'costs-row-icon')}<span class="costs-name">${highlight(techName(n.techId), words)}</span>${have}</span>`;
+  const busyTag = busy > had ? `<span class="costs-have is-busy">${esc(t('Lv {level} being researched', { level: busy }))}</span>` : '';
+  const name = `<span class="costs-names">${techIcon(n.techId, 'costs-row-icon')}<span class="costs-name">${highlight(techName(n.techId), words)}</span>${have}${busyTag}</span>`;
   const total = `<td data-role="metric" data-label="${t('Total')}" class="num costs-total ${cellClass(sum)}${had >= max ? ' is-had' : ''}" title="${titleOf(sum)}">${esc(shown(sum))}</td>`;
   // A one-level research is an unlock: its price, no ladder.
   if (max === 1) {

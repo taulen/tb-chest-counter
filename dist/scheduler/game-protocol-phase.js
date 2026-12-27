@@ -46,6 +46,7 @@ const artifacts_js_1 = require("../game-protocol/artifacts.js");
 const city_speeds_js_1 = require("../game-protocol/city-speeds.js");
 const city_stats_js_1 = require("../game-protocol/city-stats.js");
 const crypts_js_1 = require("../game-protocol/crypts.js");
+const city_activity_js_1 = require("../game-protocol/city-activity.js");
 const equipment_js_1 = require("../game-protocol/equipment.js");
 const game_day_js_1 = require("../utils/game-day.js");
 const request_gap_js_1 = require("../utils/request-gap.js");
@@ -861,7 +862,10 @@ async function collectExtras(clanId, d, clanFrame) {
                     const stats = d.names.cityStats ? (0, city_stats_js_1.cityStats)(city.effects, d.names.cityStats, { vip: p.vip, clanLevels }) : null;
                     // The city's part of every Crypt march (crypts.ts), for Tools → Crypts.
                     const crypts = d.names.crypts ? (0, crypts_js_1.cryptCity)(city.effects, d.names.crypts, d.names.cityStats?.techs, { vip: p.vip, clanLevels }) : null;
-                    (0, game_protocol_repo_js_1.saveCitySnapshot)(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts }, now);
+                    // What it is doing (city-activity.ts): research in progress, training, forge,
+                    // upgrades and the speed boosts running — a member's Right now, Tools → Costs.
+                    const activity = (0, city_activity_js_1.cityActivity)(city, d.names, Math.floor(Date.parse(now) / 1000));
+                    (0, game_protocol_repo_js_1.saveCitySnapshot)(clanId, p.playerId, d.gameDate, { techCount: Object.keys(city.techs).length, buildings: city.buildings, dragon: city.dragon, speeds, stats, crypts, activity }, now);
                     // Field 9 also holds the hero (id 1, no T75 row): kept for its level
                     // and XP (no history row); otherwise named captains only.
                     const captains = city.captains.filter((c) => c.id === equipment_js_1.HERO_ENTRY_ID || d.names.captains?.[String(c.id)]);

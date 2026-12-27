@@ -2076,6 +2076,30 @@ body:has(#content .mp-page) #pageHead { display: none; }
 .mp-chest-pts { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mp-today-all { display: none; }
 
+/* Right now: what the city was doing at its last read (member-profile.js nowHtml). */
+.mp-now { display: flex; flex-direction: column; gap: 8px; }
+.mp-now > .mp-label { margin-bottom: 0; }
+.mp-now-list { margin: 0 -4px; padding: 0; list-style: none; }
+.mp-now-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-top: 1px solid var(--border);
+}
+.mp-now-row:first-child { border-top: 0; }
+.mp-now-icon { display: flex; width: 34px; height: 34px; }
+.mp-now-img { width: 34px; height: 34px; object-fit: contain; border-radius: 8px; }
+.mp-now-main { display: flex; flex-direction: column; min-width: 0; }
+.mp-now-name { font-size: 13.5px; font-weight: 600; overflow-wrap: break-word; hyphens: auto; }
+.mp-now-sub { display: flex; flex-direction: column; }
+.mp-now-what { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mp-now-when { white-space: nowrap; }
+.mp-now-left { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mp-now-left.is-done { color: var(--accent-green-soft-text); }
+.mp-now-date { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* The sheets */
 html.mp-sheet-open { overflow: hidden; }
 .mp-sheet-host { position: fixed; inset: 0; z-index: 500; }
@@ -9939,6 +9963,12 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .costs-table td.is-had { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
 .costs-ladder-item.is-had { color: var(--text-muted); text-decoration: line-through; }
 .costs-have-note { margin: 0; }
+/* The research in progress at the last city read: paid, not done. */
+.ct-busy { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-amber-bg); color: var(--accent-amber-text); font-size: 13px; font-weight: 600; }
+.ct-busy-icon { flex: none; width: 28px; height: 28px; object-fit: contain; }
+.ct-busy-icon.is-empty { display: none; }
+.ct-had.is-busy { color: var(--accent-amber-text); }
+.costs-have.is-busy { background: var(--accent-amber-bg); color: var(--accent-amber-text); }
 @media (max-width: 640px) {
   .ct-speed { margin-left: 0; width: 100%; }
   .ct-field select { min-width: 110px; }
@@ -10775,6 +10805,16 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .sp-spark { display: block; width: 100%; height: 28px; margin-top: 4px; }
 .sp-spark polyline { fill: none; stroke: var(--accent-gold); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .sp-note { margin: 0; }
+/* A long one-word label (German "Forschungsgeschwindigkeit" in a phone's tile) wraps instead of being cut off; hyphenated where the browser can. */
+.sp-stats .ui-stat-label { overflow-wrap: break-word; hyphens: auto; }
+/* The boosts still running: added on top of the lasting bonuses while they run. */
+.sp-boost-sub { display: block; color: var(--accent-amber-text); font-weight: 600; }
+.sp-boosts { display: flex; flex-direction: column; gap: 4px; }
+.sp-boost-list { margin: 0; padding: 0; list-style: none; }
+.sp-boost { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 5px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.sp-boost:first-child { border-top: 0; }
+.sp-boost-adds { font-weight: 600; }
+.sp-boost-end { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Four short columns fit a phone: no fallback scroll (table:not(.table-responsive) asks 520px). */
 table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .sp-table .col-pct { width: 24%; }

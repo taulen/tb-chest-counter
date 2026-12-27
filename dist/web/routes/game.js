@@ -47,6 +47,8 @@ const event_result_repo_js_1 = require("../../data/repositories/event-result-rep
 const hero_levels_js_1 = require("../../game-protocol/hero-levels.js");
 const factions_js_1 = require("../../game-protocol/factions.js");
 const dragon_js_1 = require("../../game-protocol/dragon.js");
+const city_activity_js_1 = require("../../game-protocol/city-activity.js");
+const battle_data_js_1 = require("../../data/battle-data.js");
 /**
  * The trees with each tree's and node's sprite as a URL (the game's own icon
  * from the art pipeline), memoised per trees + art version.
@@ -72,6 +74,67 @@ function treesWithIcons(trees) {
     };
     withIconsMemo = { key, value };
     return value;
+}
+/** Every research's sprite URL by tech id, from the trees (null when the art has none). */
+function techIconUrls(trees) {
+    const withIcons = treesWithIcons(trees);
+    return new Map(withIcons.trees.flatMap((t) => t.nodes.map((n) => [n.techId, n.iconUrl])));
+}
+/** Unix seconds → ISO. */
+const isoOf = (s) => new Date(s * 1000).toISOString();
+/**
+ * A city's activity (city-activity.ts) as the profile's "Right now" card
+ * reads it: every id named (English — the page's tGame translates), with the
+ * game's picture where the art has one, times as ISO.
+ */
+function activityView(a, names, techIcons) {
+    const units = (0, battle_data_js_1.loadBattleData)()?.units ?? {};
+    const equipmentArt = (0, index_js_2.currentGameArt)()?.mappings?.equipment ?? {};
+    const r = a.research;
+    return {
+        research: r ? {
+            techId: r.techId,
+            name: names?.techs[String(r.techId)]?.name ?? null,
+            maxLevel: names?.techs[String(r.techId)]?.maxLevel ?? null,
+            iconUrl: techIcons.get(r.techId) ?? null,
+            level: r.level,
+            startedAt: isoOf(r.startedAt),
+            endsAt: isoOf(r.endsAt),
+        } : null,
+        training: a.training.map((x) => {
+            const u = units[String(x.unitId)];
+            return {
+                unitId: x.unitId,
+                name: names?.units?.[String(x.unitId)] ?? u?.name ?? null,
+                icon: u?.icon ?? null,
+                tier: u?.tier ?? null,
+                count: x.count,
+                startedAt: isoOf(x.startedAt),
+                endsAt: isoOf(x.endsAt),
+            };
+        }),
+        forge: a.forge.map((x) => {
+            const e = names?.equipment?.[String(x.equipmentId)];
+            const img = equipmentArt[String(x.equipmentId)];
+            return {
+                equipmentId: x.equipmentId,
+                name: e?.name ?? null,
+                grade: e?.grade ?? null,
+                gradeName: e?.grade ? names?.equipmentGrades?.[String(e.grade)] ?? null : null,
+                iconUrl: img ? (0, index_js_2.gameArtUrl)(img) : null,
+                startedAt: isoOf(x.startedAt),
+                endsAt: isoOf(x.endsAt),
+            };
+        }),
+        buildings: a.buildings.map((x) => ({
+            type: x.type,
+            name: names?.buildings?.[String(x.type)] ?? null,
+            level: x.level,
+            startedAt: isoOf(x.startedAt),
+            endsAt: isoOf(x.endsAt),
+        })),
+        unknown: a.unknown,
+    };
 }
 const CHANGES_DAYS = 90;
 /** The strip over My Clan's tabs shows the newest announcement of this many days. */
@@ -227,15 +290,52 @@ function createGameRouter() {
         }
         const rows = (0, game_profile_repo_js_1.getPlayerSpeeds)(clanId, playerId);
         const last = rows[rows.length - 1] ?? null;
+        // The boosts the newest read saw that are still running (city-activity.ts):
+        // the game's Statistics page adds them on top while they run. The stored
+        // speeds and their history stay the lasting bonuses.
+        const nowSec = Math.floor(Date.now() / 1000);
+        const boosts = ((0, game_profile_repo_js_1.getLatestCityActivity)(clanId, playerId)?.activity.boosts ?? [])
+            .filter((b) => b.endsAt > nowSec)
+            .map((b) => ({ endsAt: isoOf(b.endsAt), construction: b.speeds[0], training: b.speeds[1], research: b.speeds[2] }));
         res.json({
             linked: true,
             latest: last ? { gameDate: last.gameDate, readAt: last.capturedAt, speeds: last.speeds } : null,
+            boosts,
             history: rows.map((r) => ({
                 gameDate: r.gameDate,
                 research: r.speeds.research.total,
                 construction: r.speeds.construction.total,
                 training: r.speeds.training.total,
             })),
+        });
+    });
+    /**
+     * What a member's city was doing at its newest read (city-activity.ts):
+     * the research in progress, troops in training, the forge, buildings being
+     * upgraded — the profile's "Right now". `readAt` null: not read since v164.
+     */
+    router.get('/members/:memberId/activity', async (req, res) => {
+        const clanId = req.clanId;
+        const memberId = Number.parseInt(String(req.params.memberId), 10);
+        if (!Number.isFinite(memberId) || !(0, member_repo_js_1.getMemberById)(memberId, clanId)) {
+            res.status(404).json({ error: 'Member not found' });
+            return;
+        }
+        const playerId = (0, game_profile_repo_js_1.gamePlayerIdForMember)(memberId, clanId);
+        if (playerId === null) {
+            res.json({ linked: false, readAt: null });
+            return;
+        }
+        const latest = (0, game_profile_repo_js_1.getLatestCityActivity)(clanId, playerId);
+        if (!latest) {
+            res.json({ linked: true, readAt: null });
+            return;
+        }
+        const [names, trees] = await Promise.all([headerGameNames(), (0, tech_trees_js_1.loadTechTrees)().catch(() => null)]);
+        res.json({
+            linked: true,
+            readAt: latest.capturedAt,
+            ...activityView(latest.activity, names, trees ? techIconUrls(trees) : new Map()),
         });
     });
     /**
@@ -898,12 +998,21 @@ function createGameRouter() {
             const [trees, levels] = await Promise.all([(0, tech_trees_js_1.loadTechTrees)(), (0, tech_trees_js_1.loadTechLevels)()]);
             if (!levels)
                 throw new Error('no research levels');
-            const path = (0, tier_costs_js_1.tiersForPlayer)(memoTierCosts(trees, levels), mine.levels, levels);
+            // The research in progress (city-activity.ts): the game took its cost
+            // when it started, so it is not left to pay — taken off like a level
+            // they have. Their tier still goes by what they have.
+            const activity = (0, game_profile_repo_js_1.getLatestCityActivity)(clanId, link.playerId);
+            const busy = activity?.activity.research ?? null;
+            const inProgress = busy && (mine.levels[String(busy.techId)] ?? 0) < busy.level ? busy : null;
+            const path = (0, tier_costs_js_1.tiersForPlayer)(memoTierCosts(trees, levels), mine.levels, levels, (0, city_activity_js_1.paidLevels)(mine.levels, inProgress));
             // Their research speed from the last city read (city-speeds.ts): what the calculator divides by.
             const speeds = (0, game_profile_repo_js_1.getPlayerSpeeds)(clanId, link.playerId);
             const last = speeds[speeds.length - 1];
             const researchSpeed = last ? { pct: last.speeds.research.total, readAt: last.capturedAt } : null;
-            res.json({ ...base, player: { ...who, readAt: mine.readAt, levels: mine.levels, path: leanTiers(path), researchSpeed } });
+            const researching = inProgress
+                ? { techId: inProgress.techId, level: inProgress.level, endsAt: isoOf(inProgress.endsAt), readAt: activity.capturedAt }
+                : null;
+            res.json({ ...base, player: { ...who, readAt: mine.readAt, levels: mine.levels, path: leanTiers(path), researchSpeed, researching } });
         }
         catch {
             res.status(503).json({ error: 'Research costs are not available yet' });

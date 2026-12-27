@@ -447,6 +447,52 @@ export interface CityRecord {
    * grant's event id (titles.ts). Null when the field is not a map.
    */
   titles: HeldTitle[] | null;
+  /**
+   * Field 11: what the city is making, `{qid: [qid, factoryPosId, count,
+   * startedAt, endsAt, seq]}` — research, troop training and forge crafting.
+   * factoryPosId is a T12 Factory row (city-activity.ts names it); times are
+   * unix seconds and endsAt is the game's estimate at the read (a speed-up
+   * moves it). Read for ANY player's city (Dec 27 2026).
+   */
+  queue: CityQueueEntry[];
+  /**
+   * Field 12 rows with a timer: a building being upgraded, `[slot, type,
+   * level, startedAt, endsAt, x, y, seq]` — `level` is the one it has, the
+   * upgrade goes to the next. Idle rows hold 0, 0.
+   */
+  upgrades: CityUpgrade[];
+  /**
+   * Field 16: the city's timed effects, `[effectId, 0, startedAt, endsAt]` —
+   * T20 effects that run out: boost items, the kingdom's boosts, VIP's own
+   * level effect. None of them is in field 14.
+   */
+  timedEffects: CityTimedEffect[];
+}
+
+export interface CityQueueEntry {
+  /** T12 Factory row: a research level, a troop, a forge item. */
+  factoryPosId: number;
+  /** Troops trained at once; 1 for research and the forge. */
+  count: number;
+  startedAt: number;
+  endsAt: number;
+}
+
+export interface CityUpgrade {
+  slot: number;
+  /** T14 building type. */
+  type: number;
+  /** The level it has; the upgrade is to the next. */
+  level: number;
+  startedAt: number;
+  endsAt: number;
+}
+
+export interface CityTimedEffect {
+  /** T20 effect. */
+  id: number;
+  startedAt: number;
+  endsAt: number;
 }
 
 export interface CityCaptain {
@@ -516,13 +562,30 @@ export function parseCityRecord(frame: Frame): CityRecord | null {
   const cityId = id1(r[0]);
   if (cityId === null) return null;
   const buildings: CityRecord['buildings'] = {};
+  const upgrades: CityUpgrade[] = [];
   const b = r[12];
-  if (b && typeof b === 'object' && !Array.isArray(b) && !('$bin' in b) && !('$pairs' in b)) {
+  if (isPlainMap(b)) {
     for (const [slot, v] of Object.entries(b)) {
       const row = arr(v);
-      if (typeof row[1] === 'number' && typeof row[2] === 'number') buildings[slot] = { type: row[1], level: row[2] };
+      if (typeof row[1] !== 'number' || typeof row[2] !== 'number') continue;
+      buildings[slot] = { type: row[1], level: row[2] };
+      const startedAt = num(row[3]);
+      const endsAt = num(row[4]);
+      if (startedAt && endsAt) upgrades.push({ slot: num(row[0]) ?? Number(slot), type: row[1], level: row[2], startedAt, endsAt });
     }
   }
+  const queue: CityQueueEntry[] = [];
+  if (isPlainMap(r[11])) {
+    for (const v of Object.values(r[11])) {
+      const e = arr(v);
+      const [factoryPosId, count, startedAt, endsAt] = [num(e[1]), num(e[2]), num(e[3]), num(e[4])];
+      if (factoryPosId && endsAt) queue.push({ factoryPosId, count: count ?? 1, startedAt: startedAt ?? 0, endsAt });
+    }
+  }
+  const timedEffects: CityTimedEffect[] = arr(r[16])
+    .map((e) => arr(e))
+    .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
+    .map((e) => ({ id: e[0] as number, startedAt: num(e[2]) ?? 0, endsAt: e[3] as number }));
   const d = r[26];
   const dragonRow = d && typeof d === 'object' && !Array.isArray(d) && !('$bin' in d) && !('$pairs' in d) ? arr(Object.values(d)[0]) : [];
   return {
@@ -567,7 +630,15 @@ export function parseCityRecord(frame: Frame): CityRecord | null {
         raw: [num(e[3]), num(e[4]), num(e[5]), num(e[6])],
       })),
     titles: parseCityTitles(r[21]),
+    queue,
+    upgrades,
+    timedEffects,
   };
+}
+
+/** A msgpack map decoded as a plain object (not bytes, not a pairs list). */
+function isPlainMap(v: Wire | undefined): v is Record<string, Wire> {
+  return !!v && typeof v === 'object' && !Array.isArray(v) && !('$bin' in v) && !('$pairs' in v);
 }
 
 export interface MapObject {

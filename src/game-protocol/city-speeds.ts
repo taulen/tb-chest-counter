@@ -11,8 +11,9 @@
  *
  * Checked Nov 26 2026 against a member's Statistics page: research 2016.25 %
  * here vs 2026.3 % in the game, construction 1335.75 % vs 1345.8 % — the same
- * +10 % on both from a boost that runs out (a clan bonus item; the site can't
- * see those), and the game rounds to one decimal. Gear counts for the hero and
+ * +10 % on both from a boost that runs out (a clan bonus item: city field 16,
+ * kept apart in city-activity.ts and added on top by the page while it runs),
+ * and the game rounds to one decimal. Gear counts for the hero and
  * the three line-up captains, as the game counts it: a benched captain's gear
  * is not in field 14 and not in the game's total either.
  *

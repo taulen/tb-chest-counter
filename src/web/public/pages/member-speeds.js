@@ -7,10 +7,13 @@
 // and march speed per troop type, crypts, points… (GET …/stats;
 // city-stats.ts) — and every change.
 //
-// They are the PERMANENT bonuses: research, buildings, the gear on the hero and
-// the line-up captains, captains, titles, artifacts, VIP and the clan's
-// research. A boost that runs out (a speed item, a clan bonus) never reaches
-// the site, so the game shows more while one runs — said under the numbers.
+// The stored speeds and their history are the LASTING bonuses: research,
+// buildings, the gear on the hero and the line-up captains, captains, titles,
+// artifacts, VIP and the clan's research. The boosts that run out (speed
+// items, the kingdom's boosts — city field 16, city-activity.ts) come with the
+// newest read and are added on top while they still run, as the game's
+// Statistics page adds them; each says when it ends. "Every bonus" stays the
+// lasting ones.
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatDateShort, formatRelativeTime } from '../lib/ui.js';
@@ -36,7 +39,16 @@ const SOURCE_LABEL = {
   vip: () => t('VIP'),
   clan: () => t('Clan research'),
   other: () => t('Other'),
+  // Not a stored source: the running boosts the page adds on top.
+  boosts: () => t('Boosts'),
 };
+
+/** The running boosts summed per speed ({ research, construction, training }). */
+function boostTotals(boosts) {
+  const out = Object.fromEntries(STATS.map((s) => [s.key, 0]));
+  for (const b of boosts) for (const s of STATS) out[s.key] += Number(b[s.key]) || 0;
+  return out;
+}
 
 /** Changes listed at most; older ones are counted. */
 const MAX_CHANGES = 40;
@@ -161,24 +173,29 @@ function speedsHtml(data, stats) {
   const history = Array.isArray(data.history) ? data.history : [];
   const first = history[0];
   const latest = data.latest.speeds;
+  const boosts = Array.isArray(data.boosts) ? data.boosts : [];
+  const boosted = boostTotals(boosts);
   const tiles = STATS.map((s) => {
     const now = latest[s.key]?.total ?? 0;
+    // The history is the lasting bonuses: "since" compares those.
     const since = first && history.length > 1 ? now - first[s.key] : null;
-    const sub = since === null
+    const sinceHtml = since === null
       ? ''
       : Math.abs(since) < 0.05
         ? esc(t('No change since {date}', { date: formatDateShort(first.gameDate) }))
         : pctDeltaHtml(since, t('since {date}', { date: formatDateShort(first.gameDate) }));
-    return statHtml({ label: esc(s.label()), value: esc(pctText(now)), sub, extra: sparkSvg(history.map((h) => h[s.key])) });
+    const boostHtml = boosted[s.key] ? `<span class="sp-boost-sub">${esc(t('incl. {pct} from boosts', { pct: `+${pctText(boosted[s.key])}` }))}</span>` : '';
+    return statHtml({ label: esc(s.label()), value: esc(pctText(now + boosted[s.key])), sub: `${boostHtml}${sinceHtml}`, extra: sparkSvg(history.map((h) => h[s.key])) });
   }).join('');
   const read = `<span title="${esc(formatDate(data.latest.readAt))}">${esc(formatRelativeTime(data.latest.readAt))}</span>`;
   return `
     <section class="ui-tile sp-card" aria-labelledby="sp-title">
       <div class="ui-tile-head"><h2 class="ui-tile-title" id="sp-title">${esc(t('Totals'))}</h2><span class="ui-sub">${t('City read {when}', { when: read })}</span></div>
       <div class="ui-stats sp-stats">${tiles}</div>
-      <p class="ui-sub sp-note">${esc(t("As the game's Statistics page adds them up. Boosts that run out — speed items, clan bonuses — don't reach the site, so the game shows more while one runs."))}</p>
+      ${boostsHtml(boosts)}
+      <p class="ui-sub sp-note">${esc(t("As the game's Statistics page adds them up, with the boosts still running. The history and the changes count only the lasting bonuses."))}</p>
     </section>
-    ${breakdownHtml(latest)}
+    ${breakdownHtml(latest, boosts.length ? boosted : null)}
     ${stats ? everyBonusHtml(stats) : ''}
     ${stats ? statChangesHtml(stats) : changesHtml(history)}`;
 }
@@ -241,12 +258,25 @@ function statChangesHtml(stats) {
   });
 }
 
-/** Where each speed comes from: one row per source, the biggest first. */
-function breakdownHtml(latest) {
+/** The boosts still running, each with what it adds and when it ends ('' without any). */
+function boostsHtml(boosts) {
+  if (!boosts.length) return '';
+  const rows = boosts.map((b) => {
+    // As the game writes a bonus: its name, then the value.
+    const adds = STATS.filter((s) => b[s.key]).map((s) => `${s.label()} +${pctText(b[s.key])}`).join(' · ');
+    return `<li class="sp-boost"><span class="sp-boost-adds">${esc(adds)}</span><span class="sp-boost-end" title="${esc(formatDate(b.endsAt))}">${esc(t('until {date}', { date: formatDate(b.endsAt).slice(0, 16) }))}</span></li>`;
+  }).join('');
+  return `<div class="sp-boosts"><span class="ui-stat-label">${esc(t('Boosts running'))}</span><ul class="sp-boost-list">${rows}</ul></div>`;
+}
+
+/** Where each speed comes from: one row per source, the biggest first; the running boosts (`boosted`) last. */
+function breakdownHtml(latest, boosted = null) {
   const sources = Object.keys(SOURCE_LABEL)
+    .filter((src) => src !== 'boosts')
     .map((src) => ({ src, values: STATS.map((s) => latest[s.key]?.by?.[src] ?? 0) }))
     .filter((r) => r.values.some((v) => v !== 0))
     .sort((a, b) => b.values.reduce((x, y) => x + y, 0) - a.values.reduce((x, y) => x + y, 0));
+  if (boosted && STATS.some((s) => boosted[s.key])) sources.push({ src: 'boosts', values: STATS.map((s) => boosted[s.key]) });
   if (!sources.length) return '';
   const cell = (v) => `<td class="num${v ? '' : ' is-zero'}">${v ? esc(pctText(v)) : '—'}</td>`;
   const body = `
@@ -254,7 +284,7 @@ function breakdownHtml(latest) {
       <colgroup><col class="col-source">${STATS.map(() => '<col class="col-pct">').join('')}</colgroup>
       <thead><tr><th scope="col">${esc(t('From'))}</th>${STATS.map((s) => `<th scope="col" class="num" title="${esc(s.label())}">${esc(s.short())}</th>`).join('')}</tr></thead>
       <tbody>${sources.map((r) => `<tr><th scope="row">${esc(SOURCE_LABEL[r.src]())}</th>${r.values.map(cell).join('')}</tr>`).join('')}</tbody>
-      <tfoot><tr><th scope="row">${esc(t('Total'))}</th>${STATS.map((s) => `<td class="num">${esc(pctText(latest[s.key]?.total ?? 0))}</td>`).join('')}</tr></tfoot>
+      <tfoot><tr><th scope="row">${esc(t('Total'))}</th>${STATS.map((s) => `<td class="num">${esc(pctText((latest[s.key]?.total ?? 0) + (boosted?.[s.key] ?? 0)))}</td>`).join('')}</tr></tfoot>
     </table>`;
   return tableCardHtml({ title: esc(t('Where they come from')), hint: esc(t('Gear counts on the hero and the three captains in the line-up, as in the game')), body, cls: 'sp-breakdown' });
 }

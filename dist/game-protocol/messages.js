@@ -340,14 +340,33 @@ function parseCityRecord(frame) {
     if (cityId === null)
         return null;
     const buildings = {};
+    const upgrades = [];
     const b = r[12];
-    if (b && typeof b === 'object' && !Array.isArray(b) && !('$bin' in b) && !('$pairs' in b)) {
+    if (isPlainMap(b)) {
         for (const [slot, v] of Object.entries(b)) {
             const row = arr(v);
-            if (typeof row[1] === 'number' && typeof row[2] === 'number')
-                buildings[slot] = { type: row[1], level: row[2] };
+            if (typeof row[1] !== 'number' || typeof row[2] !== 'number')
+                continue;
+            buildings[slot] = { type: row[1], level: row[2] };
+            const startedAt = num(row[3]);
+            const endsAt = num(row[4]);
+            if (startedAt && endsAt)
+                upgrades.push({ slot: num(row[0]) ?? Number(slot), type: row[1], level: row[2], startedAt, endsAt });
         }
     }
+    const queue = [];
+    if (isPlainMap(r[11])) {
+        for (const v of Object.values(r[11])) {
+            const e = arr(v);
+            const [factoryPosId, count, startedAt, endsAt] = [num(e[1]), num(e[2]), num(e[3]), num(e[4])];
+            if (factoryPosId && endsAt)
+                queue.push({ factoryPosId, count: count ?? 1, startedAt: startedAt ?? 0, endsAt });
+        }
+    }
+    const timedEffects = arr(r[16])
+        .map((e) => arr(e))
+        .filter((e) => typeof e[0] === 'number' && typeof e[3] === 'number')
+        .map((e) => ({ id: e[0], startedAt: num(e[2]) ?? 0, endsAt: e[3] }));
     const d = r[26];
     const dragonRow = d && typeof d === 'object' && !Array.isArray(d) && !('$bin' in d) && !('$pairs' in d) ? arr(Object.values(d)[0]) : [];
     return {
@@ -392,7 +411,14 @@ function parseCityRecord(frame) {
             raw: [num(e[3]), num(e[4]), num(e[5]), num(e[6])],
         })),
         titles: (0, titles_js_1.parseCityTitles)(r[21]),
+        queue,
+        upgrades,
+        timedEffects,
     };
+}
+/** A msgpack map decoded as a plain object (not bytes, not a pairs list). */
+function isPlainMap(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v) && !('$bin' in v) && !('$pairs' in v);
 }
 /** Message 312 (map tiles): `[[id], type, …, level@5, …, [realm,x,y]@8, [owner]@9, expiresAt@10, …]`. */
 function parseMapObjects(frame) {

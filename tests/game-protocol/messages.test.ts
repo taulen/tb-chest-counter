@@ -114,6 +114,9 @@ describe('game messages', () => {
       effects: [],
       items: [],
       titles: [{ titleId: 29, assignedAt: 1794392169, eventId: 0 }],
+      queue: [],
+      upgrades: [],
+      timedEffects: [],
     });
   });
 
