@@ -12,8 +12,10 @@
 // artifacts, VIP and the clan's research. The boosts that run out (speed
 // items, the kingdom's boosts — city field 16, city-activity.ts) come with the
 // newest read and are added on top while they still run, as the game's
-// Statistics page adds them; each says when it ends. "Every bonus" stays the
-// lasting ones.
+// Statistics page adds them; each says when it ends. "Every bonus" does the
+// same for every boost the game's texts name (production, army, points…):
+// added to its row and said, listed first with their ends; the changes stay
+// the lasting bonuses.
 
 import { api } from '../lib/api.js';
 import { esc, formatDate, formatDateShort, formatRelativeTime } from '../lib/ui.js';
@@ -200,17 +202,51 @@ function speedsHtml(data, stats) {
     ${stats ? statChangesHtml(stats) : changesHtml(history)}`;
 }
 
-/** Every bonus of the city, a fold per group: the bonus, what it is now, how it moved since the first read. */
+/** The running boosts summed per bonus ("kind:label" → [percent, flat]). */
+function boostedStats(boosts) {
+  const out = {};
+  for (const b of boosts) {
+    for (const [stat, [pct, flat]] of Object.entries(b.stats || {})) {
+      const s = out[stat] || [0, 0];
+      out[stat] = [s[0] + pct, s[1] + flat];
+    }
+  }
+  return out;
+}
+
+/** One boost's lines as the game writes a bonus — its name, then the value — joined. */
+const boostLinesText = (stats) => Object.entries(stats || {}).map(([stat, value]) => `${tGame(splitStat(stat).label)} ${statValueText(value)}`).join(' · ');
+
+/** Every running boost with what it adds and when it ends (the fold that opens "Every bonus"). */
+function bonusBoostsFold(boosts) {
+  if (!boosts.length) return '';
+  const body = `<ul class="sp-boost-list sp-boost-fold">${boosts.map((b) => `<li class="sp-boost">
+      <span class="sp-boost-adds">${esc(boostLinesText(b.stats))}</span>
+      <span class="sp-boost-end" title="${esc(formatDate(b.endsAt))}">${esc(t('until {date}', { date: formatDate(b.endsAt).slice(0, 16) }))}</span>
+    </li>`).join('')}</ul>`;
+  return foldHtml({ key: 'member-bonus-boosts', title: `${esc(t('Boosts running'))} <span class="sp-count">${boosts.length}</span>`, body, open: true, cls: 'sp-group' });
+}
+
+/**
+ * Every bonus of the city, a fold per group: the bonus, what it is now — the
+ * boosts still running added on top, as the game adds them, and said — and
+ * how its lasting part moved since the first read.
+ */
 function everyBonusHtml(stats) {
-  const now = stats.latest.stats || {};
+  const lasting = stats.latest.stats || {};
+  const boosts = Array.isArray(stats.boosts) ? stats.boosts : [];
+  const boosted = boostedStats(boosts);
   const first = stats.first?.stats || {};
   const since = stats.first?.gameDate && stats.first.gameDate !== stats.latest.gameDate ? stats.first.gameDate : null;
   const placed = new Set(GROUPS.flatMap((g) => g.kinds));
   const groupOf = (kind) => GROUPS.find((g) => g.kinds.includes(kind)) || GROUPS[GROUPS.length - 1];
   const byGroup = new Map(GROUPS.map((g) => [g.key, []]));
-  for (const [stat, value] of Object.entries(now)) {
+  for (const stat of new Set([...Object.keys(lasting), ...Object.keys(boosted)])) {
     const { kind, label } = splitStat(stat);
-    byGroup.get((placed.has(kind) ? groupOf(kind) : GROUPS[GROUPS.length - 1]).key).push({ stat, kind, label, value });
+    const base = lasting[stat] || [0, 0];
+    const boost = boosted[stat] || null;
+    const value = boost ? [base[0] + boost[0], base[1] + boost[1]] : base;
+    byGroup.get((placed.has(kind) ? groupOf(kind) : GROUPS[GROUPS.length - 1]).key).push({ stat, kind, label, base, boost, value });
   }
   const folds = GROUPS.map((g) => {
     const rows = byGroup.get(g.key).sort((a, b) => a.kind - b.kind || tGame(a.label).localeCompare(tGame(b.label)));
@@ -220,16 +256,17 @@ function everyBonusHtml(stats) {
         <colgroup><col class="col-bonus"><col class="col-now"><col class="col-since"></colgroup>
         <thead><tr><th scope="col">${esc(t('Bonus'))}</th><th scope="col" class="num">${esc(t('Now'))}</th><th scope="col" class="num">${since ? esc(t('Since {date}', { date: formatDateShort(since) })) : ''}</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
-            <th scope="row">${esc(tGame(r.label))}</th>
+            <th scope="row">${esc(tGame(r.label))}${r.boost ? `<span class="sp-boost-sub">${esc(t('incl. {pct} from boosts', { pct: statValueText(r.boost) }))}</span>` : ''}</th>
             <td class="num">${esc(statValueText(r.value))}</td>
-            <td class="num">${since ? statDeltaHtml(first[r.stat] || [0, 0], r.value) : ''}</td>
+            <td class="num">${since ? statDeltaHtml(first[r.stat] || [0, 0], r.base) : ''}</td>
           </tr>`).join('')}</tbody>
       </table>`;
     return foldHtml({ key: `member-bonus-${g.key}`, title: `${esc(g.title())} <span class="sp-count">${rows.length}</span>`, body, open: !!g.open, cls: 'sp-group' });
   }).join('');
   return `
     <section class="ui-tile sp-every" aria-labelledby="sp-every-title">
-      <div class="ui-tile-head"><h2 class="ui-tile-title" id="sp-every-title">${esc(t('Every bonus'))}</h2><span class="ui-sub">${esc(t('As the game names them; boosts that run out are not included'))}</span></div>
+      <div class="ui-tile-head"><h2 class="ui-tile-title" id="sp-every-title">${esc(t('Every bonus'))}</h2><span class="ui-sub">${esc(t('As the game names them, with the boosts still running; the changes count only the lasting bonuses'))}</span></div>
+      ${bonusBoostsFold(boosts)}
       ${folds}
     </section>`;
 }

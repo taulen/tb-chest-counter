@@ -4,6 +4,7 @@ exports.activeVipLevel = activeVipLevel;
 exports.cityActivity = cityActivity;
 exports.paidLevels = paidLevels;
 const city_speeds_js_1 = require("./city-speeds.js");
+const city_stats_js_1 = require("./city-stats.js");
 /** VIP's level effects (T21 tech 1000's levels) → the level. */
 function vipLevels(speeds) {
     return new Map(Object.entries(speeds.techs[String(city_speeds_js_1.VIP_TECH_ID)] ?? {}).map(([level, effect]) => [effect, Number(level)]));
@@ -63,6 +64,17 @@ function cityActivity(city, names, readAt) {
         if (!speeds || vip.has(e.id) || e.endsAt <= readAt)
             continue;
         out.boosts.push({ effectId: e.id, endsAt: e.endsAt, speeds: [...speeds] });
+    }
+    if (names.cityStats) {
+        out.bonusBoosts = [];
+        for (const e of city.timedEffects ?? []) {
+            if (vip.has(e.id) || e.endsAt <= readAt)
+                continue;
+            const stats = (0, city_stats_js_1.cityStats)([{ id: e.id, count: 1 }], names.cityStats);
+            if (stats && Object.keys(stats).length)
+                out.bonusBoosts.push({ effectId: e.id, endsAt: e.endsAt, stats });
+        }
+        out.bonusBoosts.sort((a, b) => a.endsAt - b.endsAt);
     }
     if (city.timedEffects !== null && names.speeds)
         out.vip = activeVipLevel(city.timedEffects, names.speeds, readAt, null);

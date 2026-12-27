@@ -416,9 +416,16 @@ export function createGameRouter(): Router {
     const last = rows[rows.length - 1] ?? null;
     const first = rows[0] ?? null;
     const changes = statChanges(rows);
+    // The boosts the newest read saw that still run, each line named as the
+    // lasting bonuses are (city-activity.ts): the page adds them on top.
+    const nowSec = Math.floor(Date.now() / 1000);
+    const boosts = (getLatestCityActivity(clanId, playerId)?.activity.bonusBoosts ?? [])
+      .filter((b) => b.endsAt > nowSec)
+      .map((b) => ({ endsAt: isoOf(b.endsAt), stats: b.stats }));
     res.json({
       linked: true,
       latest: last ? { gameDate: last.gameDate, readAt: last.capturedAt, stats: last.stats } : null,
+      boosts,
       first: first ? { gameDate: first.gameDate, stats: first.stats } : null,
       changes: changes.slice(0, STAT_CHANGES_MAX),
       changeCount: changes.length,

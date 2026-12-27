@@ -10817,6 +10817,8 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .sp-boost:first-child { border-top: 0; }
 .sp-boost-adds { font-weight: 600; }
 .sp-boost-end { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* "Every bonus" opens with the running boosts: the fold's body is unpadded for its tables. */
+.sp-boost-fold { padding: 4px 16px 10px; }
 /* Four short columns fit a phone: no fallback scroll (table:not(.table-responsive) asks 520px). */
 table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .sp-table .col-pct { width: 24%; }

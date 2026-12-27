@@ -74,6 +74,24 @@ describe('city fields 11, 12 and 16', () => {
   it('says which VIP level runs: the running level effect, not the one that ended', () => {
     expect(cityActivity(rec, { factory, speeds }, READ)!.vip).toBe(16);
   });
+
+  it('names every running boost as "Every bonus" names lasting ones; VIP, ended and unnamed ones left out', () => {
+    // 50101 the kingdom's +25 % training, 7800 a boost item's +100 % experience; 4015 is VIP's, 4024 ran out.
+    const table = {
+      labels: { 'k.train': 'Troop training speed', 'k.xp': 'Experience points bonus', 'k.vip': 'Research speed' },
+      kinds: { 'k.train': 2, 'k.xp': 19, 'k.vip': 17 },
+      keys: ['k.train', 'k.xp', 'k.vip'],
+      effects: { 50101: [[0, 25, 0]], 7800: [[1, 100, 0]], 4015: [[2, 20, 0]], 4024: [[2, 45, 0]] } as Record<string, Array<[number, number, number]>>,
+      techs: {},
+    };
+    const a = cityActivity(rec, { factory, speeds, cityStats: table }, READ)!;
+    expect(a.bonusBoosts).toEqual([
+      { effectId: 50101, endsAt: 1798438560, stats: { '2:Troop training speed': [25, 0] } },
+      { effectId: 7800, endsAt: 1798438560, stats: { '19:Experience points bonus': [100, 0] } },
+    ]);
+    // Without the table nothing is named: no list at all.
+    expect(cityActivity(rec, { factory, speeds }, READ)!.bonusBoosts).toBeUndefined();
+  });
 });
 
 describe('activeVipLevel', () => {

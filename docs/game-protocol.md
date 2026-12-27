@@ -772,7 +772,17 @@ Beyond the three speeds, every bonus a city has is kept per read
 production per resource, storage, strength / health / march speed / carrying
 capacity per troop type, training cost, crypts, points, the captains' stats…
 — ~105 for a developed city, shown under Members → profile → City bonuses with
-every change between reads.
+every change between reads. The **running boosts** (field 16, below) are named
+the same way per effect (`CityActivity.bonusBoosts`, since Dec 27 2026) and
+added on top of their rows while they run, said ("incl. +100 % from boosts"),
+listed first with their ends; the stored bonuses and the changes stay the
+lasting ones. On Dec 27 2026 every member had the kingdom's 24 h boosts
+(50100 +100 % all five productions, 50101 +25 % training, 50102 +25 % army
+strength, 50103/50104 march speed); others are boost items (7800–7814),
+event army bonuses (102xxx, 706xxx) and points boosts (74300–74307,
+892800–892810). The ones it can't name — shields and flags (kinds 74, 82,
+93, 100), clan-monster rewards (97/99), upkeep (14), kind 114 — are kinds
+no lasting bonus has either, and are left out the same way.
 
 T20 lines carry no text; the game prints them in its windows, in the effect's
 line order: a research level (T21 levels `[1]` effect, `[4]` props), a hero

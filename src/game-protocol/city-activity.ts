@@ -31,6 +31,7 @@
  */
 import type { CityRecord } from './messages.js';
 import { VIP_TECH_ID } from './city-speeds.js';
+import { cityStats, type CityStats, type GameCityStats } from './city-stats.js';
 import type { GameFactory, GameSpeeds, SpeedTriple } from './static-data.js';
 
 /** Unix seconds throughout. */
@@ -45,6 +46,13 @@ export interface CityActivity {
   unknown: number;
   /** Speed boosts running at the read: [construction, training, research] percent each. */
   boosts: Array<{ effectId: number; endsAt: number; speeds: SpeedTriple }>;
+  /**
+   * Every boost running at the read with its lines named as "Every bonus"
+   * names a city's lasting ones (city-stats.ts) — production, army, points,
+   * the speeds too. A boost the table can't name (shields, flags, clan-monster
+   * rewards: kinds no lasting bonus has either) is left out, as there.
+   */
+  bonusBoosts?: Array<{ effectId: number; endsAt: number; stats: CityStats }>;
   /** The VIP level running at the read (activeVipLevel); null: not running. Absent: the reply had no field 16. */
   vip?: number | null;
 }
@@ -82,7 +90,7 @@ export function activeVipLevel(
  */
 export function cityActivity(
   city: Pick<CityRecord, 'queue' | 'upgrades' | 'timedEffects'>,
-  names: { factory?: GameFactory; speeds?: GameSpeeds },
+  names: { factory?: GameFactory; speeds?: GameSpeeds; cityStats?: GameCityStats },
   readAt: number,
 ): CityActivity | null {
   const factory = names.factory;
@@ -112,6 +120,15 @@ export function cityActivity(
     const speeds = names.speeds?.effects[String(e.id)];
     if (!speeds || vip.has(e.id) || e.endsAt <= readAt) continue;
     out.boosts.push({ effectId: e.id, endsAt: e.endsAt, speeds: [...speeds] as SpeedTriple });
+  }
+  if (names.cityStats) {
+    out.bonusBoosts = [];
+    for (const e of city.timedEffects ?? []) {
+      if (vip.has(e.id) || e.endsAt <= readAt) continue;
+      const stats = cityStats([{ id: e.id, count: 1 }], names.cityStats);
+      if (stats && Object.keys(stats).length) out.bonusBoosts.push({ effectId: e.id, endsAt: e.endsAt, stats });
+    }
+    out.bonusBoosts.sort((a, b) => a.endsAt - b.endsAt);
   }
   if (city.timedEffects !== null && names.speeds) out.vip = activeVipLevel(city.timedEffects, names.speeds, readAt, null);
   const byEnd = <T extends { endsAt: number }>(a: T, b: T): number => a.endsAt - b.endsAt;
