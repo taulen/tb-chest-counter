@@ -27,13 +27,18 @@
 // Config (never committed: the repo is public): deploy.local.json at the repo
 // root, {"webhook": "<Portainer stack webhook URL>", "site": "https://<prod>"},
 // or the env vars TB_DEPLOY_WEBHOOK / TB_SITE_URL. The webhook's host sits
-// behind Cloudflare Access: add "accessClientId" + "accessClientSecret" (a
-// service token its Service Auth policy admits) and they go with the POST.
+// behind Cloudflare Access: either "webhookVia": "<LAN address of the reverse
+// proxy>" (the POST then goes straight there, never through Cloudflare; TLS is
+// still checked against the webhook's hostname), or "accessClientId" +
+// "accessClientSecret" (a service token its Service Auth policy admits),
+// sent with the POST.
 //
 // A Claude Code hook (.claude/hooks/guard-deploy.mjs) refuses any shell command
 // that calls the webhook directly, so this script is the only way to deploy.
 
 import { readFileSync } from 'node:fs';
+import https from 'node:https';
+import { isIP } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -91,7 +96,40 @@ function loadConfig() {
   const webhookHeaders = accessId
     ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret }
     : {};
-  return { webhook, site, webhookHeaders };
+  // The webhook's host reached at this address instead of through public DNS.
+  const webhookVia = process.env.TB_DEPLOY_WEBHOOK_VIA || file.webhookVia || '';
+  if (webhookVia && !isIP(webhookVia)) {
+    throw new Error(`webhookVia must be an IP address, got "${webhookVia}".`);
+  }
+  return { webhook, site, webhookHeaders, webhookVia };
+}
+
+/**
+ * POST the webhook. Never follows a redirect (Portainer answers a webhook
+ * itself). With `via`, the hostname resolves to that address for this one
+ * request; SNI and the certificate check still use the URL's hostname.
+ *
+ * @returns {Promise<{ status: number, location: string }>}
+ */
+function postWebhook(webhook, headers, via) {
+  if (!via) {
+    return fetch(webhook, { method: 'POST', headers, redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+      .then((res) => ({ status: res.status, location: res.headers.get('location') ?? '' }));
+  }
+  const family = isIP(via);
+  return new Promise((resolve, reject) => {
+    const req = https.request(webhook, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Length': 0 },
+      lookup: (_host, opts, cb) => (opts && opts.all ? cb(null, [{ address: via, family }]) : cb(null, via, family)),
+    }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, location: String(res.headers.location ?? '') });
+    });
+    req.setTimeout(30_000, () => req.destroy(new Error(`webhook via ${via}: no answer in 30 s`)));
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 async function readHealth(site) {
@@ -224,7 +262,7 @@ async function main() {
   const checkOnly = args.includes('--check');
   const maxWaitIdx = args.indexOf('--max-wait');
   const maxWaitMs = (maxWaitIdx >= 0 ? Number(args[maxWaitIdx + 1]) : 90) * 60_000;
-  const { webhook, site, webhookHeaders } = loadConfig();
+  const { webhook, site, webhookHeaders, webhookVia } = loadConfig();
 
   if (checkOnly) {
     const v = deployVerdict(await readHealth(site));
@@ -276,10 +314,10 @@ async function main() {
   // Never follow a redirect: Portainer answers a webhook itself, so a 3xx is
   // something in front of it. On Dec 29 2026 Cloudflare Access sent the POST
   // to its sign-in page, whose 200 read as "accepted" and nothing deployed.
-  const res = await fetch(webhook, { method: 'POST', headers: webhookHeaders, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
-  console.log(`[${stamp()}] webhook: HTTP ${res.status}`);
+  const res = await postWebhook(webhook, webhookHeaders, webhookVia);
+  console.log(`[${stamp()}] webhook${webhookVia ? ` (via ${webhookVia})` : ''}: HTTP ${res.status}`);
   if (res.status >= 300 && res.status < 400) {
-    const to = res.headers.get('location') ?? '';
+    const to = res.location;
     let host = '';
     try { host = new URL(to, webhook).host; } catch { /* no usable Location */ }
     console.log(`[${stamp()}] webhook redirected${host ? ` to ${host}` : ''}: it never reached Portainer${/cloudflareaccess\.com$/i.test(host) ? ` (Cloudflare Access sign-in: ${webhookHeaders['CF-Access-Client-Id'] ? 'the service token was not accepted — check its Service Auth policy and expiry' : 'the webhook path needs a Service Auth policy, and accessClientId/accessClientSecret in deploy.local.json'})` : ''}`);
