@@ -261,8 +261,18 @@ async function main() {
   const sameCode = before.fingerprint === expected;
   if (sameCode) console.log(`[${stamp()}] main ${short(tip)} ships the same code as prod (${expected}): no new build to wait for`);
 
-  const res = await fetch(webhook, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+  // Never follow a redirect: Portainer answers a webhook itself, so a 3xx is
+  // something in front of it. On Dec 29 2026 Cloudflare Access sent the POST
+  // to its sign-in page, whose 200 read as "accepted" and nothing deployed.
+  const res = await fetch(webhook, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(30_000) });
   console.log(`[${stamp()}] webhook: HTTP ${res.status}`);
+  if (res.status >= 300 && res.status < 400) {
+    const to = res.headers.get('location') ?? '';
+    let host = '';
+    try { host = new URL(to, webhook).host; } catch { /* no usable Location */ }
+    console.log(`[${stamp()}] webhook redirected${host ? ` to ${host}` : ''}: it never reached Portainer${/cloudflareaccess\.com$/i.test(host) ? ' (Cloudflare Access sign-in: the webhook path needs a Bypass policy)' : ''}`);
+    return 4;
+  }
   if (res.status !== 204 && res.status !== 200) return 4;
   if (sameCode) {
     console.log(`[${stamp()}] no code change to confirm: prod keeps build ${expected}`);
