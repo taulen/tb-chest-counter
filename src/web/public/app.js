@@ -1190,7 +1190,14 @@ const PAGE_SUBTITLES = {
   system: t('Scanner, warnings and backups'),
 };
 
-/** The page title is the active nav entry's own label, so the two never disagree. */
+// A browser tab's title where the nav label won't do. A crowded tab strip
+// keeps only the first few letters, and "Analytics" (es "Analítica", fr
+// "Analyses", de "Analysen") came out as "Anal".
+const TAB_TITLES = {
+  analytics: t('Statistics'),
+};
+
+/** The page heading is the active nav entry's own label, so the two never disagree. */
 function updatePageHead(navPage) {
   const link = $(`nav a[data-page="${navPage}"]`);
   const title = link?.querySelector('.nav-label')?.textContent || '';
@@ -1201,7 +1208,8 @@ function updatePageHead(navPage) {
   const subEl = $('#pageSubtitle');
   if (titleEl) titleEl.textContent = title;
   if (subEl) subEl.textContent = PAGE_SUBTITLES[navPage] || '';
-  if (title) document.title = `${title} · TB Chest Counter`;
+  const tabTitle = TAB_TITLES[navPage] || title;
+  if (tabTitle) document.title = `${tabTitle} · TB Chest Counter`;
 }
 
 // ─── Nav "needs attention" dots ───
