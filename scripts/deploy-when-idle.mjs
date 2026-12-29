@@ -26,7 +26,9 @@
 //
 // Config (never committed: the repo is public): deploy.local.json at the repo
 // root, {"webhook": "<Portainer stack webhook URL>", "site": "https://<prod>"},
-// or the env vars TB_DEPLOY_WEBHOOK / TB_SITE_URL.
+// or the env vars TB_DEPLOY_WEBHOOK / TB_SITE_URL. The webhook's host sits
+// behind Cloudflare Access: add "accessClientId" + "accessClientSecret" (a
+// service token its Service Auth policy admits) and they go with the POST.
 //
 // A Claude Code hook (.claude/hooks/guard-deploy.mjs) refuses any shell command
 // that calls the webhook directly, so this script is the only way to deploy.
@@ -79,7 +81,17 @@ function loadConfig() {
   if (!webhook || !site) {
     throw new Error('Missing config: put {"webhook": "...", "site": "https://..."} in deploy.local.json (gitignored), or set TB_DEPLOY_WEBHOOK and TB_SITE_URL.');
   }
-  return { webhook, site };
+  // A Cloudflare Access service token for the webhook's host, sent only with
+  // the webhook POST. Both or neither.
+  const accessId = process.env.TB_DEPLOY_ACCESS_CLIENT_ID || file.accessClientId;
+  const accessSecret = process.env.TB_DEPLOY_ACCESS_CLIENT_SECRET || file.accessClientSecret;
+  if (!accessId !== !accessSecret) {
+    throw new Error('Half a service token: deploy.local.json needs both accessClientId and accessClientSecret, or neither.');
+  }
+  const webhookHeaders = accessId
+    ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret }
+    : {};
+  return { webhook, site, webhookHeaders };
 }
 
 async function readHealth(site) {
@@ -212,7 +224,7 @@ async function main() {
   const checkOnly = args.includes('--check');
   const maxWaitIdx = args.indexOf('--max-wait');
   const maxWaitMs = (maxWaitIdx >= 0 ? Number(args[maxWaitIdx + 1]) : 90) * 60_000;
-  const { webhook, site } = loadConfig();
+  const { webhook, site, webhookHeaders } = loadConfig();
 
   if (checkOnly) {
     const v = deployVerdict(await readHealth(site));
@@ -264,13 +276,13 @@ async function main() {
   // Never follow a redirect: Portainer answers a webhook itself, so a 3xx is
   // something in front of it. On Dec 29 2026 Cloudflare Access sent the POST
   // to its sign-in page, whose 200 read as "accepted" and nothing deployed.
-  const res = await fetch(webhook, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+  const res = await fetch(webhook, { method: 'POST', headers: webhookHeaders, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
   console.log(`[${stamp()}] webhook: HTTP ${res.status}`);
   if (res.status >= 300 && res.status < 400) {
     const to = res.headers.get('location') ?? '';
     let host = '';
     try { host = new URL(to, webhook).host; } catch { /* no usable Location */ }
-    console.log(`[${stamp()}] webhook redirected${host ? ` to ${host}` : ''}: it never reached Portainer${/cloudflareaccess\.com$/i.test(host) ? ' (Cloudflare Access sign-in: the webhook path needs a Bypass policy)' : ''}`);
+    console.log(`[${stamp()}] webhook redirected${host ? ` to ${host}` : ''}: it never reached Portainer${/cloudflareaccess\.com$/i.test(host) ? ` (Cloudflare Access sign-in: ${webhookHeaders['CF-Access-Client-Id'] ? 'the service token was not accepted — check its Service Auth policy and expiry' : 'the webhook path needs a Service Auth policy, and accessClientId/accessClientSecret in deploy.local.json'})` : ''}`);
     return 4;
   }
   if (res.status !== 204 && res.status !== 200) return 4;
