@@ -35,7 +35,7 @@ import {
   UNTRACKED_RESOURCE_SLUGS,
 } from '../data/repositories/resource-repo.js';
 import { chestTypeFor } from '../data/chest-names.js';
-import { parseClaimRewards } from '../game-protocol/messages.js';
+import { parseClaimRatingContribution, parseClaimRewards } from '../game-protocol/messages.js';
 import { ledgerToRows } from '../game-protocol/ledger-rows.js';
 import { makeMemberResolver } from '../game-protocol/member-sync.js';
 import type { CaptureData } from './game-protocol-phase.js';
@@ -155,8 +155,8 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
   //    holds the rest. Triumphal chests go exactly as the game's Open button
   //    does: one chest per request, a 3× bundle three requests.
   const saveClaim = getDb().prepare(
-    `INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids, rating_contribution)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   // A varied gap between claims, quicker than a player clicks Open by hand.
   const gap = () => requestGap(CLAIM_GAP[0], CLAIM_GAP[1]);
@@ -182,8 +182,11 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
   const claimChests = async (g: NamedGift, n: number): Promise<void> => {
     for (let i = 0; i < n; i++) {
       try {
-        const rewards = parseClaimRewards(await d.client.claim({ [g.giftId]: 1 }));
-        saveClaim.run(clanId, sessionId, g.giftId, g.giftType, g.tab, JSON.stringify(rewards), new Date().toISOString(), 1, null);
+        const reply = await d.client.claim({ [g.giftId]: 1 });
+        saveClaim.run(
+          clanId, sessionId, g.giftId, g.giftType, g.tab, JSON.stringify(parseClaimRewards(reply)), new Date().toISOString(), 1, null,
+          parseClaimRatingContribution(reply),
+        );
       } catch (err) {
         claimFailed(g.giftId, err);
         openedChests += n - i; // skipped: recorded, the next scan opens them
@@ -201,10 +204,11 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
     try {
       const ask: Record<number, number> = {};
       for (const p of req.parts) ask[p.gift.giftId] = p.n;
-      const rewards = parseClaimRewards(await d.client.claim(ask));
+      const reply = await d.client.claim(ask);
       saveClaim.run(
-        clanId, sessionId, req.parts[0].gift.giftId, req.giftType, 1, JSON.stringify(rewards), new Date().toISOString(),
+        clanId, sessionId, req.parts[0].gift.giftId, req.giftType, 1, JSON.stringify(parseClaimRewards(reply)), new Date().toISOString(),
         req.chests, req.parts.length > 1 ? JSON.stringify(req.parts.map((p) => p.gift.giftId)) : null,
+        parseClaimRatingContribution(reply),
       );
       openedChests += req.chests;
       progress(true);

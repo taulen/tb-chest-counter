@@ -380,6 +380,18 @@ export function parseLedger(frame: Frame): LedgerEntry[] {
   return out;
 }
 
+/**
+ * Message 15013 (claim): the reward's RatingContribution — field 12 of the
+ * game's LegacyReward `[Items, Units, Heroes, Equipments, Titles,
+ * Subscriptions, HeroExp, CaptainExp, Exp, Techs, Buffs, BuffsWithDuration,
+ * RatingContribution, Customizations, Rarity, Contracts]` (field names from
+ * the client's IL2CPP metadata). Null when the reply has no such field.
+ */
+export function parseClaimRatingContribution(frame: Frame): number | null {
+  const reward = arr(arr(frame.body[0])[0]);
+  return reward.length > 12 ? num(reward[12]) : null;
+}
+
 /** Message 15013 (claim): the rewards granted, `{itemId: count}` (summed for a batch). */
 export function parseClaimRewards(frame: Frame): Record<string, number> {
   const r = arr(arr(arr(frame.body[0])[0]))[0];

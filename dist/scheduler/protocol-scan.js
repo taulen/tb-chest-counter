@@ -158,8 +158,8 @@ async function recordAndClaim(ctx, d) {
     //    refused request is retried a chest at a time, so one bad gift never
     //    holds the rest. Triumphal chests go exactly as the game's Open button
     //    does: one chest per request, a 3× bundle three requests.
-    const saveClaim = (0, database_js_1.getDb)().prepare(`INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const saveClaim = (0, database_js_1.getDb)().prepare(`INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids, rating_contribution)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     // A varied gap between claims, quicker than a player clicks Open by hand.
     const gap = () => (0, request_gap_js_1.requestGap)(request_gap_js_1.CLAIM_GAP[0], request_gap_js_1.CLAIM_GAP[1]);
     let warned = false;
@@ -186,8 +186,8 @@ async function recordAndClaim(ctx, d) {
     const claimChests = async (g, n) => {
         for (let i = 0; i < n; i++) {
             try {
-                const rewards = (0, messages_js_1.parseClaimRewards)(await d.client.claim({ [g.giftId]: 1 }));
-                saveClaim.run(clanId, sessionId, g.giftId, g.giftType, g.tab, JSON.stringify(rewards), new Date().toISOString(), 1, null);
+                const reply = await d.client.claim({ [g.giftId]: 1 });
+                saveClaim.run(clanId, sessionId, g.giftId, g.giftType, g.tab, JSON.stringify((0, messages_js_1.parseClaimRewards)(reply)), new Date().toISOString(), 1, null, (0, messages_js_1.parseClaimRatingContribution)(reply));
             }
             catch (err) {
                 claimFailed(g.giftId, err);
@@ -206,8 +206,8 @@ async function recordAndClaim(ctx, d) {
             const ask = {};
             for (const p of req.parts)
                 ask[p.gift.giftId] = p.n;
-            const rewards = (0, messages_js_1.parseClaimRewards)(await d.client.claim(ask));
-            saveClaim.run(clanId, sessionId, req.parts[0].gift.giftId, req.giftType, 1, JSON.stringify(rewards), new Date().toISOString(), req.chests, req.parts.length > 1 ? JSON.stringify(req.parts.map((p) => p.gift.giftId)) : null);
+            const reply = await d.client.claim(ask);
+            saveClaim.run(clanId, sessionId, req.parts[0].gift.giftId, req.giftType, 1, JSON.stringify((0, messages_js_1.parseClaimRewards)(reply)), new Date().toISOString(), req.chests, req.parts.length > 1 ? JSON.stringify(req.parts.map((p) => p.gift.giftId)) : null, (0, messages_js_1.parseClaimRatingContribution)(reply));
             openedChests += req.chests;
             progress(true);
             await gap();

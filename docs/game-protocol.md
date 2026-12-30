@@ -83,6 +83,17 @@ clan-scoped, at most 62 days, `pages/resources-chest-rewards.js`):
   reward. A stack's rewards come back summed, so stacks count toward the
   averages only; a type only ever opened in stacks has no drop rate ("—").
 
+The reply's reward is the game's **LegacyReward**, 16 fields by the client's
+IL2CPP metadata: `[Items, Units, Heroes, Equipments, Titles, Subscriptions,
+HeroExp, CaptainExp, Exp, Techs, Buffs, BuffsWithDuration, RatingContribution,
+Customizations, Rarity, Contracts]`. `rewards` is field 0; field 12,
+RatingContribution, is kept in `game_claims.rating_contribution` (v165, Dec 30
+2026; NULL before) — read to learn what a chest adds to the clan's wealth,
+which no static table says. Wealth itself is `ClanChestRating` in the client:
+T37 = `ClanChestRatingLevelStatic` `[levelStorage, speed, …, rewardForRating]`,
+`speed` the decay in millionths of a point per second (55,556 = the window's
+"−200 per hour"); clans config `clan_chest_rating_period` 23400 s.
+
 What an item is worth comes from T8 (names.json `items`, NAMES_FORMAT 10; see
 GameItem in [static-data.ts](../src/game-protocol/static-data.ts)): f1 kind,
 f10 quality grade, f8 a speedup's seconds (kinds 3, 11), f12 VIP status's

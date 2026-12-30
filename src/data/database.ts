@@ -3558,6 +3558,19 @@ const MIGRATIONS: Migration[] = [
       if (!cols.some((c) => c.name === 'activity')) database.exec('ALTER TABLE game_city_snapshots ADD COLUMN activity TEXT');
     },
   },
+  {
+    // game_claims.rating_contribution (Dec 30 2026): the claim reply's reward
+    // is the game's LegacyReward, and its field 12 is RatingContribution —
+    // until now only field 0 (the items) was kept. Read to learn what each
+    // chest adds to the clan's wealth (ClanChestRating), which the static
+    // data does not say. NULL = claimed before this was read.
+    // Guarded: runMigrations may replay this.
+    version: 165,
+    run: (database): void => {
+      const cols = database.prepare('PRAGMA table_info(game_claims)').all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === 'rating_contribution')) database.exec('ALTER TABLE game_claims ADD COLUMN rating_contribution INTEGER');
+    },
+  },
 ];
 
 /**

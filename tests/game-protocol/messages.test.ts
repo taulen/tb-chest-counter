@@ -4,6 +4,7 @@ import {
   GIFT_LIFETIME_S,
   parseCityRecord,
   parseCityTechs,
+  parseClaimRatingContribution,
   parseClaimRewards,
   parseClanRecord,
   parseLedger,
@@ -73,6 +74,13 @@ describe('game messages', () => {
     const body: Wire[] = [[[{ 2050: 1 }, {}, [], [], [], [], 0, 0, 0, {}, [], {}, 0, [], 0, {}]]];
     expect(parseClaimRewards(frame(15013, body))).toEqual({ 2050: 1 });
     expect(parseClaimRewards(frame(15013, [[[{}]]]))).toEqual({});
+  });
+
+  it("reads a claim's RatingContribution (LegacyReward field 12)", () => {
+    const reward = (rc: number): Wire[] => [[[{ 1134: 1 }, {}, [], [], [], [], 0, 0, 0, {}, [], {}, rc, [], 0, {}]]];
+    expect(parseClaimRatingContribution(frame(15013, reward(0)))).toBe(0);
+    expect(parseClaimRatingContribution(frame(15013, reward(12000)))).toBe(12000);
+    expect(parseClaimRatingContribution(frame(15013, [[[{}]]]))).toBeNull();
   });
 
   it('lists the clan-owned objects (15000 f5)', () => {

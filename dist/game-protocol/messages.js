@@ -12,6 +12,7 @@ exports.parseClanSummaries = parseClanSummaries;
 exports.rankIn = rankIn;
 exports.parsePlayers = parsePlayers;
 exports.parseLedger = parseLedger;
+exports.parseClaimRatingContribution = parseClaimRatingContribution;
 exports.parseClaimRewards = parseClaimRewards;
 exports.uidOf = uidOf;
 exports.splitCityReply = splitCityReply;
@@ -286,6 +287,17 @@ function parseLedger(frame) {
         out.push({ entryId, playerId, kind: num(row[2]) ?? 0, resource: num(row[3]) ?? 0, occurredAt, amounts });
     }
     return out;
+}
+/**
+ * Message 15013 (claim): the reward's RatingContribution — field 12 of the
+ * game's LegacyReward `[Items, Units, Heroes, Equipments, Titles,
+ * Subscriptions, HeroExp, CaptainExp, Exp, Techs, Buffs, BuffsWithDuration,
+ * RatingContribution, Customizations, Rarity, Contracts]` (field names from
+ * the client's IL2CPP metadata). Null when the reply has no such field.
+ */
+function parseClaimRatingContribution(frame) {
+    const reward = arr(arr(frame.body[0])[0]);
+    return reward.length > 12 ? num(reward[12]) : null;
 }
 /** Message 15013 (claim): the rewards granted, `{itemId: count}` (summed for a batch). */
 function parseClaimRewards(frame) {
