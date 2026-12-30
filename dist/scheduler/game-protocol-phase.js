@@ -463,6 +463,15 @@ async function collectClan(clanId, d, now, capitalFrame = null) {
         (0, game_clan_repo_js_1.saveClanMedals)(clanId, medals, now);
     const rankings = await collectRankings(clanId, d, now, ask);
     const wealthList = rankings.get(RANKING_WEALTH);
+    // Probe (Dec 30 2026): is wealth a per-player rating too — the scanner's own
+    // (24) or the kingdom's top players by it (22)? Kept raw, one per game day,
+    // until the replies are decoded (docs/game-protocol.md, Clan wealth).
+    const myRatings = await ask('my ratings', () => d.client.myRatingValues());
+    if (myRatings)
+        (0, game_protocol_repo_js_1.saveRawSnapshot)(clanId, 'my_ratings', 0, d.gameDate, myRatings.body, now);
+    const playerWealth = await ask('player wealth ranking', () => d.client.userRanking(RANKING_WEALTH));
+    if (playerWealth)
+        (0, game_protocol_repo_js_1.saveRawSnapshot)(clanId, 'user_ranking', RANKING_WEALTH, d.gameDate, playerWealth.body, now);
     (0, game_clan_repo_js_1.saveClanStats)(clanId, d.gameDate, {
         members: rec.members.length,
         memberLimit: rec.memberLimit,

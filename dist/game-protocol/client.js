@@ -726,6 +726,21 @@ class GameClient {
     clanStats(clanId = this.clanId) {
         return this.ask(25, [[[clanId]]]);
     }
+    /**
+     * The signed-in player's own ratings and their clan's (24,
+     * GET_MY_RATING_VALUES → GetMyRatingValuesResp [MyRatings, ClanRatings]),
+     * the client's ratings window. Read-only.
+     */
+    myRatingValues() {
+        return this.ask(24, [[]]);
+    }
+    /**
+     * The kingdom's player ranking (22, GET_USER_RATING → GetUserRatingReq
+     * [RatingType, Count]); the kinds are RATING_TYPE's, as the clan ranking's. Read-only.
+     */
+    userRanking(kind, count = 100) {
+        return this.ask(22, [[kind, count]]);
+    }
     /** The Clan Capital's Border tab (14003): help points among other counters. Read-only. */
     capitalBorder(capitalId) {
         return this.ask(14003, [[[capitalId]]]);
