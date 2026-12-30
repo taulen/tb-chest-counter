@@ -28,9 +28,9 @@ describe('wealthMessage', () => {
   it('held: where it stands, the pace, and the gap in chests, points and one kind', () => {
     expect(wealthChatText(view(gauge), 'en')).toBe([
       'Clan wealth 299.9M · ● held at 300M',
-      'Chests add 11.3M a day; climbing away takes 48M (24%)',
-      'To climb away: 36.7M more a day, about 1,506 more chests a day',
-      'In points: 17,438 per member a week (now 4,096, goal 12,000)',
+      'Chests add 11.3M a day; pushing past 300M takes 48M (24%)',
+      'To push past 300M: 36.7M more a day, about 1,506 more chests a day',
+      'Points needed: 17,438 per member a week (last 7 days: 4,096, weekly goal 12,000)',
       'Or one source alone, a day: +943 Level 25 Crypt · +2,385 Level 20 Crypt · +450 Level 25 epic Crypt',
     ].join('\n'));
   });
@@ -39,7 +39,7 @@ describe('wealthMessage', () => {
     const up = wealthChatText(view({ ...gauge, wealth: 1.5e9, state: 'climbing', daysTo: 15, gainPerDay: 148e6, gapPerDay: 0 }), 'en');
     expect(up.split('\n')).toEqual([
       'Clan wealth 1.5B · ▲ climbing to 3B, about 15d away',
-      'Chests add 148M a day; climbing away takes 48M (308%)',
+      'Chests add 148M a day; pushing past 300M takes 48M (308%)',
       'The chests already beat the decay above 300M ✓',
     ]);
     const down = wealthChatText(view({ ...gauge, wealth: 485e6, state: 'sliding', daysTo: 6.2 }), 'en');

@@ -104,12 +104,12 @@ export interface CommandTexts {
   wealthClimbing: (next: string, eta: string | null) => string;
   /** Sliding back to its milestone; `eta` when known. */
   wealthSliding: (milestone: string, eta: string | null) => string;
-  /** The chests' pace a day against what climbing away takes, and the share. */
-  wealthPace: (gain: string, need: string, share: string) => string;
-  /** What climbing away needs more a day: wealth, and chests at this week's mix. */
-  wealthGap: (gap: string, chests: string) => string;
-  /** The same in chest points per member a week; `goal` the clan's weekly goal when set. */
-  wealthPoints: (need: string, now: string, goal: string | null) => string;
+  /** The chests' pace a day against what pushing past the milestone takes, and the share. */
+  wealthPace: (gain: string, need: string, share: string, milestone: string) => string;
+  /** What pushing past the milestone needs more a day: wealth, and chests at this week's mix. */
+  wealthGap: (gap: string, chests: string, milestone: string) => string;
+  /** The chest points per member a week it takes in all; `now` their average over the last `days` days, `goal` the weekly goal when set. */
+  wealthPoints: (need: string, now: string, goal: string | null, days: number) => string;
   /** The gap in chests of one source alone: "+943 Level 25 Crypt · +450 …". */
   wealthKinds: (list: string) => string;
   /** The chests already beat the decay above the milestone. */
@@ -187,9 +187,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     wealthHeld: (m) => `held at ${m}`,
     wealthClimbing: (n, e) => (e ? `climbing to ${n}, about ${e} away` : `climbing to ${n}`),
     wealthSliding: (m, e) => (e ? `sliding back to ${m}, there in about ${e}` : `sliding back to ${m}`),
-    wealthPace: (g, n, s) => `Chests add ${g} a day; climbing away takes ${n} (${s})`,
-    wealthGap: (gap, c) => `To climb away: ${gap} more a day, about ${c} more chests a day`,
-    wealthPoints: (n, now, goal) => `In points: ${n} per member a week (now ${now}${goal ? `, goal ${goal}` : ''})`,
+    wealthPace: (g, n, s, m) => `Chests add ${g} a day; pushing past ${m} takes ${n} (${s})`,
+    wealthGap: (gap, c, m) => `To push past ${m}: ${gap} more a day, about ${c} more chests a day`,
+    wealthPoints: (n, now, goal, d) => `Points needed: ${n} per member a week (last ${d} days: ${now}${goal ? `, weekly goal ${goal}` : ''})`,
     wealthKinds: (l) => `Or one source alone, a day: ${l}`,
     wealthDone: (m) => `The chests already beat the decay above ${m} ✓`,
     wealthNoPace: 'No pace yet: no chest value is measured.',
@@ -258,9 +258,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     wealthHeld: (m) => `estancada en ${m}`,
     wealthClimbing: (n, e) => (e ? `subiendo hacia ${n}, a unos ${e}` : `subiendo hacia ${n}`),
     wealthSliding: (m, e) => (e ? `bajando de vuelta a ${m}, llega en unos ${e}` : `bajando de vuelta a ${m}`),
-    wealthPace: (g, n, s) => `Los cofres suman ${g} al día; alejarse requiere ${n} (${s})`,
-    wealthGap: (gap, c) => `Para alejarse: ${gap} más al día, unos ${c} cofres más al día`,
-    wealthPoints: (n, now, goal) => `En puntos: ${n} por miembro a la semana (ahora ${now}${goal ? `, objetivo ${goal}` : ''})`,
+    wealthPace: (g, n, s, m) => `Los cofres suman ${g} al día; superar ${m} requiere ${n} (${s})`,
+    wealthGap: (gap, c, m) => `Para superar ${m}: ${gap} más al día, unos ${c} cofres más al día`,
+    wealthPoints: (n, now, goal, d) => `Puntos necesarios: ${n} por miembro a la semana (últimos ${d} días: ${now}${goal ? `, objetivo semanal ${goal}` : ''})`,
     wealthKinds: (l) => `O una sola fuente, al día: ${l}`,
     wealthDone: (m) => `Los cofres ya superan la pérdida por encima de ${m} ✓`,
     wealthNoPace: 'Aún no hay ritmo: no hay ningún valor de cofre medido.',
@@ -329,9 +329,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     wealthHeld: (m) => `bloquée à ${m}`,
     wealthClimbing: (n, e) => (e ? `en route vers ${n}, encore environ ${e}` : `en route vers ${n}`),
     wealthSliding: (m, e) => (e ? `redescend vers ${m}, dans environ ${e}` : `redescend vers ${m}`),
-    wealthPace: (g, n, s) => `Les coffres ajoutent ${g} par jour ; s'éloigner demande ${n} (${s})`,
-    wealthGap: (gap, c) => `Pour s'éloigner : ${gap} de plus par jour, environ ${c} coffres de plus par jour`,
-    wealthPoints: (n, now, goal) => `En points : ${n} par membre et par semaine (actuellement ${now}${goal ? `, objectif ${goal}` : ''})`,
+    wealthPace: (g, n, s, m) => `Les coffres ajoutent ${g} par jour ; dépasser ${m} demande ${n} (${s})`,
+    wealthGap: (gap, c, m) => `Pour dépasser ${m} : ${gap} de plus par jour, environ ${c} coffres de plus par jour`,
+    wealthPoints: (n, now, goal, d) => `Points nécessaires : ${n} par membre et par semaine (${d} derniers jours : ${now}${goal ? `, objectif hebdomadaire ${goal}` : ''})`,
     wealthKinds: (l) => `Ou une seule source, par jour : ${l}`,
     wealthDone: (m) => `Les coffres dépassent déjà la perte au-dessus de ${m} ✓`,
     wealthNoPace: 'Pas encore de rythme : aucune valeur de coffre mesurée.',
@@ -400,9 +400,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     wealthHeld: (m) => `застряло на ${m}`,
     wealthClimbing: (n, e) => (e ? `растёт к ${n}, ещё примерно ${e}` : `растёт к ${n}`),
     wealthSliding: (m, e) => (e ? `откатывается к ${m}, примерно через ${e}` : `откатывается к ${m}`),
-    wealthPace: (g, n, s) => `Сундуки дают ${g} в день; чтобы оторваться, нужно ${n} (${s})`,
-    wealthGap: (gap, c) => `Чтобы оторваться: на ${gap} больше в день, примерно на ${c} сундуков больше в день`,
-    wealthPoints: (n, now, goal) => `В очках: ${n} на участника в неделю (сейчас ${now}${goal ? `, цель ${goal}` : ''})`,
+    wealthPace: (g, n, s, m) => `Сундуки дают ${g} в день; чтобы пробить ${m}, нужно ${n} (${s})`,
+    wealthGap: (gap, c, m) => `Чтобы пробить ${m}: на ${gap} больше в день, примерно на ${c} сундуков больше в день`,
+    wealthPoints: (n, now, goal, d) => `Нужно очков: ${n} на участника в неделю (за последние ${d} дн.: ${now}${goal ? `, недельная цель ${goal}` : ''})`,
     wealthKinds: (l) => `Или только один источник, в день: ${l}`,
     wealthDone: (m) => `Сундуки уже перекрывают потерю выше ${m} ✓`,
     wealthNoPace: 'Темпа пока нет: ни один сундук ещё не измерен.',
@@ -471,9 +471,9 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     wealthHeld: (m) => `hängt bei ${m} fest`,
     wealthClimbing: (n, e) => (e ? `steigt Richtung ${n}, noch etwa ${e}` : `steigt Richtung ${n}`),
     wealthSliding: (m, e) => (e ? `fällt zurück auf ${m}, in etwa ${e}` : `fällt zurück auf ${m}`),
-    wealthPace: (g, n, s) => `Truhen bringen ${g} pro Tag; zum Lösen braucht es ${n} (${s})`,
-    wealthGap: (gap, c) => `Zum Lösen: ${gap} mehr pro Tag, etwa ${c} Truhen mehr pro Tag`,
-    wealthPoints: (n, now, goal) => `In Punkten: ${n} pro Mitglied und Woche (jetzt ${now}${goal ? `, Ziel ${goal}` : ''})`,
+    wealthPace: (g, n, s, m) => `Truhen bringen ${g} pro Tag; um ${m} zu durchbrechen, braucht es ${n} (${s})`,
+    wealthGap: (gap, c, m) => `Um ${m} zu durchbrechen: ${gap} mehr pro Tag, etwa ${c} Truhen mehr pro Tag`,
+    wealthPoints: (n, now, goal, d) => `Nötige Punkte: ${n} pro Mitglied und Woche (letzte ${d} Tage: ${now}${goal ? `, Wochenziel ${goal}` : ''})`,
     wealthKinds: (l) => `Oder nur eine Quelle, pro Tag: ${l}`,
     wealthDone: (m) => `Die Truhen schlagen den Verfall über ${m} schon ✓`,
     wealthNoPace: 'Noch kein Tempo: kein Truhenwert gemessen.',

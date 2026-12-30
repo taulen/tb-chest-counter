@@ -2,10 +2,10 @@
 // clan's wealth against the game's own levels (T37), read at a glance —
 //
 //   hero     the clan's level chest, its wealth, held / climbing / sliding,
-//            and the chests' pace against what climbing away takes (a bar);
+//            and the chests' pace against what pushing past its milestone takes (a bar);
 //   ladder   the game's levels as steps, each with its Chest of Wealth and
 //            decay, the clan's step marked;
-//   takes    what climbing away needs: more wealth, chests and points a day as
+//   takes    what pushing past needs: more wealth, chests and points a day as
 //            three figures, and the chests of one source alone as chest chips;
 //   chart    the last month's wealth with the milestone drawn across it;
 //   sources  what each source's chests add (their picture, value, share).
@@ -27,6 +27,7 @@ import {
   tileHtml, tableCardHtml, barHtml, notesHtml, foldHtml,
   emptyHtml, errorStateHtml, refusalText, wireRetry, asList,
 } from '../lib/ui-kit.js';
+import { sortableThHtml, initSortableHeaders } from '../lib/sort-headers.js';
 
 const PAGE_SIZE = 25;
 /** Sources shown as "one kind alone" chips. */
@@ -35,7 +36,30 @@ const KIND_CHIPS = 4;
 let loaded = null;
 let chart = null;
 let lastData = null;
-const view = { page: 1 };
+/** The sources table's page and sort (biggest share first, as the server orders it). */
+const view = { page: 1, sort: { key: 'share', dir: 'desc' } };
+
+/** Each sortable column's value; a source not measured yet has none and sorts last either way. */
+const SORT_VALUE = {
+  source: (s) => tGame(s.source),
+  value: (s) => s.value,
+  count: (s) => s.count,
+  share: (s) => s.share,
+  more: (s) => s.extraPerDay,
+};
+
+function sortedSources(sources) {
+  const get = SORT_VALUE[view.sort.key] ?? SORT_VALUE.share;
+  const sign = view.sort.dir === 'asc' ? 1 : -1;
+  return [...sources].sort((a, b) => {
+    const x = get(a);
+    const y = get(b);
+    if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1;
+    if (y === null || y === undefined) return -1;
+    const c = typeof x === 'string' ? x.localeCompare(y) : x - y;
+    return sign * c || b.count - a.count;
+  });
+}
 
 const fmt = (n) => (n === null || n === undefined ? '—' : Math.round(Number(n)).toLocaleString());
 
@@ -99,6 +123,16 @@ export async function mountWealth(root, again = false) {
       view.page = Number(btn.dataset.wealthPage);
       draw();
     }));
+    // A header sorts by its column; again, the other way. Numbers open biggest first.
+    el.querySelectorAll('.wealth-sources-table th[data-sort-key]').forEach((th) => th.addEventListener('click', () => {
+      const key = th.dataset.sortKey;
+      view.sort = view.sort.key === key
+        ? { key, dir: view.sort.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'source' ? 'asc' : 'desc' };
+      view.page = 1;
+      draw();
+    }));
+    initSortableHeaders(el);
     el.querySelector('[data-wealth-copy]')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       await copyTextToClipboard(r.chatText);
@@ -120,6 +154,7 @@ export function resetWealth() {
   loaded = null;
   lastData = null;
   view.page = 1;
+  view.sort = { key: 'share', dir: 'desc' };
   destroyChart();
 }
 
@@ -182,7 +217,7 @@ function heroHtml(g, levels, chests, r) {
     : `<div class="wealth-pace">
         <div class="wealth-pace-head">
           <span>${t('Chests add {n} a day', { n: strong(short(g.gainPerDay)) })}</span>
-          <span>${t('Climbing away takes {n} a day', { n: strong(short(g.needPerDay)) })}</span>
+          <span>${t('Pushing past {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.needPerDay)) })}</span>
         </div>
         ${barHtml({ points: g.gainPerDay, goal: g.needPerDay, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
         <div class="wealth-pace-pct">${t('{pct} of what it takes', { pct: strong(pct(share)) })}</div>
@@ -207,10 +242,10 @@ function howHtml(g, levels, r) {
   const below = at > 0 ? levels[at - 1] : null;
   const lines = [
     below
-      ? t('Above {from} the game takes {hour} an hour ({day} a day); below it, {lower} an hour. The clan climbs away only while it adds more than {day} a day.', {
-        from: fmt(lvl.fasterFrom), hour: short(lvl.decayPerHour), day: short(g.needPerDay), lower: short(below.decayPerHour),
+      ? t('Above {from} the game takes {hour} an hour ({day} a day); below it, {lower} an hour. The clan pushes past {m} only while it adds more than {day} a day.', {
+        m: short(g.milestone), from: fmt(lvl.fasterFrom), hour: short(lvl.decayPerHour), day: short(g.needPerDay), lower: short(below.decayPerHour),
       })
-      : t('The game takes {hour} an hour ({day} a day). The clan climbs only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }),
+      : t('The game takes {hour} an hour ({day} a day). The clan’s wealth grows only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }),
   ];
   if (g.gainPerDay !== null && g.members) {
     lines.push(t('The chests’ pace: the last {n} days’ chests, each at its measured wealth, opened by all {members} members ({pct} of the chests measured so far).', {
@@ -241,7 +276,7 @@ function ladderHtml(g, levels, chests) {
   return tileHtml('wealth-ladder', esc(t('Wealth levels')), `<ol class="wealth-ladder">${steps}</ol>`, { span: 12 });
 }
 
-// ─── What climbing away takes ────────────────────────────────────────────
+// ─── What pushing past takes ─────────────────────────────────────────────
 
 function figureHtml(value, label, sub = '') {
   return `<div class="wealth-fig">
@@ -253,18 +288,20 @@ function figureHtml(value, label, sub = '') {
 
 function takesHtml(g, sources, days) {
   if (g.gainPerDay === null) return '';
-  const title = esc(t('What climbing away from {m} takes', { m: short(g.milestone) }));
+  const title = esc(t('What pushing past {m} takes', { m: short(g.milestone) }));
   if (!g.gapPerDay) {
     return tileHtml('wealth-takes', title, `<p class="wealth-takes-done"><span aria-hidden="true">✓</span> ${esc(t('The chests already add more than the decay above {m} takes.', { m: short(g.milestone) }))}</p>`, { span: 12 });
   }
   const p = g.points;
   const figures = [
     figureHtml(`+${short(g.gapPerDay)}`, t('more wealth a day')),
-    g.extraChestsPerDay !== null ? figureHtml(`+${fmt(g.extraChestsPerDay)}`, t('more chests a day'), t('now {n}', { n: fmt(g.chestsPerDay) })) : '',
+    g.extraChestsPerDay !== null
+      ? figureHtml(`+${fmt(g.extraChestsPerDay)}`, t('more chests a day'), tn(days, 'last {n} day: {now} a day', 'last {n} days: {now} a day', { n: days, now: fmt(g.chestsPerDay) }))
+      : '',
     p && p.neededPerMemberWeek !== null
-      ? figureHtml(fmt(p.neededPerMemberWeek), t('points per member a week'), p.weeklyGoal
-        ? t('now {now} · goal {goal}', { now: fmt(p.perMemberWeek), goal: fmt(p.weeklyGoal) })
-        : t('now {n}', { n: fmt(p.perMemberWeek) }))
+      ? figureHtml(fmt(p.neededPerMemberWeek), t('points needed per member a week'), p.weeklyGoal
+        ? tn(days, 'last {n} day: {now} · weekly goal {goal}', 'last {n} days: {now} · weekly goal {goal}', { n: days, now: fmt(p.perMemberWeek), goal: fmt(p.weeklyGoal) })
+        : tn(days, 'last {n} day: {now}', 'last {n} days: {now}', { n: days, now: fmt(p.perMemberWeek) }))
       : '',
   ].join('');
   const kinds = sources.filter((s) => s.value !== null && s.extraPerDay !== null).slice(0, KIND_CHIPS);
@@ -275,8 +312,8 @@ function takesHtml(g, sources, days) {
   )).join('');
   const lines = [];
   if (g.extraChestsPerDay !== null) {
-    lines.push(t('Climbing away takes {gap} more a day: about {chests} more chests a day at this week’s mix, each worth {per} with every member’s copy opened.', {
-      gap: short(g.gapPerDay), chests: fmt(g.extraChestsPerDay), per: short(g.perChestFound),
+    lines.push(t('Pushing past {m} takes {gap} more a day: about {chests} more chests a day at this week’s mix, each worth {per} with every member’s copy opened.', {
+      m: short(g.milestone), gap: short(g.gapPerDay), chests: fmt(g.extraChestsPerDay), per: short(g.perChestFound),
     }));
   }
   if (p && p.neededPerDay !== null) {
@@ -430,7 +467,7 @@ function sourcesHtml(sources, g, r) {
   view.page = Math.min(Math.max(1, view.page), pages);
   const first = (view.page - 1) * PAGE_SIZE;
   const top = Math.max(...sources.map((s) => s.share ?? 0), 0.0001);
-  const rows = sources.slice(first, first + PAGE_SIZE).map((s) => {
+  const rows = sortedSources(sources).slice(first, first + PAGE_SIZE).map((s) => {
     const kinds = s.measuredKinds < s.kinds ? t('{m} of its {k} chests measured', { m: s.measuredKinds, k: s.kinds }) : '';
     const name = tGame(s.source);
     return `<tr>
@@ -467,7 +504,13 @@ function sourcesHtml(sources, g, r) {
     hint: esc(hint),
     body: `<table class="table-responsive ui-table wealth-sources-table">
         <colgroup><col class="col-source"><col class="col-value"><col class="col-n"><col class="col-share"><col class="col-more"></colgroup>
-        <thead><tr><th>${t('Source')}</th><th class="num">${t('Wealth per opening')}</th><th class="num">${t('Chests')}</th><th class="num">${t('Share')}</th><th class="num">${t('More a day')}</th></tr></thead>
+        <thead><tr>
+          ${sortableThHtml({ key: 'source', labelHtml: esc(t('Source')), sortState: view.sort })}
+          ${sortableThHtml({ key: 'value', labelHtml: esc(t('Wealth per opening')), sortState: view.sort, className: 'num' })}
+          ${sortableThHtml({ key: 'count', labelHtml: esc(t('Chests')), sortState: view.sort, className: 'num' })}
+          ${sortableThHtml({ key: 'share', labelHtml: esc(t('Share')), sortState: view.sort, className: 'num' })}
+          ${sortableThHtml({ key: 'more', labelHtml: esc(t('More a day')), sortState: view.sort, className: 'num' })}
+        </tr></thead>
         <tbody>${rows}</tbody>
       </table>`,
     foot: `${pagination}<div class="ui-card-pad">${foldHtml({ key: 'clan-wealth-sources-how', title: esc(t('About these numbers')), inset: true, body: notesHtml(notes.map(esc)) })}</div>`,

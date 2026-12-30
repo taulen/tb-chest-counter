@@ -737,7 +737,7 @@ function shortWealth(n: number): string {
  * `wealth`, and the Copy box on My Clan → Wealth: the clan's wealth and where
  * it stands against its milestone (● held, ▲ climbing, ▼ sliding — the glyph
  * outside the words, so no wording can drop it), the chests' pace against what
- * climbing away takes, then the gap in chests, in chest points per member a
+ * pushing past the milestone takes, then the gap in chests, in chest points per member a
  * week and in chests of one source alone. One plain-text message; the lists'
  * lines go from the bottom when a chat's limit is smaller.
  */
@@ -752,13 +752,13 @@ export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: numb
       : `● ${tx.wealthHeld(shortWealth(g.milestone))}`;
   const head = [`${tx.wealthHead(shortWealth(g.wealth))} · ${state}`];
   if (g.gainPerDay === null) return [...head, tx.wealthNoPace].join('\n');
-  head.push(tx.wealthPace(shortWealth(g.gainPerDay), shortWealth(g.needPerDay), `${Math.round((g.gainPerDay / g.needPerDay) * 100)}%`));
+  head.push(tx.wealthPace(shortWealth(g.gainPerDay), shortWealth(g.needPerDay), `${Math.round((g.gainPerDay / g.needPerDay) * 100)}%`, shortWealth(g.milestone)));
   if (!g.gapPerDay) return [...head, tx.wealthDone(shortWealth(g.milestone))].join('\n');
   const lines: string[] = [];
-  if (g.extraChestsPerDay !== null) lines.push(tx.wealthGap(shortWealth(g.gapPerDay), num(Math.round(g.extraChestsPerDay))));
+  if (g.extraChestsPerDay !== null) lines.push(tx.wealthGap(shortWealth(g.gapPerDay), num(Math.round(g.extraChestsPerDay)), shortWealth(g.milestone)));
   const p = g.points;
   if (p && p.neededPerMemberWeek !== null && p.perMemberWeek !== null) {
-    lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null));
+    lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null, v.days));
   }
   const kinds = v.sources
     .filter((s) => s.value !== null && s.extraPerDay !== null)
