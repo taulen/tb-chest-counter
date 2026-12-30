@@ -306,7 +306,8 @@ function takesHtml(g, sources, days) {
   ].join('');
   const kinds = sources.filter((s) => s.value !== null && s.extraPerDay !== null).slice(0, KIND_CHIPS);
   const chips = kinds.map((s) => rewardChipHtml(
-    { name: tGame(s.source), iconUrl: chestIconUrl(s.topChest) },
+    // The chest's own icon on its quality grade's colour, as the game draws it.
+    { name: tGame(s.source), iconUrl: s.topChestIcon || chestIconUrl(s.topChest), quality: s.topChestQuality || 0 },
     `+${fmt(Math.ceil(s.extraPerDay))}`,
     { size: 60, sub: t('{n} each', { n: fmt(s.value) }), label: `${tGame(s.source)}: +${fmt(Math.ceil(s.extraPerDay))}`, cls: 'wealth-kind' },
   )).join('');

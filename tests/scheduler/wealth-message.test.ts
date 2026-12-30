@@ -18,7 +18,7 @@ const gauge: WealthGauge = {
   points: { perDay: 53_253, neededPerDay: 226_699, perMemberWeek: 4096, neededPerMemberWeek: 17_438, weeklyGoal: 12_000 },
   kinds: [],
 };
-const source = (s: string, value: number, extraPerDay: number) => ({ source: s, topChest: 'Orc Chest', value, count: 100, kinds: 1, measuredKinds: 1, share: 0.2, extraPerDay });
+const source = (s: string, value: number, extraPerDay: number) => ({ source: s, topChest: 'Orc Chest', topChestIcon: null, topChestQuality: 0, value, count: 100, kinds: 1, measuredKinds: 1, share: 0.2, extraPerDay });
 const view = (g: WealthGauge | null): ClanWealthView => ({
   levels: [], rewardChests: [], gauge: g, days: 7, measuredShare: 0.44, history: [],
   sources: [source('Level 25 Crypt', 428, 942.3), source('Level 20 Crypt', 169, 2385), source('Level 25 epic Crypt', 897, 450), source('Level 20 epic Crypt', 598, 674)],

@@ -15,6 +15,9 @@ const NOW = Date.parse('2026-12-30T21:00:00Z');
 const H = 3_600_000;
 
 const names = {
+  // The sources' chests as the game's items: Bone Chest of Level 25 Crypt is grade 6.
+  gifts: { 5512: { chest: 'Bone Chest', source: 'Level 25 Crypt' } },
+  items: { 5512: { kind: 1, quality: 6 } },
   clanWealth: [
     { from: 0, fasterFrom: 0, decayPerHour: 200, chests: 0 },
     { from: 3e7, fasterFrom: 30_010_000, decayPerHour: 200_000, chests: 3 },
@@ -74,7 +77,9 @@ describe('clanWealthView', () => {
     const v = await clanWealthView(1, names, 12000, NOW);
     expect(v.sources.map((s) => s.source)).toEqual(['Level 25 Crypt', 'Some Event']);
     // Its picture: the chest found most (6 Bone against 4 Fire).
-    expect(v.sources[0]).toMatchObject({ value: 428, count: 10, kinds: 2, measuredKinds: 1, share: 1, topChest: 'Bone Chest' });
+    expect(v.sources[0]).toMatchObject({ value: 428, count: 10, kinds: 2, measuredKinds: 1, share: 1, topChest: 'Bone Chest', topChestQuality: 6 });
+    // A chest the game's data doesn't list: no grade (the plain tile).
+    expect(v.sources[1]).toMatchObject({ topChestQuality: 0, topChestIcon: null });
     // The chart: one reading a game day.
     expect(v.history.map((d) => d.gameDate)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
     expect(v.history.every((d) => d.wealth === 299_990_000)).toBe(true);

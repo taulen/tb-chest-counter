@@ -83,10 +83,26 @@ async function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
     });
     const extra = new Map((gauge?.kinds ?? []).map((k) => [k.source, k.extraPerDay]));
     const sources = rows
-        .map((r) => ({ ...r, extraPerDay: extra.get(r.source) ?? null }))
+        .map((r) => ({ ...r, topChestIcon: null, topChestQuality: 0, extraPerDay: extra.get(r.source) ?? null }))
         .sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || b.count - a.count || a.source.localeCompare(b.source));
+    // Each source's chest as the game's item (names.gifts: id → chest + source),
+    // for its own icon and quality grade: a Level 25 Crypt chest is grade 6, a
+    // Level 20 one 5 — the colour the game draws its tile in.
+    const itemOf = new Map();
+    for (const [id, gift] of Object.entries(names?.gifts ?? {})) {
+        const key = `${gift.chest}\u0000${gift.source}`;
+        if (!itemOf.has(key))
+            itemOf.set(key, Number(id));
+    }
+    const chestItem = (s) => itemOf.get(`${s.topChest}\u0000${s.source}`) ?? null;
     const rewardIds = [...new Set(levels.flatMap((l) => l.items ?? []))];
-    const icons = await (0, item_icons_js_1.itemIconUrls)(rewardIds).catch(() => new Map());
+    const sourceIds = sources.map(chestItem).filter((id) => id !== null);
+    const icons = await (0, item_icons_js_1.itemIconUrls)([...rewardIds, ...sourceIds]).catch(() => new Map());
+    for (const s of sources) {
+        const id = chestItem(s);
+        s.topChestIcon = id !== null ? icons.get(id) ?? null : null;
+        s.topChestQuality = id !== null ? names?.items?.[String(id)]?.quality ?? 0 : 0;
+    }
     const history = (0, game_clan_repo_js_1.getDailyClanStats)(clanId, new Date(now - HISTORY_DAYS * DAY_MS).toISOString().slice(0, 10))
         .filter((d) => d.wealth !== null)
         .map((d) => ({ gameDate: d.gameDate, wealth: d.wealth }));
