@@ -80,8 +80,13 @@ const CLAIM_CHESTS_MAX = 100;
 /** Wealth measurements wanted per chest type and clan within WEALTH_PROBE_DAYS. */
 const WEALTH_PROBE_SAMPLES = 8;
 const WEALTH_PROBE_DAYS = 30;
-/** Most claim requests measured in one scan (each costs one clan-stats read, 25). */
-const WEALTH_PROBE_MAX = 20;
+/**
+ * Most claim requests measured in one scan (each costs one clan-stats read,
+ * 25, ~350 ms back to back: 60 is ~20 s at most). 20 until Dec 30 2026: clan
+ * 5's ~150 chest types took ~8 scans for a first reading each; 25 is a light
+ * read the game's own client sends whenever the clan window opens.
+ */
+const WEALTH_PROBE_MAX = 60;
 /** Sender name used when the game gave us neither a member link nor a name. */
 const UNKNOWN_SENDER = '[Unknown]';
 /** Ledger items already reported as untracked in this process (one System note each). */

@@ -119,7 +119,7 @@ daily gain it hovers on).
 
 The server recounts on every read, so the scan measures what one opening adds:
 a few Gifts-tab requests a scan (`pickWealthProbes`, until each chest type has
-8 per clan in 30 days, at most 20 a scan) get message 25 read right before and
+8 per clan in 30 days, at most 60 a scan, the least-measured type first) get message 25 read right before and
 right after, back to back — `game_claims.wealth_before` / `wealth_after` /
 `wealth_ms` (v166). A reading is the value × `batch_size`, minus **one
 whole second of decay when the second ticked over between the reads** (the
