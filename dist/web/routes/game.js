@@ -33,6 +33,9 @@ const index_js_2 = require("../../game-art/index.js");
 const selection_js_1 = require("../../game-art/selection.js");
 const clan_logo_js_1 = require("../../game-art/clan-logo.js");
 const clan_buildings_view_js_1 = require("../../data/clan-buildings-view.js");
+const clan_wealth_view_js_1 = require("../../data/clan-wealth-view.js");
+const clan_repo_js_1 = require("../../data/repositories/clan-repo.js");
+const leaderboard_handler_js_1 = require("./leaderboard-handler.js");
 const clan_announcement_repo_js_1 = require("../../data/repositories/clan-announcement-repo.js");
 const translate_js_1 = require("../../external/translate.js");
 const item_icons_js_1 = require("../../game-art/item-icons.js");
@@ -691,6 +694,17 @@ function createGameRouter() {
         const clanId = req.clanId;
         const names = await (0, static_data_js_1.loadGameNames)().catch(() => null);
         res.json(await (0, clan_buildings_view_js_1.clanBuildingsView)(clanId, names));
+    });
+    /**
+     * The clan's wealth against the game's levels (T37): where it stands, its
+     * pace over the last week, what climbing away from its milestone takes in
+     * chests and in points, and what each source's chests add (measured by the
+     * scanner's claims, v166). My Clan → Wealth; data/clan-wealth-view.ts.
+     */
+    router.get('/clan/wealth', async (req, res) => {
+        const clanId = req.clanId;
+        const names = await (0, static_data_js_1.loadGameNames)().catch(() => null);
+        res.json((0, clan_wealth_view_js_1.clanWealthView)(clanId, names, (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)((0, clan_repo_js_1.getClanById)(clanId))));
     });
     /**
      * The clan's announcements, read from the scanner account's own journal

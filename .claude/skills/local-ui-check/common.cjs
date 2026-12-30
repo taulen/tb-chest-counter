@@ -17,6 +17,7 @@ const PAGES = {
   clanroster: '/#clan/roster',
   clanannouncements: '/#clan/announcements',
   clanbuildings: '/#clan/buildings',
+  clanwealth: '/#clan/wealth', // research/tools/seed-local-wealth.cjs gives it a week of chests and readings
   members: '/#members',
   chats: '/#chats',
   might: '/#might',

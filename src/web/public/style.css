@@ -12019,6 +12019,22 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .clan-history-table col.col-members { width: 110px; }
 .clan-history-table col.col-rank { width: 140px; }
 
+/* My Clan → Wealth (pages/clan-wealth.js): the pace against what climbing
+   away from the milestone takes, the sources' chests, the game's levels. */
+.wealth-gauge { display: grid; gap: 8px; margin: 4px 0 12px; }
+.wealth-bar .ui-bar-fill { background: var(--accent-gold); }
+.wealth-gauge-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.wealth-partial { margin-left: 2px; color: var(--text-secondary); }
+.wealth-sources-table,
+.wealth-levels-table { table-layout: fixed; }
+.wealth-sources-table col.col-value { width: 170px; }
+.wealth-sources-table col.col-n { width: 100px; }
+.wealth-sources-table col.col-share { width: 90px; }
+.wealth-sources-table col.col-more { width: 120px; }
+.wealth-levels-table col.col-n { width: 150px; }
+/* The row, not its cells: a phone's compact row is one box. */
+.wealth-levels-table tr.is-own { background: var(--accent-gold-bg); }
+
 /* My Clan → Buildings (pages/clan-buildings.js): the Capital and Altar as
    tiles, production buildings and Forts as table cards, the game's
    production modes folded under them. */
@@ -12116,7 +12132,9 @@ table.cb-altar-table { min-width: 0; }
   .clan-treasury-table col.col-change,
   .clan-history-table col.col-date,
   .clan-history-table col.col-members,
-  .clan-history-table col.col-rank { width: auto; }
+  .clan-history-table col.col-rank,
+  .wealth-sources-table col,
+  .wealth-levels-table col { width: auto; }
 }
 
 /* ── Chats (pages/chats.js) ────────────────────────────────────────────────

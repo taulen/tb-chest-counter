@@ -79,6 +79,7 @@ const crypts_js_1 = require("./crypts.js");
 const troop_effects_js_1 = require("./troop-effects.js");
 const battle_data_js_1 = require("./battle-data.js");
 const clan_buildings_js_1 = require("./clan-buildings.js");
+const clan_wealth_js_1 = require("./clan-wealth.js");
 const name_spelling_js_1 = require("./name-spelling.js");
 const log_buffer_js_1 = require("../utils/log-buffer.js");
 const game_texts_js_1 = require("./game-texts.js");
@@ -236,6 +237,8 @@ const NEEDED_TABLES = [
     // Crypts (CryptStatic) and the gems' and enchantments' effects (crypts.ts).
     crypts_js_1.TABLE_CRYPTS,
     crypts_js_1.TABLE_INSERT_EFFECTS,
+    // Clan wealth's levels and decay (clan-wealth.ts).
+    clan_wealth_js_1.TABLE_CLAN_WEALTH,
 ];
 /** Item kinds (T8 f1) whose f8 is a duration in seconds: Speedup, Clan Speedup. */
 exports.SPEEDUP_ITEM_KINDS = new Set([3, 11]);
@@ -277,10 +280,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * recommends only the levels a player can explore; 30: buildings — the city
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
  * a member's "Right now" and Tools → Costs' research in progress; 31:
- * buildingIcons — each building's picture by level, for "Right now"); a
+ * buildingIcons — each building's picture by level, for "Right now"; 32:
+ * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth); a
  * cached file with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 31;
+exports.NAMES_FORMAT = 32;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',
@@ -740,6 +744,7 @@ function buildNames(version, strings, vectors, tables, en) {
         buildings,
         buildingIcons,
         factory: buildFactory(tables.get(exports.TABLE_TRAINING), rows(exports.TABLE_TECHS), units, equipment),
+        clanWealth: (0, clan_wealth_js_1.buildClanWealthLevels)(tables.get(clan_wealth_js_1.TABLE_CLAN_WEALTH)),
     };
 }
 /**
@@ -880,7 +885,7 @@ function nameTexts(version, strings, vectors, tables, lookup) {
 }
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t) {
-    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, cityStats, clanBuildings, ...rest } = t.names;
+    const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, clanWealth: _cw, cityStats, clanBuildings, ...rest } = t.names;
     // cityStats' tens of thousands of effects are numbers: only its labels are text.
     // The clan buildings' text is their names and the garrison units'; the rest is numbers.
     return {

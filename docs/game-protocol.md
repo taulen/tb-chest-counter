@@ -89,7 +89,8 @@ HeroExp, CaptainExp, Exp, Techs, Buffs, BuffsWithDuration, RatingContribution,
 Customizations, Rarity, Contracts]`. `rewards` is field 0; field 12,
 RatingContribution, is kept in `game_claims.rating_contribution` (v165, Dec 30
 2026; NULL before). It is **not** the wealth a chest adds: 0 for every chest of
-the first scans (crypt, Bank, Seasonal store, both clans).
+the first scans (crypt, Bank, Seasonal store, both clans) — the same field
+name is the Might a level adds in LevelStatic and StarSegmentStatic.
 
 **Clan wealth** is `ClanChestRating` in the client. T37 =
 `ClanChestRatingLevelStatic` `[levelStorage, speed, storageToSlowdown,
@@ -104,13 +105,55 @@ message 25 key 7), 38 `last_bump` (the speed threshold in force, e.g.
 `reward_ts`. **What a chest adds is on the game's server only**: no item,
 crypt, atom, payment, reward or config field carries it, and the client has
 no code that computes it (Dec 30 2026, checked by the IL2CPP class and method
-names). The server recounts on every read, so the scan measures it: a few
-Gifts-tab requests a scan (`pickWealthProbes`, until each chest type has 8
-per clan in 30 days, at most 20 a scan) get message 25 read right before and
+names). Nor is it a player's: the player's own ratings (24
+GET_MY_RATING_VALUES → `[MyRatings, ClanRatings]`) hold might, gold, valor,
+conquest and crypt damage (keys 1–5) but no wealth — only ClanRatings has key
+7 — and the kingdom's player ranking by wealth (22 GET_USER_RATING `[7,
+100]`) is empty (probed Dec 30 2026, one scan; not read any more).
+
+**Every member gets a copy of every chest** a clanmate collects, and **each
+copy opened adds the chest's wealth**: the scanner's own openings are one
+member's share, and a clan's pace is Σ value × count × the members who open
+them (the user, Dec 30 2026; clan 2's chests × 91 members ≈ 11.7M a day, the
+daily gain it hovers on).
+
+The server recounts on every read, so the scan measures what one opening adds:
+a few Gifts-tab requests a scan (`pickWealthProbes`, until each chest type has
+8 per clan in 30 days, at most 20 a scan) get message 25 read right before and
 right after, back to back — `game_claims.wealth_before` / `wealth_after` /
-`wealth_ms` (v166). Points per chest = (after − before + decay over
-`wealth_ms`) / `batch_size`; another member opening a chest in the same
-second is the only noise.
+`wealth_ms` (v166). A reading is the value × `batch_size`, minus **one
+whole second of decay when the second ticked over between the reads** (the
+game takes decay a second at a time: 56 under 300,010,000, 556 above it, 5,556
+at 3B), plus whatever another member opened in the same ~350 ms (+28 four
+times; +72,728 once). `chestWealthValues` ([clan-wealth.ts](../src/game-protocol/clan-wealth.ts))
+takes the value most readings agree on, a lone reading its source's agreed
+value. Measured (both clans, Dec 30 2026), every chest of a source the same:
+
+| Crypt | Common | Rare | Epic |
+|---|---|---|---|
+| Level 5 | 14 | | |
+| Level 10 | 35 | | |
+| Level 15 | 74 | | 310 |
+| Level 20 | 169 | 320 | 598 |
+| Level 25 | 428 | 627 | 897 |
+| Level 30 | | 1,351 | 1,187 |
+
+Citadels: Level 10 20, Level 20 38. Arena (Gladiator's Chest) 368, Epic Undead
+squad 3,143, Runic squad 40–44 804, Seasonal store Forest Chest 420; a Chest
+of Wealth adds 0. A third-party crypt table (ldshop.gg) is close but not exact
+(L15 75, L20 167, epic L15 75).
+
+**A clan held at a milestone shows its pace only in its chests.** Every push
+past the faster-decay line burns back at that decay within seconds, so the
+clan reads at the line whatever it gains: the readings can't tell 10M a day
+from 40M. My Clan → Wealth (`/api/game/clan/wealth`,
+[clan-wealth-view.ts](../src/data/clan-wealth-view.ts)) so takes the pace from
+the last week's chests (each at its measured value; a kind not measured yet at
+its source's mean, a source with none at the overall mean) × the members, and
+uses the readings only for where the clan is and, away from a milestone, for
+climbing or sliding (the decay there is known). Climbing away from a milestone
+takes more than 24 hours of the decay above it a day (48M at 300M, 480M at 3B).
+T37 comes from names.json `clanWealth` (NAMES_FORMAT 32).
 
 What an item is worth comes from T8 (names.json `items`, NAMES_FORMAT 10; see
 GameItem in [static-data.ts](../src/game-protocol/static-data.ts)): f1 kind,

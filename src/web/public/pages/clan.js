@@ -15,7 +15,9 @@
 //           recent level-ups. Rankings: the game's "Clan ranking by Kingdom" —
 //           five categories, the top 100 with logos, this clan highlighted
 //           (pinned under the list when outside it), its rank by day; loaded
-//           when the tab opens (/api/game/clan/rankings). Treasury: the
+//           when the tab opens (/api/game/clan/rankings). Wealth: the
+//           milestone the clan sits at, its pace and what climbing away
+//           takes (pages/clan-wealth.js). Treasury: the
 //           capital's stock per item, each with its own game icon. Buildings:
 //           the Clan Capital, Forts, production buildings and Altar
 //           (pages/clan-buildings.js). Resources:
@@ -45,6 +47,7 @@ import { renderTriumphal } from './triumphal.js';
 import { mountRoster, rosterPanelHtml } from './clan-roster.js';
 import { announcementsPanelHtml, latestAnnouncementHtml, mountAnnouncements } from './clan-announcements.js';
 import { buildingsPanelHtml, mountBuildings, resetBuildings } from './clan-buildings.js';
+import { wealthPanelHtml, mountWealth, resetWealth } from './clan-wealth.js';
 import { renderResourcesOverview } from './resources-overview.js';
 import { renderResourcesTotals } from './resources-totals.js';
 import { renderResourcesAdmin } from './resources.js';
@@ -66,6 +69,7 @@ const CLAN_TABS = [
   { key: 'research', label: () => t('Research') },
   { key: 'announcements', label: () => t('Announcements') },
   { key: 'rankings', label: () => t('Rankings') },
+  { key: 'wealth', label: () => t('Wealth') },
   { key: 'buildings', label: () => t('Buildings') },
   { key: 'treasury', label: () => t('Treasury') },
   { key: 'resources', label: () => t('Resources') },
@@ -144,6 +148,7 @@ async function mountPanel(content, key) {
   if (key === 'rankings' && clanData) await mountRankings(content, clanData);
   else if (key === 'roster') await mountRoster(content);
   else if (key === 'buildings') await mountBuildings(content);
+  else if (key === 'wealth') await mountWealth(content);
   else if (key === 'announcements') await mountAnnouncements(content);
   else if (key === 'triumphal') await mountTriumphal(content);
   else if (key === 'resources') await mountResources(content);
@@ -199,6 +204,7 @@ function noteTile(text) {
 export async function renderClan(content) {
   rankingsPromise = null;
   resetBuildings();
+  resetWealth();
   clanData = null;
   content.innerHTML = `<div class="ui-tile span-12 clan-note"><p class="ui-sub">${t('Loading…')}</p></div>`;
   let data;
@@ -257,6 +263,7 @@ export async function renderClan(content) {
       ${panel('research', researchHtml(clanTrees, levels, data.techs))}
       ${panel('announcements', announcementsPanelHtml())}
       ${panel('rankings', '<div data-clan-rankings></div>')}
+      ${panel('wealth', wealthPanelHtml())}
       ${panel('buildings', buildingsPanelHtml())}
       ${panel('treasury', treasuryHtml(data.treasury))}
       ${panel('resources', ownDataBoxHtml('resources'))}
@@ -353,7 +360,8 @@ function statsHtml(data) {
     }),
     statTileHtml({ label: t('Might'), value: compact(s.might), title: fmt(s.might), sub: delta('might', compact) }),
   ];
-  if (s.wealth !== null) tiles.push(statTileHtml({ label: t('Wealth points'), value: compact(s.wealth), title: fmt(s.wealth), sub: delta('wealth', compact) }));
+  // Wealth opens its own tab: the milestone, the pace and what climbing takes.
+  if (s.wealth !== null) tiles.push(statTileHtml({ label: t('Wealth points'), value: compact(s.wealth), title: fmt(s.wealth), sub: delta('wealth', compact), href: '#clan/wealth' }));
   if (s.helpPoints !== null) tiles.push(statTileHtml({ label: t('Help points'), value: compact(s.helpPoints), title: fmt(s.helpPoints), sub: delta('helpPoints', compact) }));
   if (s.wealthRank !== null) {
     // A rank opens that ranking on the Rankings tab.

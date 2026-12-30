@@ -1,0 +1,122 @@
+/**
+ * My Clan → Wealth (/api/game/clan/wealth): where the clan's wealth stands
+ * against the game's levels (names.json clanWealth, T37), its pace over the
+ * last week, what climbing away from its milestone takes, and what each
+ * source's chests add — measured by the scanner's own claims (v166) and
+ * multiplied by the members who open them. Pure maths in
+ * game-protocol/clan-wealth.ts; this only reads and assembles.
+ */
+import type { GameNames } from '../game-protocol/static-data.js';
+import { chestWealthValues, wealthGauge, type WealthGauge, type WealthLevel } from '../game-protocol/clan-wealth.js';
+import { chestKindCounts, wealthClaims, wealthReadings } from './repositories/clan-wealth-repo.js';
+import { getLatestClanStats } from './repositories/game-clan-repo.js';
+
+/** The pace is the last week's: a clan's chests swing by weekday and event. */
+export const WEALTH_PACE_DAYS = 7;
+/** Measured claims older than this are not used (a patch may change a chest's value). */
+const SAMPLE_DAYS = 60;
+const DAY_MS = 86_400_000;
+
+export interface WealthSourceRow {
+  source: string;
+  /** Wealth one opening adds: the measured chests' mean, weighted by how many were found. Null until one is measured. */
+  value: number | null;
+  /** Chests of the source found in the window. */
+  count: number;
+  /** Chest kinds of it found, and how many of them are measured. */
+  kinds: number;
+  measuredKinds: number;
+  /** Its part of the window's measured wealth. */
+  share: number | null;
+  /** More of it a day, each opened by every member, to climb away. */
+  extraPerDay: number | null;
+}
+
+export interface ClanWealthView {
+  levels: WealthLevel[];
+  gauge: WealthGauge | null;
+  days: number;
+  sources: WealthSourceRow[];
+  /** The window's chests whose wealth is measured, as a share of all of them. */
+  measuredShare: number | null;
+}
+
+export function clanWealthView(clanId: number, names: GameNames | null, weeklyGoal: number | null, now = Date.now()): ClanWealthView {
+  const levels = names?.clanWealth ?? [];
+  const days = WEALTH_PACE_DAYS;
+  const from = now - days * DAY_MS;
+  const values = chestWealthValues(
+    wealthClaims(new Date(now - SAMPLE_DAYS * DAY_MS).toISOString()).map((c) => ({
+      key: `${c.chest}\u0000${c.source}`, group: c.source, batch: c.batch, before: c.before, after: c.after,
+    })),
+    levels,
+  );
+
+  const bySource = new Map<string, { count: number; kinds: number; measuredKinds: number; measured: number; wealth: number }>();
+  let chestsFound = 0;
+  let measuredChests = 0;
+  let points = 0;
+  const kinds = chestKindCounts(clanId, from, now).map((k) => ({ ...k, v: values.get(`${k.chest}\u0000${k.source}`) }));
+  // The Chests of Wealth (the level's reward) add nothing and are no chests
+  // members found: a source whose measured chests all add 0 is left out
+  // whole, its kinds not measured yet too.
+  const noWealth = new Set(kinds.filter((k) => k.v).map((k) => k.source));
+  for (const k of kinds) if (k.v && k.v.value > 0) noWealth.delete(k.source);
+  for (const k of kinds) {
+    const v = k.v;
+    if (noWealth.has(k.source) || (v && v.value === 0)) continue;
+    chestsFound += k.count;
+    points += k.points;
+    const s = bySource.get(k.source) ?? { count: 0, kinds: 0, measuredKinds: 0, measured: 0, wealth: 0 };
+    s.count += k.count;
+    s.kinds++;
+    if (v) {
+      s.measuredKinds++;
+      s.measured += k.count;
+      s.wealth += v.value * k.count;
+      measuredChests += k.count;
+    }
+    bySource.set(k.source, s);
+  }
+  // Each source's wealth: all its chests at its measured chests' mean; a
+  // source with none measured yet at every measured chest's mean.
+  const measuredWealth = [...bySource.values()].reduce((n, s) => n + s.wealth, 0);
+  const meanValue = measuredChests ? measuredWealth / measuredChests : 0;
+  const wealthOf = (s: { count: number; measured: number; wealth: number }): number => (s.measured ? (s.wealth / s.measured) * s.count : 0);
+  const totalWealth = [...bySource.values()].reduce((n, s) => n + wealthOf(s), 0);
+  const openingWealth = [...bySource.values()].reduce((n, s) => n + (s.measured ? wealthOf(s) : meanValue * s.count), 0);
+  const rows = [...bySource].map(([source, s]) => ({
+    source,
+    value: s.measured ? Math.round(s.wealth / s.measured) : null,
+    count: s.count,
+    kinds: s.kinds,
+    measuredKinds: s.measuredKinds,
+    share: s.measured && totalWealth ? wealthOf(s) / totalWealth : null,
+  }));
+
+  const stats = getLatestClanStats(clanId);
+  const gauge = wealthGauge({
+    levels,
+    // The last two days: where the clan is and its change over the last one.
+    readings: wealthReadings(clanId, new Date(now - 2 * DAY_MS).toISOString()),
+    now,
+    days,
+    members: stats?.members ?? null,
+    chestsFound,
+    openingWealth,
+    points,
+    weeklyGoal,
+    kinds: rows.filter((r) => r.value !== null).map((r) => ({ source: r.source, value: r.value!, count: r.count })),
+  });
+  const extra = new Map((gauge?.kinds ?? []).map((k) => [k.source, k.extraPerDay]));
+  const sources: WealthSourceRow[] = rows
+    .map((r) => ({ ...r, extraPerDay: extra.get(r.source) ?? null }))
+    .sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || b.count - a.count || a.source.localeCompare(b.source));
+  return {
+    levels,
+    gauge,
+    days,
+    sources,
+    measuredShare: chestsFound ? measuredChests / chestsFound : null,
+  };
+}

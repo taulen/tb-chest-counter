@@ -43,6 +43,7 @@ import { buildCrypts, TABLE_CRYPTS, TABLE_INSERT_EFFECTS, type GameCrypts } from
 import { TROOP_EFFECTS_FILE, buildTroopEffects } from './troop-effects.js';
 import { BATTLE_DATA_FILE, battleUnitNames, buildBattleData, scoreItemIds, type BattleData } from './battle-data.js';
 import { TABLE_CLAN_ALTARS, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_MINES, buildClanBuildings, type GameClanBuildings } from './clan-buildings.js';
+import { TABLE_CLAN_WEALTH, buildClanWealthLevels, type WealthLevel } from './clan-wealth.js';
 import { readNameSpelling, type NameSpelling } from './name-spelling.js';
 import { resolveEntries } from '../utils/log-buffer.js';
 import {
@@ -196,6 +197,8 @@ const NEEDED_TABLES = [
   TABLE_CLAN_MINES, TABLE_CLAN_ALTAR_BY_LEVEL, TABLE_CLAN_ALTARS,
   // Crypts (CryptStatic) and the gems' and enchantments' effects (crypts.ts).
   TABLE_CRYPTS, TABLE_INSERT_EFFECTS,
+  // Clan wealth's levels and decay (clan-wealth.ts).
+  TABLE_CLAN_WEALTH,
 ];
 
 /**
@@ -283,6 +286,8 @@ export interface GameNames {
   buildingIcons?: Record<string, Array<{ from: number; icon: string }>>;
   /** What a city's queue entry makes (city field 11), by T12 Factory row: a research level, a troop, a forge item. Format 30+. */
   factory?: GameFactory;
+  /** Clan wealth's levels (T37): thresholds, decay an hour, Chests of Wealth — clan-wealth.ts. Format 32+. */
+  clanWealth?: WealthLevel[];
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
   format?: number;
   /**
@@ -567,10 +572,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * recommends only the levels a player can explore; 30: buildings — the city
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
  * a member's "Right now" and Tools → Costs' research in progress; 31:
- * buildingIcons — each building's picture by level, for "Right now"); a
+ * buildingIcons — each building's picture by level, for "Right now"; 32:
+ * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth); a
  * cached file with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 31;
+export const NAMES_FORMAT = 32;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {
@@ -1029,6 +1035,7 @@ export function buildNames(
     buildings,
     buildingIcons,
     factory: buildFactory(tables.get(TABLE_TRAINING), rows(TABLE_TECHS), units, equipment),
+    clanWealth: buildClanWealthLevels(tables.get(TABLE_CLAN_WEALTH)),
   };
 }
 
@@ -1169,7 +1176,7 @@ export function nameTexts(
 
 /** A build's texts without the fields that are not text (version, build time, numbers-only tables). */
 function textParts(t: ReturnType<typeof nameTexts>): unknown {
-  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, cityStats, clanBuildings, ...rest } = t.names;
+  const { version: _v, builtAt: _b, format: _f, heroLevels: _h, items: _i, speeds: _s, crypts: _c, nameSpelling: _n, factory: _fa, buildingIcons: _bi, clanWealth: _cw, cityStats, clanBuildings, ...rest } = t.names;
   // cityStats' tens of thousands of effects are numbers: only its labels are text.
   // The clan buildings' text is their names and the garrison units'; the rest is numbers.
   return {
