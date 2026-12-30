@@ -31,6 +31,8 @@ export interface WealthLevel {
   decayPerHour: number;
   /** Chests of Wealth the level's reward holds. */
   chests: number;
+  /** Their item ids (T8), lowest first: each level adds the next (200300 Common … 200305). */
+  items: number[];
 }
 
 const num = (v: Wire | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -44,12 +46,13 @@ export function buildClanWealthLevels(table: Record<string, Wire> | undefined): 
     const speed = num(row[1]);
     if (from === null || speed === null) continue;
     const reward = Array.isArray(row[4]) ? row[4] : [];
-    const items = reward[0] && typeof reward[0] === 'object' && !Array.isArray(reward[0]) ? Object.values(reward[0] as Record<string, Wire>) : [];
+    const items = reward[0] && typeof reward[0] === 'object' && !Array.isArray(reward[0]) ? (reward[0] as Record<string, Wire>) : {};
     out.push({
       from,
       fasterFrom: num(row[3]) ?? from,
       decayPerHour: Math.round((speed * 3600) / 1e6),
-      chests: items.reduce<number>((n, c) => n + (num(c) ?? 0), 0),
+      chests: Object.values(items).reduce<number>((n, c) => n + (num(c) ?? 0), 0),
+      items: Object.keys(items).map(Number).filter(Number.isInteger).sort((a, b) => a - b),
     });
   }
   return out.sort((a, b) => a.from - b.from);

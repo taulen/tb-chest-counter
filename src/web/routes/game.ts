@@ -64,6 +64,9 @@ import { clanBuildingsView } from '../../data/clan-buildings-view.js';
 import { clanWealthView } from '../../data/clan-wealth-view.js';
 import { getClanById } from '../../data/repositories/clan-repo.js';
 import { resolveWeeklyGoalPoints } from './leaderboard-handler.js';
+import { wealthChatText } from '../../scheduler/chat-commands.js';
+import { getChatCommandSettings } from '../../data/repositories/chat-command-repo.js';
+import { isValidLanguage } from '../../data/repositories/user-repo.js';
 import { getAnnouncementText, listAnnouncements } from '../../data/repositories/clan-announcement-repo.js';
 import { SITE_LANGUAGES, TranslateUnavailableError, translateChatLine } from '../../external/translate.js';
 import { itemIconUrls } from '../../game-art/item-icons.js';
@@ -747,7 +750,16 @@ export function createGameRouter(): Router {
   router.get('/clan/wealth', async (req, res) => {
     const clanId = req.clanId!;
     const names = await loadGameNames().catch(() => null);
-    res.json(clanWealthView(clanId, names, resolveWeeklyGoalPoints(getClanById(clanId))));
+    const view = await clanWealthView(clanId, names, resolveWeeklyGoalPoints(getClanById(clanId)));
+    // The Copy box: `wealth`'s reply in the viewer's language, ready for the
+    // game's chat; and whether members can ask the scanner account for it.
+    const lang = isValidLanguage(req.query.lang) ? req.query.lang : 'en';
+    const commands = getChatCommandSettings(clanId);
+    res.json({
+      ...view,
+      chatText: wealthChatText(view, lang),
+      chatCommand: commands.enabled && !commands.disabledCommands.includes('wealth'),
+    });
   });
 
   /**

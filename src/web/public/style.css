@@ -12019,21 +12019,161 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .clan-history-table col.col-members { width: 110px; }
 .clan-history-table col.col-rank { width: 140px; }
 
-/* My Clan → Wealth (pages/clan-wealth.js): the pace against what climbing
-   away from the milestone takes, the sources' chests, the game's levels. */
-.wealth-gauge { display: grid; gap: 8px; margin: 4px 0 12px; }
-.wealth-bar .ui-bar-fill { background: var(--accent-gold); }
-.wealth-gauge-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+/* My Clan → Wealth (pages/clan-wealth.js), read at a glance: the hero (the
+   level's Chest of Wealth, the wealth, its state, the pace bar), the levels as
+   a ladder of chests, what climbing away takes as three figures and chest
+   chips, the Copy box, the month's chart and the sources with their chests.
+   Explanations sit in closed folds. Theme tokens only. */
+.wealth-hero-top { display: flex; align-items: center; gap: 18px; }
+.wealth-hero-main { display: grid; gap: 4px; min-width: 0; }
+.wealth-hero-value {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+.wealth-hero-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.wealth-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-gold-border);
+  background: var(--accent-gold-bg);
+  color: var(--accent-gold);
+  font-size: 13px;
+  font-weight: 700;
+}
+.wealth-state.is-climbing { border-color: var(--accent-green); background: var(--accent-green-bg); color: var(--accent-green); }
+.wealth-state.is-sliding { border-color: var(--accent-amber-border); background: var(--accent-amber-bg); color: var(--accent-amber-text); }
+.wealth-state-when { font-size: 13px; color: var(--text-secondary); }
+.wealth-pace { display: grid; gap: 8px; margin-top: 18px; }
+.wealth-pace-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.wealth-pace-head strong,
+.wealth-pace-pct strong { color: var(--text-primary); font-size: 16px; }
+.wealth-pace-pct { font-size: 13px; color: var(--text-secondary); }
+.wealth-bar { height: 14px; }
+.wealth-bar .ui-bar-fill {
+  background: linear-gradient(90deg, var(--accent-gold-dim), var(--accent-gold));
+}
+.wealth-bar .ui-bar-fill.band-ok { background: var(--accent-green); }
+.wealth-hero .ui-fold { margin-top: 14px; }
+
+/* The ladder: one step per level, its Chest of Wealth over its threshold and
+   decay; reached steps lit, the clan's step ringed, the next one marked.
+   Scrolls sideways on a phone. */
+.wealth-ladder {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 2px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(96px, 1fr));
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.wealth-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  text-align: center;
+}
+.wealth-step.is-future { opacity: 0.5; }
+.wealth-step.is-future .game-item { filter: grayscale(0.7); }
+.wealth-step.is-past { border-color: var(--accent-gold-border); }
+.wealth-step.is-here {
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-bg-strong);
+  box-shadow: 0 0 0 1px var(--accent-gold) inset;
+}
+.wealth-step.is-next { border-style: dashed; border-color: var(--accent-gold-border); }
+.wealth-step-from { font-size: 17px; font-weight: 800; color: var(--text-primary); }
+.wealth-step-decay { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.wealth-step-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  color: var(--text-on-gold);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* What climbing away takes: three big figures, then chests of one source. */
+.wealth-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.wealth-fig {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  min-width: 0;
+}
+.wealth-fig-n { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--accent-gold); }
+.wealth-fig-label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.wealth-fig-sub { font-size: 12px; color: var(--text-secondary); }
+.wealth-kinds-head { margin: 18px 0 10px; }
+.wealth-kinds { display: flex; flex-wrap: wrap; gap: 14px 18px; }
+.wealth-kind { width: 112px; }
+.wealth-takes-done { margin: 0; font-weight: 600; color: var(--accent-green); }
+.wealth-figures ~ .ui-fold { margin-top: 14px; }
+
+/* For the game chat: the reply as plain text, and Copy. */
+.wealth-copy-text {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wealth-copy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+
+.wealth-chart { height: 280px; }
+
 .wealth-partial { margin-left: 2px; color: var(--text-secondary); }
-.wealth-sources-table,
-.wealth-levels-table { table-layout: fixed; }
+.wealth-sources-table { table-layout: fixed; }
 .wealth-sources-table col.col-value { width: 170px; }
 .wealth-sources-table col.col-n { width: 100px; }
-.wealth-sources-table col.col-share { width: 90px; }
+.wealth-sources-table col.col-share { width: 130px; }
 .wealth-sources-table col.col-more { width: 120px; }
-.wealth-levels-table col.col-n { width: 150px; }
-/* The row, not its cells: a phone's compact row is one box. */
-.wealth-levels-table tr.is-own { background: var(--accent-gold-bg); }
+/* Share as a short bar beside its figure, scaled to the biggest source. */
+.wealth-share { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.wealth-share-bar {
+  flex: none;
+  width: 48px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent-gold) var(--w), var(--bg-input) var(--w));
+}
 
 /* My Clan → Buildings (pages/clan-buildings.js): the Capital and Altar as
    tiles, production buildings and Forts as table cards, the game's
@@ -12133,8 +12273,15 @@ table.cb-altar-table { min-width: 0; }
   .clan-history-table col.col-date,
   .clan-history-table col.col-members,
   .clan-history-table col.col-rank,
-  .wealth-sources-table col,
-  .wealth-levels-table col { width: auto; }
+  .wealth-sources-table col { width: auto; }
+  .wealth-hero-value { font-size: 32px; }
+  .wealth-figures { grid-template-columns: 1fr; }
+  .wealth-fig { grid-template-columns: auto 1fr; align-items: baseline; column-gap: 10px; }
+  .wealth-fig-n { grid-row: span 2; font-size: 24px; }
+  .wealth-ladder { grid-template-columns: repeat(6, 92px); }
+  .wealth-kinds { gap: 12px; }
+  .wealth-kind { width: calc(50% - 6px); }
+  .wealth-chart { height: 220px; }
 }
 
 /* ── Chats (pages/chats.js) ────────────────────────────────────────────────

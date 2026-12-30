@@ -70,10 +70,14 @@ describe('clanWealthView', () => {
   beforeEach(() => { ({ cleanup } = makeTestDb()); seed(); });
   afterEach(() => cleanup());
 
-  it('values each source, leaves the Chests of Wealth out and paces the week’s chests by the members', () => {
-    const v = clanWealthView(1, names, 12000, NOW);
+  it('values each source, leaves the Chests of Wealth out and paces the week’s chests by the members', async () => {
+    const v = await clanWealthView(1, names, 12000, NOW);
     expect(v.sources.map((s) => s.source)).toEqual(['Level 25 Crypt', 'Some Event']);
-    expect(v.sources[0]).toMatchObject({ value: 428, count: 10, kinds: 2, measuredKinds: 1, share: 1 });
+    // Its picture: the chest found most (6 Bone against 4 Fire).
+    expect(v.sources[0]).toMatchObject({ value: 428, count: 10, kinds: 2, measuredKinds: 1, share: 1, topChest: 'Bone Chest' });
+    // The chart: one reading a game day.
+    expect(v.history.map((d) => d.gameDate)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(v.history.every((d) => d.wealth === 299_990_000)).toBe(true);
     expect(v.sources[1]).toMatchObject({ value: null, count: 2, share: null, extraPerDay: null });
     // 4 of the 12 chests found are of a measured kind.
     expect(v.measuredShare).toBeCloseTo(4 / 12, 6);
@@ -84,7 +88,7 @@ describe('clanWealthView', () => {
     expect(v.sources[0].extraPerDay).toBeCloseTo((48e6 - (12 * 428 * 10) / 7) / (428 * 10), 6);
   });
 
-  it('without the game’s levels: no gauge', () => {
-    expect(clanWealthView(1, null, null, NOW)).toMatchObject({ levels: [], gauge: null });
+  it('without the game’s levels: no gauge', async () => {
+    expect(await clanWealthView(1, null, null, NOW)).toMatchObject({ levels: [], gauge: null, rewardChests: [] });
   });
 });

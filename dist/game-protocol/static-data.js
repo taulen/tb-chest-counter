@@ -281,10 +281,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
  * a member's "Right now" and Tools → Costs' research in progress; 31:
  * buildingIcons — each building's picture by level, for "Right now"; 32:
- * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth); a
- * cached file with an older format is rebuilt.
+ * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth; 33:
+ * their reward chests' item ids, drawn on the milestone ladder); a cached file
+ * with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 32;
+exports.NAMES_FORMAT = 33;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',

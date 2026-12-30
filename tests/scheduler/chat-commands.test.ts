@@ -557,7 +557,7 @@ describe('the replies', () => {
 
   it('help lists the commands, "code" while invites are on, and "missing" for leaders', async () => {
     const member = await buildCommandReply(1, 11, 'help', 'en', T0);
-    expect(member).toContain('me · points · chests · top · progress · score · events · site');
+    expect(member).toContain('me · points · chests · top · progress · score · events · wealth · site');
     expect(member).not.toContain('missing');
     expect(member).not.toContain('code:');
     setInvitesEnabled(1, true, T0);
@@ -1063,7 +1063,7 @@ describe('commands switched off', () => {
     setChatCommandsDisabled(1, ['top', 'inactive']);
     expect(await buildCommandReply(1, 11, 'top', 'en', T0)).toBe(COMMAND_TEXTS.en.commandOff('top'));
     const help = (await buildCommandReply(1, 12, 'help', 'en', T0)).split('\n');
-    expect(help).toContain('me · points · chests · progress · score · events · site');
+    expect(help).toContain('me · points · chests · progress · score · events · wealth · site');
     expect(help).toContain('Leaders: missing');
     setChatCommandsDisabled(1, ['missing', 'inactive']);
     expect((await buildCommandReply(1, 12, 'help', 'en', T0)).split('\n').some((l) => l.startsWith('Leaders'))).toBe(false);
@@ -1098,7 +1098,7 @@ describe('chats: the clan’s own list', () => {
   });
 
   it('with no chat listed it is no command: help leaves it out, asking gets no reply', async () => {
-    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · site');
+    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · wealth · site');
     dm(1, 'tb:11', 11, 'chats', T0);
     const s = sender();
     await processChatCommands(1, opts(s));
@@ -1108,7 +1108,7 @@ describe('chats: the clan’s own list', () => {
 
   it('listed: help names it, and the reply is the list as the admins wrote it, in the asker’s language', async () => {
     setChatCommandJoinChats(1, ['CWB Main — everyone', 'CWB Hits — ask Beta for an invite']);
-    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · chats · site');
+    expect(await buildCommandReply(1, 11, 'help', 'en', T0)).toContain('me · points · chests · top · progress · score · events · wealth · chats · site');
     expect(await buildCommandReply(1, 11, 'chats', 'en', T0)).toBe('Chats to join:\n• CWB Main — everyone\n• CWB Hits — ask Beta for an invite');
     dm(1, 'tb:11', 11, 'чаты', T0);
     const s = sender();

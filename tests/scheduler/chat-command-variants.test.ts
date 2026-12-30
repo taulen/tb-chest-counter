@@ -67,6 +67,17 @@ const SAMPLES: Record<VariedKey, { args: unknown[][]; also?: string[] }> = {
   topLine: { args: [[1, 'NAME', 'P1', 'C1']] },
   chatsHead: { args: [[]] },
   chatsLine: { args: [['CHAT']] },
+  wealthHead: { args: [['W1']] },
+  wealthHeld: { args: [['M1']] },
+  wealthClimbing: { args: [['N1', 'E1'], ['N1', null]] },
+  wealthSliding: { args: [['M1', 'E1'], ['M1', null]] },
+  wealthPace: { args: [['G1', 'N1', 'S1']] },
+  wealthGap: { args: [['GAP', 'C1']] },
+  wealthPoints: { args: [['N1', 'NOW', 'G1'], ['N1', 'NOW', null]] },
+  wealthKinds: { args: [['LIST']] },
+  wealthDone: { args: [['M1']] },
+  wealthNoPace: { args: [[]] },
+  wealthNotRead: { args: [[]] },
 };
 
 const say = (w: unknown, args: unknown[]): string => (typeof w === 'function' ? (w as (...a: unknown[]) => string)(...args) : String(w));

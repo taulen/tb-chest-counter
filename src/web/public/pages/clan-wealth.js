@@ -1,41 +1,61 @@
 // My Clan → Wealth (/api/game/clan/wealth, data/clan-wealth-view.ts): the
-// clan's wealth against the game's own levels (T37) — the milestone it sits
-// at, its pace over the last week against what climbing away takes, the same
-// gap in chests and in chest points — and what each source's chests add.
+// clan's wealth against the game's own levels (T37), read at a glance —
 //
-// The decay jumps tenfold at each milestone (300M, 3B…), so a clan sticks at
-// one until it gains more a day than 24 hours of the decay above it. Every
-// member gets a copy of each chest a clanmate collects and every copy opened
-// adds the chest's wealth; the per-chest values are measured by the scanner's
-// own claims (docs/game-protocol.md "Clan wealth").
+//   hero     the clan's level chest, its wealth, held / climbing / sliding,
+//            and the chests' pace against what climbing away takes (a bar);
+//   ladder   the game's levels as steps, each with its Chest of Wealth and
+//            decay, the clan's step marked;
+//   takes    what climbing away needs: more wealth, chests and points a day as
+//            three figures, and the chests of one source alone as chest chips;
+//   chart    the last month's wealth with the milestone drawn across it;
+//   sources  what each source's chests add (their picture, value, share).
+//
+// Every explanation sits in a closed fold: the figures carry the page. The
+// decay jumps tenfold at each milestone (300M, 3B…), so a clan sticks at one
+// until it gains more a day than 24 hours of the decay above it. Every member
+// gets a copy of each chest a clanmate collects and every copy opened adds the
+// chest's wealth; the per-chest values are measured by the scanner's own
+// claims (docs/game-protocol.md "Clan wealth").
 
 import { api } from '../lib/api.js';
-import { esc, formatDate } from '../lib/ui.js';
-import { t, tn, tGame } from '../lib/i18n.js';
+import { esc, formatDate, formatGameDayShort, copyTextToClipboard } from '../lib/ui.js';
+import { t, tn, tGame, getLanguage } from '../lib/i18n.js';
+import { loadGameArt, chestIconUrl, chestLabelHtml, itemIconHtml, rewardChipHtml } from '../lib/game-art.js';
+import { readToken } from '../lib/theme.js';
+import { describeChart } from '../lib/chart-a11y.js';
 import {
-  tileHtml, statTileHtml, statTilesHtml, tableCardHtml, barHtml, notesHtml, foldHtml,
+  tileHtml, tableCardHtml, barHtml, notesHtml, foldHtml,
   emptyHtml, errorStateHtml, refusalText, wireRetry, asList,
 } from '../lib/ui-kit.js';
 
 const PAGE_SIZE = 25;
+/** Sources shown as "one kind alone" chips. */
+const KIND_CHIPS = 4;
 
 let loaded = null;
+let chart = null;
+let lastData = null;
 const view = { page: 1 };
 
 const fmt = (n) => (n === null || n === undefined ? '—' : Math.round(Number(n)).toLocaleString());
 
-/** 300M / 10.6M / 3.06B / 556k — the exact figure goes in a title. */
+/**
+ * 299.9M / 10.6M / 3.06B / 556k — the exact figure goes in a title. Millions
+ * keep a decimal: a clan held at 300M sits just under it (299.9M), never "300M".
+ * The chat reply writes them the same (chat-commands.ts shortWealth).
+ */
 function short(n) {
   if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—';
   const a = Math.abs(n);
   const trim = (s) => s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
   if (a >= 1e9) return `${trim((n / 1e9).toFixed(2))}B`;
-  if (a >= 1e6) return `${trim((n / 1e6).toFixed(a >= 1e8 ? 0 : 1))}M`;
+  if (a >= 1e6) return `${trim((n / 1e6).toFixed(1))}M`;
   if (a >= 1e4) return `${Math.round(n / 1e3)}k`;
   return fmt(n);
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`;
+const strong = (s) => `<strong>${esc(s)}</strong>`;
 
 function noteTile(text) {
   return `<div class="ui-tile span-12 clan-note">${emptyHtml(text)}</div>`;
@@ -55,7 +75,8 @@ export async function mountWealth(root, again = false) {
   let r;
   try {
     if (again) loaded = null;
-    loaded = loaded || api('/game/clan/wealth');
+    // The Copy box's text comes in the viewer's language.
+    loaded = loaded || Promise.all([api(`/game/clan/wealth?lang=${encodeURIComponent(getLanguage())}`), loadGameArt()]).then(([x]) => x);
     r = await loaded;
   } catch (err) {
     loaded = null;
@@ -71,103 +92,335 @@ export async function mountWealth(root, again = false) {
     wireRetry(el, () => mountWealth(root, true));
     return;
   }
+  lastData = r;
   const draw = () => {
     el.innerHTML = wealthHtml(r);
     el.querySelectorAll('[data-wealth-page]').forEach((btn) => btn.addEventListener('click', () => {
       view.page = Number(btn.dataset.wealthPage);
       draw();
     }));
+    el.querySelector('[data-wealth-copy]')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      await copyTextToClipboard(r.chatText);
+      btn.textContent = `✓ ${t('Copied')}`;
+      setTimeout(() => { if (btn.isConnected) btn.textContent = t('Copy'); }, 1800);
+    });
+    // A phone's ladder scrolls sideways: open it on the clan's own step.
+    const ladder = el.querySelector('.wealth-ladder');
+    const here = ladder?.querySelector('.wealth-step.is-here');
+    if (ladder && here && ladder.scrollWidth > ladder.clientWidth) {
+      ladder.scrollLeft = Math.max(0, here.offsetLeft - (ladder.clientWidth - here.clientWidth) / 2);
+    }
+    drawChart(el, r);
   };
   draw();
 }
 
 export function resetWealth() {
   loaded = null;
+  lastData = null;
   view.page = 1;
+  destroyChart();
 }
+
+// Chart.js keeps its colours from construction: a theme change redraws it.
+document.addEventListener('themechange', () => {
+  const el = document.querySelector('[data-clan-wealth]');
+  if (el && lastData && el.querySelector('[data-wealth-chart]')) drawChart(el, lastData);
+});
 
 function wealthHtml(r) {
   const levels = asList(r.levels);
   if (!levels.length) return noteTile(t("The game's wealth levels haven't been read yet. They come with the game's data after the next restart."));
   const g = r.gauge;
   if (!g) return noteTile(t("The clan's wealth hasn't been read from the game yet. The next scan reads it."));
+  const chests = new Map(asList(r.rewardChests).map((c) => [c.id, c]));
   return `<div class="clan-stack">
-    ${statsHtml(g, r.days)}
-    ${gaugeHtml(g, levels, r.days, r.measuredShare)}
+    ${heroHtml(g, levels, chests, r)}
+    ${ladderHtml(g, levels, chests)}
+    ${takesHtml(g, asList(r.sources), r.days)}
+    ${copyHtml(r)}
+    ${chartTileHtml(asList(r.history), r.days)}
     ${sourcesHtml(asList(r.sources), g, r)}
-    ${levelsHtml(levels, g)}
   </div>`;
 }
 
-function stateText(g) {
-  if (g.state === 'climbing') return g.next ? t('Climbing to {next}', { next: short(g.next) }) : t('Climbing');
-  if (g.state === 'sliding') return t('Sliding back');
-  if (g.state === 'held') return t('Held here');
+/** The level the game's own window marks: the highest threshold reached (299.9M is "> 30M"). */
+const gameLevel = (levels, wealth) => levels.reduce((n, l, i) => (wealth >= l.from ? i : n), 0);
+
+/** The Chest of Wealth a level adds (its newest reward chest), or null. */
+function levelChest(levels, i, chests) {
+  const items = asList(levels[i]?.items);
+  return items.length ? chests.get(items[items.length - 1]) ?? null : null;
+}
+
+function chestTile(chest, size) {
+  return itemIconHtml(chest?.iconUrl ?? null, { size, quality: chest?.quality ?? 0, name: chest?.name ? tGame(chest.name) : '' });
+}
+
+// ─── Hero: where the clan is and its pace ────────────────────────────────
+
+function stateBadgeHtml(g) {
+  const days = g.daysTo !== null ? Math.max(1, Math.round(g.daysTo)) : null;
+  if (g.state === 'climbing') {
+    return `<span class="wealth-state is-climbing"><span aria-hidden="true">▲</span> ${esc(g.next ? t('Climbing to {next}', { next: short(g.next) }) : t('Climbing'))}</span>
+      ${days !== null && g.next ? `<span class="wealth-state-when">${esc(tn(days, '≈ {n} day to {next}', '≈ {n} days to {next}', { n: days, next: short(g.next) }))}</span>` : ''}`;
+  }
+  if (g.state === 'sliding') {
+    return `<span class="wealth-state is-sliding"><span aria-hidden="true">▼</span> ${esc(t('Sliding back to {m}', { m: short(g.milestone) }))}</span>
+      ${days !== null ? `<span class="wealth-state-when">${esc(tn(days, '≈ {n} day back to {m}', '≈ {n} days back to {m}', { n: days, m: short(g.milestone) }))}</span>` : ''}`;
+  }
+  if (g.state === 'held') return `<span class="wealth-state is-held"><span aria-hidden="true">●</span> ${esc(t('Held at {m}', { m: short(g.milestone) }))}</span>`;
   return '';
 }
 
-function statsHtml(g, days) {
-  return statTilesHtml([
-    statTileHtml({ label: t('Milestone'), value: short(g.milestone), title: fmt(g.milestone), sub: stateText(g) }),
-    statTileHtml({
-      label: t('Chests add a day'),
-      value: short(g.gainPerDay),
-      title: fmt(g.gainPerDay),
-      sub: tn(days, 'the last day, every member opening', 'the last {n} days, every member opening', { n: days }),
-    }),
-    statTileHtml({ label: t('Needed a day'), value: short(g.needPerDay), title: fmt(g.needPerDay), sub: t('to climb away from {m}', { m: short(g.milestone) }) }),
-    statTileHtml({ label: t('Decay now'), value: `−${short(g.decayPerHour)}`, title: fmt(g.decayPerHour), sub: t('an hour') }),
-  ], 'wealth-stats');
+function heroHtml(g, levels, chests, r) {
+  const chest = levelChest(levels, gameLevel(levels, g.wealth), chests);
+  const share = g.gainPerDay !== null && g.needPerDay ? g.gainPerDay / g.needPerDay : null;
+  const pace = g.gainPerDay === null
+    ? `<p class="ui-sub">${esc(t('No pace yet: it needs the last week’s chests and at least one measured chest value.'))}</p>`
+    : `<div class="wealth-pace">
+        <div class="wealth-pace-head">
+          <span>${t('Chests add {n} a day', { n: strong(short(g.gainPerDay)) })}</span>
+          <span>${t('Climbing away takes {n} a day', { n: strong(short(g.needPerDay)) })}</span>
+        </div>
+        ${barHtml({ points: g.gainPerDay, goal: g.needPerDay, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
+        <div class="wealth-pace-pct">${t('{pct} of what it takes', { pct: strong(pct(share)) })}</div>
+      </div>`;
+  return `<section class="ui-tile span-12 wealth-hero" aria-labelledby="wealthHeroValue">
+    <div class="wealth-hero-top">
+      ${chestTile(chest, 76)}
+      <div class="wealth-hero-main">
+        <div class="ui-stat-label">${esc(t('Clan wealth'))}</div>
+        <div class="wealth-hero-value" id="wealthHeroValue" title="${esc(fmt(g.wealth))}">${esc(short(g.wealth))}</div>
+        <div class="wealth-hero-state">${stateBadgeHtml(g)}</div>
+      </div>
+    </div>
+    ${pace}
+    ${foldHtml({ key: 'clan-wealth-how', title: esc(t('How this works')), inset: true, body: howHtml(g, levels, r) })}
+  </section>`;
 }
 
-function gaugeHtml(g, levels, days, measuredShare) {
+function howHtml(g, levels, r) {
   const at = levels.findIndex((l) => l.from === g.milestone);
   const lvl = levels[at];
   const below = at > 0 ? levels[at - 1] : null;
-  const lines = [];
-  lines.push(below
-    ? t('Above {from} the game takes {hour} an hour ({day} a day); below it, {lower} an hour. The clan climbs away only while it adds more than {day} a day.', {
-      from: fmt(lvl.fasterFrom), hour: short(lvl.decayPerHour), day: short(g.needPerDay), lower: short(below.decayPerHour),
-    })
-    : t('The game takes {hour} an hour ({day} a day). The clan climbs only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }));
+  const lines = [
+    below
+      ? t('Above {from} the game takes {hour} an hour ({day} a day); below it, {lower} an hour. The clan climbs away only while it adds more than {day} a day.', {
+        from: fmt(lvl.fasterFrom), hour: short(lvl.decayPerHour), day: short(g.needPerDay), lower: short(below.decayPerHour),
+      })
+      : t('The game takes {hour} an hour ({day} a day). The clan climbs only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }),
+  ];
   if (g.gainPerDay !== null && g.members) {
     lines.push(t('The chests’ pace: the last {n} days’ chests, each at its measured wealth, opened by all {members} members ({pct} of the chests measured so far).', {
-      n: days, members: g.members, pct: pct(measuredShare ?? 0),
+      n: r.days, members: g.members, pct: pct(r.measuredShare ?? 0),
     }));
   }
-  if (g.state === 'held') lines.push(t('At this pace the clan stays at {m}.', { m: short(g.milestone) }));
-  if (g.state === 'climbing' && g.next && g.daysTo !== null) {
-    lines.push(tn(Math.max(1, Math.round(g.daysTo)), 'At this pace the clan reaches {next} in about {n} day.', 'At this pace the clan reaches {next} in about {n} days.', { next: short(g.next), n: Math.max(1, Math.round(g.daysTo)) }));
+  lines.push(t('Each level’s faster decay starts 10,000 points above its threshold.'));
+  lines.push(t('The game doesn’t send what a chest adds. The scanner reads the clan’s wealth right before and after it opens a few chests of one kind, and takes the value most readings agree on: a reading can lose a second of decay, or catch another member opening chests at the same moment.'));
+  lines.push(t('Wealth {wealth}, read from the game {date}', { wealth: fmt(g.wealth), date: formatDate(g.readAt) }));
+  return notesHtml(lines.map(esc));
+}
+
+// ─── Ladder: the game's levels ───────────────────────────────────────────
+
+function ladderHtml(g, levels, chests) {
+  const here = gameLevel(levels, g.wealth);
+  const steps = levels.map((l, i) => {
+    if (i === 0) return '';
+    const state = i < here ? 'is-past' : i === here ? 'is-here' : i === here + 1 ? 'is-next' : 'is-future';
+    const title = t('From {from}: {hour} an hour, {day} a day', { from: fmt(l.from), hour: `−${fmt(l.decayPerHour)}`, day: `−${fmt(l.decayPerHour * 24)}` });
+    return `<li class="wealth-step ${state}" title="${esc(title)}">
+      ${chestTile(levelChest(levels, i, chests), 48)}
+      <span class="wealth-step-from">${esc(short(l.from))}</span>
+      <span class="wealth-step-decay">−${esc(t('{n}/h', { n: short(l.decayPerHour) }))}</span>
+      ${i === here ? `<span class="wealth-step-tag">${esc(t('Now'))}</span>` : ''}
+    </li>`;
+  }).join('');
+  return tileHtml('wealth-ladder', esc(t('Wealth levels')), `<ol class="wealth-ladder">${steps}</ol>`, { span: 12 });
+}
+
+// ─── What climbing away takes ────────────────────────────────────────────
+
+function figureHtml(value, label, sub = '') {
+  return `<div class="wealth-fig">
+    <span class="wealth-fig-n">${esc(value)}</span>
+    <span class="wealth-fig-label">${esc(label)}</span>
+    ${sub ? `<span class="wealth-fig-sub">${esc(sub)}</span>` : ''}
+  </div>`;
+}
+
+function takesHtml(g, sources, days) {
+  if (g.gainPerDay === null) return '';
+  const title = esc(t('What climbing away from {m} takes', { m: short(g.milestone) }));
+  if (!g.gapPerDay) {
+    return tileHtml('wealth-takes', title, `<p class="wealth-takes-done"><span aria-hidden="true">✓</span> ${esc(t('The chests already add more than the decay above {m} takes.', { m: short(g.milestone) }))}</p>`, { span: 12 });
   }
-  if (g.state === 'sliding' && g.daysTo !== null) {
-    lines.push(tn(Math.max(1, Math.round(g.daysTo)), 'At this pace the clan is back at {m} in about {n} day.', 'At this pace the clan is back at {m} in about {n} days.', { m: short(g.milestone), n: Math.max(1, Math.round(g.daysTo)) }));
-  }
-  if (g.gapPerDay > 0 && g.extraChestsPerDay !== null) {
+  const p = g.points;
+  const figures = [
+    figureHtml(`+${short(g.gapPerDay)}`, t('more wealth a day')),
+    g.extraChestsPerDay !== null ? figureHtml(`+${fmt(g.extraChestsPerDay)}`, t('more chests a day'), t('now {n}', { n: fmt(g.chestsPerDay) })) : '',
+    p && p.neededPerMemberWeek !== null
+      ? figureHtml(fmt(p.neededPerMemberWeek), t('points per member a week'), p.weeklyGoal
+        ? t('now {now} · goal {goal}', { now: fmt(p.perMemberWeek), goal: fmt(p.weeklyGoal) })
+        : t('now {n}', { n: fmt(p.perMemberWeek) }))
+      : '',
+  ].join('');
+  const kinds = sources.filter((s) => s.value !== null && s.extraPerDay !== null).slice(0, KIND_CHIPS);
+  const chips = kinds.map((s) => rewardChipHtml(
+    { name: tGame(s.source), iconUrl: chestIconUrl(s.topChest) },
+    `+${fmt(Math.ceil(s.extraPerDay))}`,
+    { size: 60, sub: t('{n} each', { n: fmt(s.value) }), label: `${tGame(s.source)}: +${fmt(Math.ceil(s.extraPerDay))}`, cls: 'wealth-kind' },
+  )).join('');
+  const lines = [];
+  if (g.extraChestsPerDay !== null) {
     lines.push(t('Climbing away takes {gap} more a day: about {chests} more chests a day at this week’s mix, each worth {per} with every member’s copy opened.', {
       gap: short(g.gapPerDay), chests: fmt(g.extraChestsPerDay), per: short(g.perChestFound),
     }));
   }
-  const p = g.points;
   if (p && p.neededPerDay !== null) {
     lines.push(p.neededPerMemberWeek !== null && p.perMemberWeek !== null
       ? t('In chest points it takes about {need} a day, {needMember} per member a week. The last week: {now} a day, {nowMember} per member a week.', {
         need: fmt(p.neededPerDay), needMember: fmt(p.neededPerMemberWeek), now: fmt(p.perDay), nowMember: fmt(p.perMemberWeek),
       })
       : t('In chest points it takes about {need} a day. The last week: {now} a day.', { need: fmt(p.neededPerDay), now: fmt(p.perDay) }));
-    if (p.weeklyGoal) lines.push(t('The clan’s weekly goal is {goal} points per member.', { goal: fmt(p.weeklyGoal) }));
   }
-  const share = g.gainPerDay !== null && g.needPerDay ? g.gainPerDay / g.needPerDay : null;
-  const body = g.gainPerDay === null
-    ? emptyHtml(t('No pace yet: it needs the last week’s chests and at least one measured chest value.'))
-    : `<div class="wealth-gauge">
-        ${barHtml({ points: g.gainPerDay, goal: g.needPerDay, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
-        <p class="wealth-gauge-line"><strong>${esc(t('{gain} of {need} a day', { gain: short(g.gainPerDay), need: short(g.needPerDay) }))}</strong>
-          <span class="ui-sub">${esc(pct(share))}</span></p>
-      </div>
-      ${notesHtml(lines.map(esc))}
-      <p class="ui-sub" title="${esc(formatDate(g.readAt))}">${esc(t('Wealth {wealth}, read from the game {date}', { wealth: fmt(g.wealth), date: formatDate(g.readAt) }))}</p>`;
-  return tileHtml('wealth-gauge', esc(t('Climbing away from {m}', { m: short(g.milestone) })), body, { span: 12 });
+  lines.push(t('More a day: chests of that source alone, each opened by every member, that would close the gap.'));
+  return tileHtml('wealth-takes', title, `
+    <div class="wealth-figures">${figures}</div>
+    ${chips ? `<div class="wealth-kinds-head ui-stat-label">${esc(t('Or from one source alone, a day'))}</div><div class="wealth-kinds">${chips}</div>` : ''}
+    ${foldHtml({ key: 'clan-wealth-takes-how', title: esc(t('How these are counted')), inset: true, body: notesHtml(lines.map(esc)) })}
+  `, { span: 12 });
 }
+
+// ─── For the game chat ───────────────────────────────────────────────────
+
+/** The `wealth` chat command's reply, to copy into the game's chat (text only). */
+function copyHtml(r) {
+  if (!r.chatText) return '';
+  return tileHtml('wealth-copy', esc(t('For the game chat')), `
+    <pre class="wealth-copy-text">${esc(r.chatText)}</pre>
+    <div class="wealth-copy-actions">
+      <button type="button" class="btn btn-primary" data-wealth-copy>${esc(t('Copy'))}</button>
+      ${r.chatCommand ? `<span class="ui-sub">${esc(t('Members can also message the scanner account “wealth” in the game.'))}</span>` : ''}
+    </div>`, { span: 12 });
+}
+
+// ─── The last month ──────────────────────────────────────────────────────
+
+function chartTileHtml(history, days) {
+  if (history.length < 2) return '';
+  return tileHtml('wealth-chart', esc(tn(30, 'Wealth, the last {n} day', 'Wealth, the last {n} days', { n: 30 })),
+    '<div class="chart-container wealth-chart"><canvas data-wealth-chart></canvas></div>', { span: 12 });
+}
+
+function destroyChart() {
+  try { chart?.destroy(); } catch (_) { /* already gone */ }
+  chart = null;
+}
+
+/** Dashed milestone lines across the plot, each labelled at its left end. */
+function milestonesPlugin(values, line, label) {
+  return {
+    id: 'wealthMilestones',
+    afterDatasetsDraw(c) {
+      const { ctx, chartArea, scales: { y } } = c;
+      for (const v of values) {
+        if (v < y.min || v > y.max) continue;
+        const py = y.getPixelForValue(v);
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(chartArea.left, py);
+        ctx.lineTo(chartArea.right, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = label;
+        ctx.font = '600 11px Inter, system-ui, sans-serif';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(short(v), chartArea.left + 6, py - 4);
+        ctx.restore();
+      }
+    },
+  };
+}
+
+function drawChart(el, r) {
+  const canvas = el.querySelector('[data-wealth-chart]');
+  destroyChart();
+  if (!canvas || typeof window.Chart !== 'function') return;
+  const history = asList(r.history);
+  const values = history.map((d) => d.wealth);
+  const milestones = asList(r.levels).map((l) => l.from).filter((v) => v > 0);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  // The milestone the clan is at belongs in the picture even when it sits just above it.
+  const m = r.gauge?.milestone ?? 0;
+  // Suggested, not fixed: Chart.js then rounds the axis to tidy ticks.
+  const yMin = Math.min(lo, m || lo) * 0.98;
+  const yMax = Math.max(hi, m || hi) * 1.02;
+  const tok = {
+    grid: readToken('--chart-grid'),
+    tick: readToken('--chart-tick'),
+    tooltipBg: readToken('--chart-tooltip-bg'),
+    tooltipText: readToken('--chart-tooltip-text'),
+    tooltipBorder: readToken('--chart-tooltip-border'),
+    gold: readToken('--accent-gold'),
+    goldFill: readToken('--accent-gold-bg-strong'),
+    muted: readToken('--text-secondary'),
+  };
+  chart = new window.Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: history.map((d) => formatGameDayShort(d.gameDate)),
+      datasets: [{
+        label: t('Clan wealth'),
+        data: values,
+        borderColor: tok.gold,
+        backgroundColor: tok.goldFill,
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointHitRadius: 12,
+        tension: 0.25,
+        fill: 'start',
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: tok.tooltipBg,
+          titleColor: tok.tooltipText,
+          bodyColor: tok.tooltipText,
+          borderColor: tok.tooltipBorder,
+          borderWidth: 1,
+          displayColors: false,
+          callbacks: { label: (ctx) => fmt(ctx.parsed.y) },
+        },
+      },
+      scales: {
+        x: { ticks: { color: tok.tick, maxRotation: 0, autoSkipPadding: 16 }, grid: { display: false } },
+        y: {
+          suggestedMin: yMin,
+          suggestedMax: yMax,
+          ticks: { color: tok.tick, callback: (v) => short(v), maxTicksLimit: 6, includeBounds: false },
+          grid: { color: tok.grid },
+        },
+      },
+    },
+    plugins: [milestonesPlugin(milestones, tok.muted, tok.muted)],
+  });
+  describeChart(chart, { caption: t('Clan wealth over time'), format: (v) => fmt(v) });
+}
+
+// ─── Sources ─────────────────────────────────────────────────────────────
 
 function sourcesHtml(sources, g, r) {
   if (!sources.length) {
@@ -176,28 +429,31 @@ function sourcesHtml(sources, g, r) {
   const pages = Math.max(1, Math.ceil(sources.length / PAGE_SIZE));
   view.page = Math.min(Math.max(1, view.page), pages);
   const first = (view.page - 1) * PAGE_SIZE;
+  const top = Math.max(...sources.map((s) => s.share ?? 0), 0.0001);
   const rows = sources.slice(first, first + PAGE_SIZE).map((s) => {
-    const kinds = s.measuredKinds < s.kinds ? t('{m} of {k} chest kinds measured', { m: s.measuredKinds, k: s.kinds }) : '';
+    const kinds = s.measuredKinds < s.kinds ? t('{m} of its {k} chests measured', { m: s.measuredKinds, k: s.kinds }) : '';
+    const name = tGame(s.source);
     return `<tr>
-      <td data-label="${esc(t('Source'))}" data-role="primary"><span class="mrow-name">${esc(tGame(s.source))}</span></td>
+      <td data-label="${esc(t('Source'))}" data-role="primary">${chestLabelHtml(s.topChest, `<span class="mrow-name">${esc(name)}</span>`, { size: 28, name })}</td>
       <td data-label="${esc(t('Wealth per opening'))}" data-role="metric" class="num"${kinds ? ` title="${esc(kinds)}"` : ''}>${s.value === null
         ? `<span class="ui-sub" title="${esc(t('Measured the next time the scanner opens one'))}">${esc(t('measuring'))}</span>`
         : `${fmt(s.value)}${kinds ? '<span class="wealth-partial" aria-hidden="true">*</span>' : ''}`}</td>
       <td data-label="${esc(t('Chests'))}" class="num">${fmt(s.count)}</td>
-      <td data-label="${esc(t('Share'))}" data-role="hidden" class="num">${s.share === null ? '—' : esc(pct(s.share))}</td>
+      <td data-label="${esc(t('Share'))}" data-role="hidden" class="num">${s.share === null ? '—' : `<span class="wealth-share"><span class="wealth-share-bar" style="--w:${((s.share / top) * 100).toFixed(1)}%" aria-hidden="true"></span>${esc(pct(s.share))}</span>`}</td>
       <td data-label="${esc(t('More a day'))}" class="num">${s.extraPerDay === null || g.gapPerDay === 0 ? '—' : fmt(Math.ceil(s.extraPerDay))}</td>
     </tr>`;
   }).join('');
   const members = g.members ?? 0;
-  const before = notesHtml([
-    esc(members
+  const notes = [
+    members
       ? t('Every member gets a copy of each chest a clanmate collects, and every copy opened adds its wealth: with {n} members, one chest found adds up to {n}× its wealth.', { n: members })
-      : t('Every member gets a copy of each chest a clanmate collects, and every copy opened adds its wealth.')),
-    esc(t('More a day: chests of that source alone, each opened by every member, that would close the gap.')),
-    ...(sources.some((s) => s.value !== null && s.measuredKinds < s.kinds)
-      ? [esc(t('* Some of the source’s chest kinds aren’t measured yet: they count at the measured ones’ value.'))]
-      : []),
-  ]);
+      : t('Every member gets a copy of each chest a clanmate collects, and every copy opened adds its wealth.'),
+    t('More a day: chests of that source alone, each opened by every member, that would close the gap.'),
+    t('A source drops several different chests (a crypt level has a dozen or more); each is measured on its own.'),
+  ];
+  if (sources.some((s) => s.value !== null && s.measuredKinds < s.kinds)) {
+    notes.push(t('* Not all of the source’s chests are measured yet: the others count at the measured ones’ value.'));
+  }
   const pagination = pages > 1 ? `<div class="pagination">
       <button class="btn btn-tight" type="button" data-wealth-page="${view.page - 1}" ${view.page <= 1 ? 'disabled' : ''}>${t('← Prev')}</button>
       <span class="pagination-info">${t('Page {page} of {pages}', { page: view.page, pages })}</span>
@@ -209,37 +465,11 @@ function sourcesHtml(sources, g, r) {
   return tableCardHtml({
     title: esc(t('Where the wealth comes from')),
     hint: esc(hint),
-    before,
     body: `<table class="table-responsive ui-table wealth-sources-table">
         <colgroup><col class="col-source"><col class="col-value"><col class="col-n"><col class="col-share"><col class="col-more"></colgroup>
         <thead><tr><th>${t('Source')}</th><th class="num">${t('Wealth per opening')}</th><th class="num">${t('Chests')}</th><th class="num">${t('Share')}</th><th class="num">${t('More a day')}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`,
-    foot: pagination,
+    foot: `${pagination}<div class="ui-card-pad">${foldHtml({ key: 'clan-wealth-sources-how', title: esc(t('About these numbers')), inset: true, body: notesHtml(notes.map(esc)) })}</div>`,
   });
-}
-
-function levelsHtml(levels, g) {
-  // The clan's level as the game's own window marks it: the highest threshold
-  // reached (299.9M is "> 30M"; its decay changes 10,000 above that).
-  const at = levels.reduce((n, l, i) => (g.wealth >= l.from ? i : n), 0);
-  const rows = levels.map((l, i) => {
-    const own = i === at;
-    return `<tr class="${own ? 'is-own' : ''}">
-      <td data-label="${esc(t('Clan wealth'))}" data-role="primary"><span class="mrow-name" title="${esc(fmt(l.from))}">&gt; ${esc(short(l.from))}</span></td>
-      <td data-label="${esc(t('Decay an hour'))}" data-role="metric" class="num" title="${esc(fmt(l.decayPerHour))}">−${esc(short(l.decayPerHour))}</td>
-      <td data-label="${esc(t('A day'))}" class="num" title="${esc(fmt(l.decayPerHour * 24))}">−${esc(short(l.decayPerHour * 24))}</td>
-      <td data-label="${esc(t('Reward chests'))}" class="num">${fmt(l.chests)}</td>
-    </tr>`;
-  }).join('');
-  const body = `<table class="table-responsive ui-table wealth-levels-table">
-      <colgroup><col class="col-from"><col class="col-n"><col class="col-n"><col class="col-n"></colgroup>
-      <thead><tr><th>${t('Clan wealth')}</th><th class="num">${t('Decay an hour')}</th><th class="num">${t('A day')}</th><th class="num">${t('Reward chests')}</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    ${notesHtml([
-      esc(t('Each level’s faster decay starts 10,000 points above its threshold.')),
-      esc(t('The game doesn’t send what a chest adds. The scanner reads the clan’s wealth right before and after it opens a few chests of one kind, and takes the value most readings agree on: a reading can lose a second of decay, or catch another member opening chests at the same moment.')),
-    ])}`;
-  return foldHtml({ key: 'clan-wealth-levels', title: esc(t('Wealth levels and how this is measured')), body });
 }

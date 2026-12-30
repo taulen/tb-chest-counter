@@ -286,7 +286,7 @@ export interface GameNames {
   buildingIcons?: Record<string, Array<{ from: number; icon: string }>>;
   /** What a city's queue entry makes (city field 11), by T12 Factory row: a research level, a troop, a forge item. Format 30+. */
   factory?: GameFactory;
-  /** Clan wealth's levels (T37): thresholds, decay an hour, Chests of Wealth — clan-wealth.ts. Format 32+. */
+  /** Clan wealth's levels (T37): thresholds, decay an hour, Chests of Wealth (their item ids from format 33) — clan-wealth.ts. Format 32+. */
   clanWealth?: WealthLevel[];
   /** NAMES_FORMAT the file was built with; an older one is rebuilt once. */
   format?: number;
@@ -573,10 +573,11 @@ export const BASE_RESOURCE_MAX_ID = 100;
  * buildings' names (T14) — and factory, what a city's queue entry makes, for
  * a member's "Right now" and Tools → Costs' research in progress; 31:
  * buildingIcons — each building's picture by level, for "Right now"; 32:
- * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth); a
- * cached file with an older format is rebuilt.
+ * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth; 33:
+ * their reward chests' item ids, drawn on the milestone ladder); a cached file
+ * with an older format is rebuilt.
  */
-export const NAMES_FORMAT = 32;
+export const NAMES_FORMAT = 33;
 
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS: Record<number, string> = {

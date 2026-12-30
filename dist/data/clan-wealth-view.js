@@ -3,14 +3,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.WEALTH_PACE_DAYS = void 0;
 exports.clanWealthView = clanWealthView;
 const clan_wealth_js_1 = require("../game-protocol/clan-wealth.js");
+const item_icons_js_1 = require("../game-art/item-icons.js");
 const clan_wealth_repo_js_1 = require("./repositories/clan-wealth-repo.js");
 const game_clan_repo_js_1 = require("./repositories/game-clan-repo.js");
 /** The pace is the last week's: a clan's chests swing by weekday and event. */
 exports.WEALTH_PACE_DAYS = 7;
+/** Days of wealth the chart shows. */
+const HISTORY_DAYS = 30;
 /** Measured claims older than this are not used (a patch may change a chest's value). */
 const SAMPLE_DAYS = 60;
 const DAY_MS = 86_400_000;
-function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
+async function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
     const levels = names?.clanWealth ?? [];
     const days = exports.WEALTH_PACE_DAYS;
     const from = now - days * DAY_MS;
@@ -35,9 +38,11 @@ function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
             continue;
         chestsFound += k.count;
         points += k.points;
-        const s = bySource.get(k.source) ?? { count: 0, kinds: 0, measuredKinds: 0, measured: 0, wealth: 0 };
+        const s = bySource.get(k.source) ?? { count: 0, kinds: 0, measuredKinds: 0, measured: 0, wealth: 0, top: { chest: k.chest, count: 0 } };
         s.count += k.count;
         s.kinds++;
+        if (k.count > s.top.count)
+            s.top = { chest: k.chest, count: k.count };
         if (v) {
             s.measuredKinds++;
             s.measured += k.count;
@@ -55,6 +60,7 @@ function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
     const openingWealth = [...bySource.values()].reduce((n, s) => n + (s.measured ? wealthOf(s) : meanValue * s.count), 0);
     const rows = [...bySource].map(([source, s]) => ({
         source,
+        topChest: s.top.chest,
         value: s.measured ? Math.round(s.wealth / s.measured) : null,
         count: s.count,
         kinds: s.kinds,
@@ -79,12 +85,24 @@ function clanWealthView(clanId, names, weeklyGoal, now = Date.now()) {
     const sources = rows
         .map((r) => ({ ...r, extraPerDay: extra.get(r.source) ?? null }))
         .sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || b.count - a.count || a.source.localeCompare(b.source));
+    const rewardIds = [...new Set(levels.flatMap((l) => l.items ?? []))];
+    const icons = await (0, item_icons_js_1.itemIconUrls)(rewardIds).catch(() => new Map());
+    const history = (0, game_clan_repo_js_1.getDailyClanStats)(clanId, new Date(now - HISTORY_DAYS * DAY_MS).toISOString().slice(0, 10))
+        .filter((d) => d.wealth !== null)
+        .map((d) => ({ gameDate: d.gameDate, wealth: d.wealth }));
     return {
         levels,
+        rewardChests: rewardIds.map((id) => ({
+            id,
+            name: names?.gifts?.[String(id)]?.chest ?? '',
+            iconUrl: icons.get(id) ?? null,
+            quality: names?.items?.[String(id)]?.quality ?? 0,
+        })),
         gauge,
         days,
         sources,
         measuredShare: chestsFound ? measuredChests / chestsFound : null,
+        history,
     };
 }
 //# sourceMappingURL=clan-wealth-view.js.map

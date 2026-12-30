@@ -96,6 +96,26 @@ export interface CommandTexts {
   chatsHead: string;
   /** One chat of that list, as the admins wrote it (the same in every language). */
   chatsLine: (chat: string) => string;
+  /** `wealth`: the clan's wealth (a short figure: 299.9M). */
+  wealthHead: (wealth: string) => string;
+  /** Held at its milestone. */
+  wealthHeld: (milestone: string) => string;
+  /** Climbing to the next milestone; `eta` ("15d") when known. */
+  wealthClimbing: (next: string, eta: string | null) => string;
+  /** Sliding back to its milestone; `eta` when known. */
+  wealthSliding: (milestone: string, eta: string | null) => string;
+  /** The chests' pace a day against what climbing away takes, and the share. */
+  wealthPace: (gain: string, need: string, share: string) => string;
+  /** What climbing away needs more a day: wealth, and chests at this week's mix. */
+  wealthGap: (gap: string, chests: string) => string;
+  /** The same in chest points per member a week; `goal` the clan's weekly goal when set. */
+  wealthPoints: (need: string, now: string, goal: string | null) => string;
+  /** The gap in chests of one source alone: "+943 Level 25 Crypt · +450 …". */
+  wealthKinds: (list: string) => string;
+  /** The chests already beat the decay above the milestone. */
+  wealthDone: (milestone: string) => string;
+  wealthNoPace: string;
+  wealthNotRead: string;
 }
 
 export const RU_WEEKS: Forms = { one: 'неделя', few: 'недели', many: 'недель', other: 'недели' };
@@ -163,6 +183,17 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     topLine: TOP_LINE,
     chatsHead: 'Chats to join:',
     chatsLine: CHAT_LINE,
+    wealthHead: (w) => `Clan wealth ${w}`,
+    wealthHeld: (m) => `held at ${m}`,
+    wealthClimbing: (n, e) => (e ? `climbing to ${n}, about ${e} away` : `climbing to ${n}`),
+    wealthSliding: (m, e) => (e ? `sliding back to ${m}, there in about ${e}` : `sliding back to ${m}`),
+    wealthPace: (g, n, s) => `Chests add ${g} a day; climbing away takes ${n} (${s})`,
+    wealthGap: (gap, c) => `To climb away: ${gap} more a day, about ${c} more chests a day`,
+    wealthPoints: (n, now, goal) => `In points: ${n} per member a week (now ${now}${goal ? `, goal ${goal}` : ''})`,
+    wealthKinds: (l) => `Or one source alone, a day: ${l}`,
+    wealthDone: (m) => `The chests already beat the decay above ${m} ✓`,
+    wealthNoPace: 'No pace yet: no chest value is measured.',
+    wealthNotRead: "The clan's wealth hasn't been read yet. Try again after the next scan.",
   },
   es: {
     locale: 'es-ES',
@@ -223,6 +254,17 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     topLine: TOP_LINE,
     chatsHead: 'Chats a los que unirte:',
     chatsLine: CHAT_LINE,
+    wealthHead: (w) => `Riqueza del clan ${w}`,
+    wealthHeld: (m) => `estancada en ${m}`,
+    wealthClimbing: (n, e) => (e ? `subiendo hacia ${n}, a unos ${e}` : `subiendo hacia ${n}`),
+    wealthSliding: (m, e) => (e ? `bajando de vuelta a ${m}, llega en unos ${e}` : `bajando de vuelta a ${m}`),
+    wealthPace: (g, n, s) => `Los cofres suman ${g} al día; alejarse requiere ${n} (${s})`,
+    wealthGap: (gap, c) => `Para alejarse: ${gap} más al día, unos ${c} cofres más al día`,
+    wealthPoints: (n, now, goal) => `En puntos: ${n} por miembro a la semana (ahora ${now}${goal ? `, objetivo ${goal}` : ''})`,
+    wealthKinds: (l) => `O una sola fuente, al día: ${l}`,
+    wealthDone: (m) => `Los cofres ya superan la pérdida por encima de ${m} ✓`,
+    wealthNoPace: 'Aún no hay ritmo: no hay ningún valor de cofre medido.',
+    wealthNotRead: 'La riqueza del clan aún no se ha leído. Prueba después del próximo escaneo.',
   },
   fr: {
     locale: 'fr-FR',
@@ -283,6 +325,17 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     topLine: TOP_LINE,
     chatsHead: 'Chats à rejoindre :',
     chatsLine: CHAT_LINE,
+    wealthHead: (w) => `Richesse du clan ${w}`,
+    wealthHeld: (m) => `bloquée à ${m}`,
+    wealthClimbing: (n, e) => (e ? `en route vers ${n}, encore environ ${e}` : `en route vers ${n}`),
+    wealthSliding: (m, e) => (e ? `redescend vers ${m}, dans environ ${e}` : `redescend vers ${m}`),
+    wealthPace: (g, n, s) => `Les coffres ajoutent ${g} par jour ; s'éloigner demande ${n} (${s})`,
+    wealthGap: (gap, c) => `Pour s'éloigner : ${gap} de plus par jour, environ ${c} coffres de plus par jour`,
+    wealthPoints: (n, now, goal) => `En points : ${n} par membre et par semaine (actuellement ${now}${goal ? `, objectif ${goal}` : ''})`,
+    wealthKinds: (l) => `Ou une seule source, par jour : ${l}`,
+    wealthDone: (m) => `Les coffres dépassent déjà la perte au-dessus de ${m} ✓`,
+    wealthNoPace: 'Pas encore de rythme : aucune valeur de coffre mesurée.',
+    wealthNotRead: "La richesse du clan n'a pas encore été lue. Réessayez après le prochain scan.",
   },
   ru: {
     locale: 'ru-RU',
@@ -343,6 +396,17 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     topLine: TOP_LINE,
     chatsHead: 'Чаты, в которые стоит вступить:',
     chatsLine: CHAT_LINE,
+    wealthHead: (w) => `Богатство клана ${w}`,
+    wealthHeld: (m) => `застряло на ${m}`,
+    wealthClimbing: (n, e) => (e ? `растёт к ${n}, ещё примерно ${e}` : `растёт к ${n}`),
+    wealthSliding: (m, e) => (e ? `откатывается к ${m}, примерно через ${e}` : `откатывается к ${m}`),
+    wealthPace: (g, n, s) => `Сундуки дают ${g} в день; чтобы оторваться, нужно ${n} (${s})`,
+    wealthGap: (gap, c) => `Чтобы оторваться: на ${gap} больше в день, примерно на ${c} сундуков больше в день`,
+    wealthPoints: (n, now, goal) => `В очках: ${n} на участника в неделю (сейчас ${now}${goal ? `, цель ${goal}` : ''})`,
+    wealthKinds: (l) => `Или только один источник, в день: ${l}`,
+    wealthDone: (m) => `Сундуки уже перекрывают потерю выше ${m} ✓`,
+    wealthNoPace: 'Темпа пока нет: ни один сундук ещё не измерен.',
+    wealthNotRead: 'Богатство клана ещё не прочитано. Попробуйте после следующего сканирования.',
   },
   de: {
     locale: 'de-DE',
@@ -403,6 +467,17 @@ export const COMMAND_TEXTS: Record<ReplyLanguage, CommandTexts> = {
     topLine: TOP_LINE,
     chatsHead: 'Chats zum Beitreten:',
     chatsLine: CHAT_LINE,
+    wealthHead: (w) => `Clan-Wohlstand ${w}`,
+    wealthHeld: (m) => `hängt bei ${m} fest`,
+    wealthClimbing: (n, e) => (e ? `steigt Richtung ${n}, noch etwa ${e}` : `steigt Richtung ${n}`),
+    wealthSliding: (m, e) => (e ? `fällt zurück auf ${m}, in etwa ${e}` : `fällt zurück auf ${m}`),
+    wealthPace: (g, n, s) => `Truhen bringen ${g} pro Tag; zum Lösen braucht es ${n} (${s})`,
+    wealthGap: (gap, c) => `Zum Lösen: ${gap} mehr pro Tag, etwa ${c} Truhen mehr pro Tag`,
+    wealthPoints: (n, now, goal) => `In Punkten: ${n} pro Mitglied und Woche (jetzt ${now}${goal ? `, Ziel ${goal}` : ''})`,
+    wealthKinds: (l) => `Oder nur eine Quelle, pro Tag: ${l}`,
+    wealthDone: (m) => `Die Truhen schlagen den Verfall über ${m} schon ✓`,
+    wealthNoPace: 'Noch kein Tempo: kein Truhenwert gemessen.',
+    wealthNotRead: 'Der Wohlstand des Clans wurde noch nicht gelesen. Versuche es nach dem nächsten Scan.',
   },
 };
 

@@ -100,7 +100,7 @@ import { getLastCompletedSession } from '../data/repositories/session-repo.js';
 import { getMemberSourceBreakdown, type BreakdownSectionKey } from '../data/member-source-breakdown.js';
 import { SCORE_EVENT_KEYS, eventScoreDates, getEventScores, type EventScores, type ScoreEventKey } from '../data/event-scores.js';
 import { clanRewardExclusionSql } from '../data/clan-reward-chests.js';
-import { queryLeaderboard, resolveWeeklyGoal } from '../web/routes/leaderboard-handler.js';
+import { queryLeaderboard, resolveWeeklyGoal, resolveWeeklyGoalPoints } from '../web/routes/leaderboard-handler.js';
 import { gameDateFor, gameWindow, weekLengthDays } from '../utils/game-day.js';
 import { memberGoalFor, weeklyGoalForDays, type AwaySpan, type MemberGoal } from '../utils/weekly-goal.js';
 import { getGoalAwaySpan } from '../data/goal-away.js';
@@ -118,7 +118,9 @@ import {
   sendGroupCommandReply,
   type SocketSender,
 } from '../game-protocol/chat-send.js';
-import { pluralWord, type CommandTexts, type Forms, type ReplyLanguage } from './chat-command-texts.js';
+import { COMMAND_TEXTS, pluralWord, type CommandTexts, type Forms, type ReplyLanguage } from './chat-command-texts.js';
+import { clanWealthView, type ClanWealthView } from '../data/clan-wealth-view.js';
+import { loadGameNames } from '../game-protocol/static-data.js';
 import { commandTexts } from './chat-command-variants.js';
 import { REPLY_VERSIONS, TOO_ALIKE, VARIETY_WINDOW_MS, accountRecentTexts, leastAlike } from './chat-variety.js';
 import { channelFor, chatAccountMismatch, isInviteKeyword, mutedBeforeSend, noteSendOutcome, siteNameFor } from './chat-invites.js';
@@ -158,7 +160,7 @@ export const GROUP_MAX_PER_HOUR = 12;
  * anyone asking again within REPEAT_WINDOW_MS gets nothing — it is right
  * there above. The rest (me, points, …) repeat per player.
  */
-export const SHARED_COMMANDS: readonly ChatCommand[] = ['top', 'events', 'chats', 'site', 'help', 'missing', 'inactive'];
+export const SHARED_COMMANDS: readonly ChatCommand[] = ['top', 'events', 'wealth', 'chats', 'site', 'help', 'missing', 'inactive'];
 /** How many lines `top` lists. */
 export const TOP_ENTRIES = 10;
 /** How many closed weeks `progress` lists before this one. */
@@ -172,9 +174,9 @@ export const SCORE_RECENT_DAYS = 7;
 
 // ── The words ──────────────────────────────────────────────────────────────
 
-export type ChatCommand = 'help' | 'me' | 'points' | 'chests' | 'top' | 'progress' | 'score' | 'events' | 'chats' | 'site' | 'missing' | 'inactive';
+export type ChatCommand = 'help' | 'me' | 'points' | 'chests' | 'top' | 'progress' | 'score' | 'events' | 'wealth' | 'chats' | 'site' | 'missing' | 'inactive';
 /** The commands as `help` lists them (English: they work in every language). */
-export const MEMBER_COMMANDS: readonly ChatCommand[] = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'chats', 'site'];
+export const MEMBER_COMMANDS: readonly ChatCommand[] = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'wealth', 'chats', 'site'];
 export const LEADER_COMMANDS: readonly ChatCommand[] = ['missing', 'inactive'];
 /**
  * The commands a clan switches on and off one by one. Not `help` (the
@@ -213,6 +215,7 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
   'неактивные': A('inactive', 'ru'),
   chats: A('chats'), groupchats: A('chats'), grupos: A('chats', 'es'), groupes: A('chats', 'fr'), gruppen: A('chats', 'de'),
   'чаты': A('chats', 'ru'), 'группы': A('chats', 'ru'),
+  wealth: A('wealth'), riqueza: A('wealth', 'es'), richesse: A('wealth', 'fr'), wohlstand: A('wealth', 'de'), 'богатство': A('wealth', 'ru'),
 };
 
 /** `chats` while the clan lists no chat: no command for the clan, never answered. */
@@ -713,6 +716,72 @@ async function eventsReply(c: Ctx): Promise<string> {
   return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
 }
 
+/** Sources in `wealth`'s "one kind alone" line. */
+const WEALTH_KINDS = 3;
+
+/**
+ * 299.9M / 48M / 3.06B / 556k: the clan wealth's figures, as the Wealth page
+ * writes them. Millions keep a decimal: 299,926,337 is 299.9M, never "300M" —
+ * a clan held at 300M sits just under it.
+ */
+function shortWealth(n: number): string {
+  const a = Math.abs(n);
+  const trim = (s: string) => s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+  if (a >= 1e9) return `${trim((n / 1e9).toFixed(2))}B`;
+  if (a >= 1e6) return `${trim((n / 1e6).toFixed(1))}M`;
+  if (a >= 1e4) return `${Math.round(n / 1e3)}k`;
+  return String(Math.round(n));
+}
+
+/**
+ * `wealth`, and the Copy box on My Clan → Wealth: the clan's wealth and where
+ * it stands against its milestone (● held, ▲ climbing, ▼ sliding — the glyph
+ * outside the words, so no wording can drop it), the chests' pace against what
+ * climbing away takes, then the gap in chests, in chest points per member a
+ * week and in chests of one source alone. One plain-text message; the lists'
+ * lines go from the bottom when a chat's limit is smaller.
+ */
+export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: number) => string, lang: ReplyLanguage, fits: (text: string) => boolean): string {
+  const g = v.gauge;
+  if (!g) return tx.wealthNotRead;
+  const eta = g.daysTo !== null ? durationText(g.daysTo * 86_400_000, tx.units) : null;
+  const state = g.state === 'climbing'
+    ? `▲ ${tx.wealthClimbing(shortWealth(g.next ?? g.milestone), eta)}`
+    : g.state === 'sliding'
+      ? `▼ ${tx.wealthSliding(shortWealth(g.milestone), eta)}`
+      : `● ${tx.wealthHeld(shortWealth(g.milestone))}`;
+  const head = [`${tx.wealthHead(shortWealth(g.wealth))} · ${state}`];
+  if (g.gainPerDay === null) return [...head, tx.wealthNoPace].join('\n');
+  head.push(tx.wealthPace(shortWealth(g.gainPerDay), shortWealth(g.needPerDay), `${Math.round((g.gainPerDay / g.needPerDay) * 100)}%`));
+  if (!g.gapPerDay) return [...head, tx.wealthDone(shortWealth(g.milestone))].join('\n');
+  const lines: string[] = [];
+  if (g.extraChestsPerDay !== null) lines.push(tx.wealthGap(shortWealth(g.gapPerDay), num(Math.round(g.extraChestsPerDay))));
+  const p = g.points;
+  if (p && p.neededPerMemberWeek !== null && p.perMemberWeek !== null) {
+    lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null));
+  }
+  const kinds = v.sources
+    .filter((s) => s.value !== null && s.extraPerDay !== null)
+    .slice(0, WEALTH_KINDS)
+    .map((s) => `+${num(Math.ceil(s.extraPerDay as number))} ${gameName(s.source, lang)}`);
+  if (kinds.length) lines.push(tx.wealthKinds(kinds.join(tx.listSep)));
+  return fitList(head, lines, [], tx.andMore, fits);
+}
+
+/** `wealth`'s reply in its first wording, in `lang`: what the Wealth page's Copy box holds. */
+export function wealthChatText(v: ClanWealthView, lang: ReplyLanguage): string {
+  const tx = COMMAND_TEXTS[lang];
+  const fmt = new Intl.NumberFormat(tx.locale);
+  return wealthMessage(v, tx, (n) => fmt.format(n), lang, (text) => fitsCommandReply(text, null));
+}
+
+async function wealthReply(c: Ctx): Promise<string> {
+  const v = await c.memo('wealth', async () => clanWealthView(
+    c.clan.id, await loadGameNames().catch(() => null), resolveWeeklyGoalPoints(c.clan), c.nowMs,
+  ));
+  return wealthMessage(v, c.tx, c.num, c.lang, c.fits);
+}
+
 /** The event calendar for `events`: what runs now (and when it ends), what comes next. */
 async function readEvents(c: Ctx): Promise<{
   live: Array<{ name: string; endMs: number | null }>; next: Array<{ name: string; startMs: number }>; tried: number; failed: number;
@@ -1005,6 +1074,7 @@ async function replyText(c: Ctx, command: ChatCommand): Promise<string> {
     case 'progress': text = progressReply(c); break;
     case 'score': text = await scoreReply(c); break;
     case 'events': text = await eventsReply(c); break;
+    case 'wealth': text = await wealthReply(c); break;
     case 'chats': text = chatsReply(c); break;
     case 'site': text = siteReply(c); break;
     case 'missing': text = missingReply(c); break;

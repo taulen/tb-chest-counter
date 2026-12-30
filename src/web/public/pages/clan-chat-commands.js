@@ -51,6 +51,7 @@ function commandDescription(command, limits) {
     case 'progress': return t('The last 4 weeks against the goal');
     case 'score': return t('Your score and rank in the scored event running now, or the one that just ended');
     case 'events': return t('Events running now and coming up');
+    case 'wealth': return t('The clan’s wealth: the milestone it sits at, the chests’ pace, and what climbing away takes');
     case 'chats': return t('The chats your members should join, as you list them here');
     case 'site': return t('The site’s address, and how to get a sign-in code');
     case 'missing': return t('Who is behind pace this week (only {leader} and {superior})', { leader: gameRankName(1), superior: gameRankName(2) });

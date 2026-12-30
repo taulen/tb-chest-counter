@@ -35,6 +35,7 @@ v158 `chat_command_settings.join_chats`.
 | `progress` | The last 4 closed weeks (points, rank, goal ✓/✗ judged by **that week's** goal, the player's own for a week they joined partway) and this week so far; weeks before the player joined (or while away, between a recorded leave and the return) say so |
 | `score` (`scores`) | The asker's points, place among the clan's players who scored, and the gap to the place above, in the **scored event running now** (Tin Man, Olympus, Ragnarök, Dark Omens — [event-scores.ts](../src/data/event-scores.ts), the game's own standings, with when they were read); none running: the one that ended within 7 days (`SCORE_RECENT_DAYS`); none of those: when the next one starts |
 | `events` (`calendar`) | Events running now (time left) and coming up (time until), from the event calendar feed. Only "ends in 4h", never a clock time or a time to reset (user, Dec 17 2026: anything more is unnecessary) |
+| `wealth` (`riqueza`, `richesse`, `богатство`, `Wohlstand`) | The clan's wealth and where it stands (● held at 300M, ▲ climbing to 3B with how long, ▼ sliding back), the chests' pace a day against what climbing away takes, then the gap: more wealth and chests a day, chest points per member a week (now, and the weekly goal), and the chests of one source alone — My Clan → Wealth's figures ([clan-wealth-view.ts](../src/data/clan-wealth-view.ts), docs/game-protocol.md "Clan wealth"). The page's **Copy** box holds the same message in the viewer's language (`wealthChatText`: the first wording), for pasting into any game chat. Same for anyone, so `SHARED_COMMANDS` |
 | `chats` (`groupchats`) | The chats the clan wants its members in: **the admins' own list**, one chat a line as they wrote it, under a heading — [below](#chats-the-clans-own-list). Only while the list has one |
 | `site` (`website`, `web`, `link`) | Where the tracker is: "TB Chest Counter, the clan tracker by taulen, is a website: open cwb . fyi in your browser." — the invite messages' own spelling (`siteNameFor`: the host spaced out, never `https://`, never a link — the game blocks those), and while code requests are answered, to reply `code` (in the group chat: it comes privately) |
 | `help` (`commands`) | The list; how to sign in when account invites are on ("code: your sign-in code for cwb . fyi" — the site spaced out, never a link; a welcome sends new members here); the leaders' commands for leaders |
@@ -112,7 +113,7 @@ newest completed scan (or, for replies sent inside a scan, that scan:
 
 - The **same command again within 10 min** (`REPEAT_WINDOW_MS`) gets nothing,
   `repeat`: the answer is in the chat. Per player and chat; in the group chat,
-  `top`, `events`, `chats`, `site`, `help`, `missing`, `inactive` (`SHARED_COMMANDS`) repeat for **anyone**
+  `top`, `events`, `wealth`, `chats`, `site`, `help`, `missing`, `inactive` (`SHARED_COMMANDS`) repeat for **anyone**
   — the answer is right above.
 - A player: **10 replies an hour** (`PLAYER_MAX_PER_HOUR`), then `player-limit`.
 - A run (each minute): **3 replies** (`COMMAND_REPLIES_PER_RUN`), 4–10 s apart

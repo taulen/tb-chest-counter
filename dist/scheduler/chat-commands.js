@@ -9,6 +9,8 @@ exports.replyLanguage = replyLanguage;
 exports.setCommandNextScanLookup = setCommandNextScanLookup;
 exports.fitsReply = fitsReply;
 exports.durationText = durationText;
+exports.wealthMessage = wealthMessage;
+exports.wealthChatText = wealthChatText;
 exports.buildCommandReply = buildCommandReply;
 exports.buildCommandReplyVersions = buildCommandReplyVersions;
 exports.hasWaitingChatCommands = hasWaitingChatCommands;
@@ -115,6 +117,8 @@ const game_texts_js_1 = require("../game-protocol/game-texts.js");
 const chat_js_1 = require("../game-protocol/chat.js");
 const chat_send_js_1 = require("../game-protocol/chat-send.js");
 const chat_command_texts_js_1 = require("./chat-command-texts.js");
+const clan_wealth_view_js_1 = require("../data/clan-wealth-view.js");
+const static_data_js_1 = require("../game-protocol/static-data.js");
 const chat_command_variants_js_1 = require("./chat-command-variants.js");
 const chat_variety_js_1 = require("./chat-variety.js");
 const chat_invites_js_1 = require("./chat-invites.js");
@@ -149,7 +153,7 @@ exports.GROUP_MAX_PER_HOUR = 12;
  * anyone asking again within REPEAT_WINDOW_MS gets nothing — it is right
  * there above. The rest (me, points, …) repeat per player.
  */
-exports.SHARED_COMMANDS = ['top', 'events', 'chats', 'site', 'help', 'missing', 'inactive'];
+exports.SHARED_COMMANDS = ['top', 'events', 'wealth', 'chats', 'site', 'help', 'missing', 'inactive'];
 /** How many lines `top` lists. */
 exports.TOP_ENTRIES = 10;
 /** How many closed weeks `progress` lists before this one. */
@@ -161,7 +165,7 @@ exports.INACTIVE_LOOKBACK_DAYS = 30;
 /** `score`: with no scored event running, one that ended this recently answers instead. */
 exports.SCORE_RECENT_DAYS = 7;
 /** The commands as `help` lists them (English: they work in every language). */
-exports.MEMBER_COMMANDS = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'chats', 'site'];
+exports.MEMBER_COMMANDS = ['me', 'points', 'chests', 'top', 'progress', 'score', 'events', 'wealth', 'chats', 'site'];
 exports.LEADER_COMMANDS = ['missing', 'inactive'];
 /**
  * The commands a clan switches on and off one by one. Not `help` (the
@@ -198,6 +202,7 @@ exports.ALIASES = {
     'неактивные': A('inactive', 'ru'),
     chats: A('chats'), groupchats: A('chats'), grupos: A('chats', 'es'), groupes: A('chats', 'fr'), gruppen: A('chats', 'de'),
     'чаты': A('chats', 'ru'), 'группы': A('chats', 'ru'),
+    wealth: A('wealth'), riqueza: A('wealth', 'es'), richesse: A('wealth', 'fr'), wohlstand: A('wealth', 'de'), 'богатство': A('wealth', 'ru'),
 };
 /** `chats` while the clan lists no chat: no command for the clan, never answered. */
 exports.NO_CHATS_LISTED = 'no-chats';
@@ -632,6 +637,73 @@ async function eventsReply(c) {
     ];
     return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
 }
+/** Sources in `wealth`'s "one kind alone" line. */
+const WEALTH_KINDS = 3;
+/**
+ * 299.9M / 48M / 3.06B / 556k: the clan wealth's figures, as the Wealth page
+ * writes them. Millions keep a decimal: 299,926,337 is 299.9M, never "300M" —
+ * a clan held at 300M sits just under it.
+ */
+function shortWealth(n) {
+    const a = Math.abs(n);
+    const trim = (s) => s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+    if (a >= 1e9)
+        return `${trim((n / 1e9).toFixed(2))}B`;
+    if (a >= 1e6)
+        return `${trim((n / 1e6).toFixed(1))}M`;
+    if (a >= 1e4)
+        return `${Math.round(n / 1e3)}k`;
+    return String(Math.round(n));
+}
+/**
+ * `wealth`, and the Copy box on My Clan → Wealth: the clan's wealth and where
+ * it stands against its milestone (● held, ▲ climbing, ▼ sliding — the glyph
+ * outside the words, so no wording can drop it), the chests' pace against what
+ * climbing away takes, then the gap in chests, in chest points per member a
+ * week and in chests of one source alone. One plain-text message; the lists'
+ * lines go from the bottom when a chat's limit is smaller.
+ */
+function wealthMessage(v, tx, num, lang, fits) {
+    const g = v.gauge;
+    if (!g)
+        return tx.wealthNotRead;
+    const eta = g.daysTo !== null ? durationText(g.daysTo * 86_400_000, tx.units) : null;
+    const state = g.state === 'climbing'
+        ? `▲ ${tx.wealthClimbing(shortWealth(g.next ?? g.milestone), eta)}`
+        : g.state === 'sliding'
+            ? `▼ ${tx.wealthSliding(shortWealth(g.milestone), eta)}`
+            : `● ${tx.wealthHeld(shortWealth(g.milestone))}`;
+    const head = [`${tx.wealthHead(shortWealth(g.wealth))} · ${state}`];
+    if (g.gainPerDay === null)
+        return [...head, tx.wealthNoPace].join('\n');
+    head.push(tx.wealthPace(shortWealth(g.gainPerDay), shortWealth(g.needPerDay), `${Math.round((g.gainPerDay / g.needPerDay) * 100)}%`));
+    if (!g.gapPerDay)
+        return [...head, tx.wealthDone(shortWealth(g.milestone))].join('\n');
+    const lines = [];
+    if (g.extraChestsPerDay !== null)
+        lines.push(tx.wealthGap(shortWealth(g.gapPerDay), num(Math.round(g.extraChestsPerDay))));
+    const p = g.points;
+    if (p && p.neededPerMemberWeek !== null && p.perMemberWeek !== null) {
+        lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null));
+    }
+    const kinds = v.sources
+        .filter((s) => s.value !== null && s.extraPerDay !== null)
+        .slice(0, WEALTH_KINDS)
+        .map((s) => `+${num(Math.ceil(s.extraPerDay))} ${gameName(s.source, lang)}`);
+    if (kinds.length)
+        lines.push(tx.wealthKinds(kinds.join(tx.listSep)));
+    return fitList(head, lines, [], tx.andMore, fits);
+}
+/** `wealth`'s reply in its first wording, in `lang`: what the Wealth page's Copy box holds. */
+function wealthChatText(v, lang) {
+    const tx = chat_command_texts_js_1.COMMAND_TEXTS[lang];
+    const fmt = new Intl.NumberFormat(tx.locale);
+    return wealthMessage(v, tx, (n) => fmt.format(n), lang, (text) => (0, chat_send_js_1.fitsCommandReply)(text, null));
+}
+async function wealthReply(c) {
+    const v = await c.memo('wealth', async () => (0, clan_wealth_view_js_1.clanWealthView)(c.clan.id, await (0, static_data_js_1.loadGameNames)().catch(() => null), (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)(c.clan), c.nowMs));
+    return wealthMessage(v, c.tx, c.num, c.lang, c.fits);
+}
 /** The event calendar for `events`: what runs now (and when it ends), what comes next. */
 async function readEvents(c) {
     const live = [];
@@ -912,6 +984,9 @@ async function replyText(c, command) {
             break;
         case 'events':
             text = await eventsReply(c);
+            break;
+        case 'wealth':
+            text = await wealthReply(c);
             break;
         case 'chats':
             text = chatsReply(c);

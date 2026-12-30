@@ -19,12 +19,13 @@ function buildClanWealthLevels(table) {
         if (from === null || speed === null)
             continue;
         const reward = Array.isArray(row[4]) ? row[4] : [];
-        const items = reward[0] && typeof reward[0] === 'object' && !Array.isArray(reward[0]) ? Object.values(reward[0]) : [];
+        const items = reward[0] && typeof reward[0] === 'object' && !Array.isArray(reward[0]) ? reward[0] : {};
         out.push({
             from,
             fasterFrom: num(row[3]) ?? from,
             decayPerHour: Math.round((speed * 3600) / 1e6),
-            chests: items.reduce((n, c) => n + (num(c) ?? 0), 0),
+            chests: Object.values(items).reduce((n, c) => n + (num(c) ?? 0), 0),
+            items: Object.keys(items).map(Number).filter(Number.isInteger).sort((a, b) => a - b),
         });
     }
     return out.sort((a, b) => a.from - b.from);

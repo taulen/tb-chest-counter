@@ -27,6 +27,7 @@ describe('buildClanWealthLevels', () => {
     expect(levels.map((l) => l.from)).toEqual([0, 3e5, 3e6, 3e7, 3e8, 3e9, 3e10]);
     expect(levels.map((l) => l.decayPerHour)).toEqual([200, 2e3, 2e4, 2e5, 2e6, 2e7, 2e8]);
     expect(levels.map((l) => l.chests)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(levels[2].items).toEqual([200300, 200301]);
     expect(levels[4].fasterFrom).toBe(300_010_000);
   });
 

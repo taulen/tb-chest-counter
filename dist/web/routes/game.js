@@ -36,6 +36,9 @@ const clan_buildings_view_js_1 = require("../../data/clan-buildings-view.js");
 const clan_wealth_view_js_1 = require("../../data/clan-wealth-view.js");
 const clan_repo_js_1 = require("../../data/repositories/clan-repo.js");
 const leaderboard_handler_js_1 = require("./leaderboard-handler.js");
+const chat_commands_js_1 = require("../../scheduler/chat-commands.js");
+const chat_command_repo_js_1 = require("../../data/repositories/chat-command-repo.js");
+const user_repo_js_1 = require("../../data/repositories/user-repo.js");
 const clan_announcement_repo_js_1 = require("../../data/repositories/clan-announcement-repo.js");
 const translate_js_1 = require("../../external/translate.js");
 const item_icons_js_1 = require("../../game-art/item-icons.js");
@@ -704,7 +707,16 @@ function createGameRouter() {
     router.get('/clan/wealth', async (req, res) => {
         const clanId = req.clanId;
         const names = await (0, static_data_js_1.loadGameNames)().catch(() => null);
-        res.json((0, clan_wealth_view_js_1.clanWealthView)(clanId, names, (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)((0, clan_repo_js_1.getClanById)(clanId))));
+        const view = await (0, clan_wealth_view_js_1.clanWealthView)(clanId, names, (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)((0, clan_repo_js_1.getClanById)(clanId)));
+        // The Copy box: `wealth`'s reply in the viewer's language, ready for the
+        // game's chat; and whether members can ask the scanner account for it.
+        const lang = (0, user_repo_js_1.isValidLanguage)(req.query.lang) ? req.query.lang : 'en';
+        const commands = (0, chat_command_repo_js_1.getChatCommandSettings)(clanId);
+        res.json({
+            ...view,
+            chatText: (0, chat_commands_js_1.wealthChatText)(view, lang),
+            chatCommand: commands.enabled && !commands.disabledCommands.includes('wealth'),
+        });
     });
     /**
      * The clan's announcements, read from the scanner account's own journal
