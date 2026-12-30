@@ -9,20 +9,36 @@ exports.planGiftClaims = planGiftClaims;
  * measured `measured.get(type)` times is skipped, and at most `max` requests
  * a scan are picked. The game keeps the per-chest number on its server (no
  * static table or reply carries it), but it recounts wealth on every read, so
- * the difference across one request is that chest type's points. Pure.
+ * the difference across one request is that chest type's points.
+ *
+ * The least-measured type goes first (counting this scan's picks), so every
+ * type gets a reading before any gets another; ties in plan order. Until Dec
+ * 30 2026 it took plan order: the same crypt chests filled the 20 a scan
+ * until each had 8, and clan 5's Epic Ancient squad chests — 2,692 a week, an
+ * epic squad chest worth ~3,100 against the 620 average — waited unmeasured.
+ * Returned in plan order. Pure.
  */
 function pickWealthProbes(types, measured, samples, max) {
-    const taken = new Map();
-    const out = new Set();
-    for (let i = 0; i < types.length && out.size < max; i++) {
-        const t = types[i];
-        const n = taken.get(t) ?? 0;
-        if ((measured.get(t) ?? 0) + n >= samples)
-            continue;
-        taken.set(t, n + 1);
-        out.add(i);
+    // Each type's requests in plan order, and its readings so far.
+    const queue = new Map();
+    types.forEach((t, i) => (queue.get(t) ?? queue.set(t, []).get(t)).push(i));
+    const count = new Map([...queue.keys()].map((t) => [t, measured.get(t) ?? 0]));
+    const out = [];
+    while (out.length < max) {
+        let best = null;
+        for (const [t, idxs] of queue) {
+            const n = count.get(t);
+            if (!idxs.length || n >= samples)
+                continue;
+            if (best === null || n < count.get(best) || (n === count.get(best) && idxs[0] < queue.get(best)[0]))
+                best = t;
+        }
+        if (best === null)
+            break;
+        out.push(queue.get(best).shift());
+        count.set(best, count.get(best) + 1);
     }
-    return out;
+    return new Set(out.sort((a, b) => a - b));
 }
 function planGiftClaims(gifts, maxEntries, maxChests) {
     const byType = new Map();
