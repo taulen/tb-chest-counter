@@ -12071,11 +12071,13 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 /* The ladder: one step per level, its Chest of Wealth over its threshold and
    decay; reached steps lit, the clan's step ringed, the next one marked.
    Scrolls sideways on a phone. */
+/* It scrolls sideways, so it clips on every side: the top padding holds the
+   "Now" tag (9px above its step), the sides the step's ring. */
 .wealth-ladder {
   position: relative;
   list-style: none;
   margin: 0;
-  padding: 4px 0 2px;
+  padding: 14px 3px 4px;
   display: grid;
   grid-template-columns: repeat(6, minmax(96px, 1fr));
   gap: 10px;
