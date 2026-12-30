@@ -24,6 +24,33 @@ export interface ClaimRequest<G> {
   chests: number;
 }
 
+/**
+ * Which claim requests get the clan's wealth read right before and right
+ * after (indexes into the requests' gift types), so each chest type's wealth
+ * points are measured `samples` times and then no more: a type already
+ * measured `measured.get(type)` times is skipped, and at most `max` requests
+ * a scan are picked. The game keeps the per-chest number on its server (no
+ * static table or reply carries it), but it recounts wealth on every read, so
+ * the difference across one request is that chest type's points. Pure.
+ */
+export function pickWealthProbes(
+  types: readonly number[],
+  measured: ReadonlyMap<number, number>,
+  samples: number,
+  max: number,
+): Set<number> {
+  const taken = new Map<number, number>();
+  const out = new Set<number>();
+  for (let i = 0; i < types.length && out.size < max; i++) {
+    const t = types[i];
+    const n = taken.get(t) ?? 0;
+    if ((measured.get(t) ?? 0) + n >= samples) continue;
+    taken.set(t, n + 1);
+    out.add(i);
+  }
+  return out;
+}
+
 export function planGiftClaims<G extends { giftId: number; giftType: number; count: number }>(
   gifts: readonly G[],
   maxEntries: number,

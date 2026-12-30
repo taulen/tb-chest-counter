@@ -88,11 +88,29 @@ IL2CPP metadata: `[Items, Units, Heroes, Equipments, Titles, Subscriptions,
 HeroExp, CaptainExp, Exp, Techs, Buffs, BuffsWithDuration, RatingContribution,
 Customizations, Rarity, Contracts]`. `rewards` is field 0; field 12,
 RatingContribution, is kept in `game_claims.rating_contribution` (v165, Dec 30
-2026; NULL before) — read to learn what a chest adds to the clan's wealth,
-which no static table says. Wealth itself is `ClanChestRating` in the client:
-T37 = `ClanChestRatingLevelStatic` `[levelStorage, speed, …, rewardForRating]`,
-`speed` the decay in millionths of a point per second (55,556 = the window's
-"−200 per hour"); clans config `clan_chest_rating_period` 23400 s.
+2026; NULL before). It is **not** the wealth a chest adds: 0 for every chest of
+the first scans (crypt, Bank, Seasonal store, both clans).
+
+**Clan wealth** is `ClanChestRating` in the client. T37 =
+`ClanChestRatingLevelStatic` `[levelStorage, speed, storageToSlowdown,
+storageToSpeedup, rewardForRating]`: thresholds 0 / 300k / 3M / 30M / 300M /
+3B / 30B, `speed` the decay in millionths of a point per second (55,556 = the
+Wealth window's "−200 per hour"; ×10 each level), the faster decay from
+threshold + 10,000, one more Chest of Wealth per level (claimable every
+`clan_chest_rating_period` 23400 s). The Capital reply (14003) carries the
+tracker ids from the `trackers` game config: 37 `clan_chest_rating_count` (=
+message 25 key 7), 38 `last_bump` (the speed threshold in force, e.g.
+30,010,000 = still on the level below's decay), 39 `recount_ts`, 40
+`reward_ts`. **What a chest adds is on the game's server only**: no item,
+crypt, atom, payment, reward or config field carries it, and the client has
+no code that computes it (Dec 30 2026, checked by the IL2CPP class and method
+names). The server recounts on every read, so the scan measures it: a few
+Gifts-tab requests a scan (`pickWealthProbes`, until each chest type has 8
+per clan in 30 days, at most 20 a scan) get message 25 read right before and
+right after, back to back — `game_claims.wealth_before` / `wealth_after` /
+`wealth_ms` (v166). Points per chest = (after − before + decay over
+`wealth_ms`) / `batch_size`; another member opening a chest in the same
+second is the only noise.
 
 What an item is worth comes from T8 (names.json `items`, NAMES_FORMAT 10; see
 GameItem in [static-data.ts](../src/game-protocol/static-data.ts)): f1 kind,

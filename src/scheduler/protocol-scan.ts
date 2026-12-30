@@ -35,7 +35,7 @@ import {
   UNTRACKED_RESOURCE_SLUGS,
 } from '../data/repositories/resource-repo.js';
 import { chestTypeFor } from '../data/chest-names.js';
-import { parseClaimRatingContribution, parseClaimRewards } from '../game-protocol/messages.js';
+import { parseClaimRatingContribution, parseClaimRewards, parseClanStats } from '../game-protocol/messages.js';
 import { ledgerToRows } from '../game-protocol/ledger-rows.js';
 import { makeMemberResolver } from '../game-protocol/member-sync.js';
 import type { CaptureData } from './game-protocol-phase.js';
@@ -43,7 +43,7 @@ import type { NamedGift } from '../data/repositories/game-protocol-repo.js';
 import type { GiftEntry } from '../models/types.js';
 import { childLogger } from '../utils/logger.js';
 import { CLAIM_GAP, requestGap } from '../utils/request-gap.js';
-import { planGiftClaims } from '../game-protocol/claim-plan.js';
+import { pickWealthProbes, planGiftClaims } from '../game-protocol/claim-plan.js';
 
 const log = childLogger('protocol-scan');
 
@@ -51,6 +51,11 @@ const log = childLogger('protocol-scan');
 const CLAIM_BATCH_MAX = 100;
 /** Chests per claim request: a bigger stack is split across requests (claim-plan.ts). */
 const CLAIM_CHESTS_MAX = 100;
+/** Wealth measurements wanted per chest type and clan within WEALTH_PROBE_DAYS. */
+const WEALTH_PROBE_SAMPLES = 8;
+const WEALTH_PROBE_DAYS = 30;
+/** Most claim requests measured in one scan (each costs one clan-stats read, 25). */
+const WEALTH_PROBE_MAX = 20;
 /** Sender name used when the game gave us neither a member link nor a name. */
 const UNKNOWN_SENDER = '[Unknown]';
 /** Ledger items already reported as untracked in this process (one System note each). */
@@ -76,6 +81,16 @@ export interface ProtocolScanTally {
   resourceRows: number;
   /** Short notes for the session row (empty when everything went cleanly). */
   warnings: string[];
+}
+
+/** gift type → claim requests already measured for wealth (WEALTH_PROBE_DAYS). */
+function measuredWealthTypes(clanId: number): Map<number, number> {
+  const since = new Date(Date.now() - WEALTH_PROBE_DAYS * 86_400_000).toISOString();
+  const rows = getDb().prepare(
+    `SELECT gift_type AS t, COUNT(*) AS n FROM game_claims
+      WHERE clan_id = ? AND wealth_after IS NOT NULL AND claimed_at >= ? GROUP BY gift_type`,
+  ).all(clanId, since) as Array<{ t: number; n: number }>;
+  return new Map(rows.map((r) => [r.t, r.n]));
 }
 
 export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): Promise<ProtocolScanTally> {
@@ -155,8 +170,9 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
   //    holds the rest. Triumphal chests go exactly as the game's Open button
   //    does: one chest per request, a 3× bundle three requests.
   const saveClaim = getDb().prepare(
-    `INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids, rating_contribution)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, batch_size, gift_ids, rating_contribution,
+                              wealth_before, wealth_after, wealth_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   // A varied gap between claims, quicker than a player clicks Open by hand.
   const gap = () => requestGap(CLAIM_GAP[0], CLAIM_GAP[1]);
@@ -185,7 +201,7 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
         const reply = await d.client.claim({ [g.giftId]: 1 });
         saveClaim.run(
           clanId, sessionId, g.giftId, g.giftType, g.tab, JSON.stringify(parseClaimRewards(reply)), new Date().toISOString(), 1, null,
-          parseClaimRatingContribution(reply),
+          parseClaimRatingContribution(reply), null, null, null,
         );
       } catch (err) {
         claimFailed(g.giftId, err);
@@ -199,21 +215,53 @@ export async function recordAndClaim(ctx: ProtocolScanContext, d: CaptureData): 
     }
   };
 
-  progress(true);
-  for (const req of planGiftClaims(d.gifts.filter((g) => g.tab === 1), CLAIM_BATCH_MAX, CLAIM_CHESTS_MAX)) {
+  // Wealth probes: a few requests a scan get the clan's wealth read right
+  // before and right after (claim-plan.ts pickWealthProbes) until each chest
+  // type has WEALTH_PROBE_SAMPLES measurements. They go first and back to
+  // back, so one request's "after" is the next one's "before". A read that
+  // fails stops the probing for this scan; it never holds a claim up.
+  const plan = planGiftClaims(d.gifts.filter((g) => g.tab === 1), CLAIM_BATCH_MAX, CLAIM_CHESTS_MAX);
+  const probe = pickWealthProbes(plan.map((r) => r.giftType), measuredWealthTypes(clanId), WEALTH_PROBE_SAMPLES, WEALTH_PROBE_MAX);
+  const ordered = [
+    ...plan.filter((_, i) => probe.has(i)).map((req) => ({ req, measure: true })),
+    ...plan.filter((_, i) => !probe.has(i)).map((req) => ({ req, measure: false })),
+  ];
+  let wealthReadable = true;
+  type WealthRead = { wealth: number; at: number };
+  let lastRead: WealthRead | null = null;
+  const readWealth = async (): Promise<WealthRead | null> => {
+    if (!wealthReadable) return null;
     try {
+      const wealth = parseClanStats(await d.client.clanStats(d.record.clanId))?.wealth ?? null;
+      if (wealth !== null) return { wealth, at: Date.now() };
+    } catch {
+      // fall through: stop probing for this scan
+    }
+    wealthReadable = false;
+    return null;
+  };
+
+  progress(true);
+  for (const { req, measure } of ordered) {
+    try {
+      const before: WealthRead | null = measure ? (lastRead ?? (await readWealth())) : null;
+      lastRead = null;
       const ask: Record<number, number> = {};
       for (const p of req.parts) ask[p.gift.giftId] = p.n;
       const reply = await d.client.claim(ask);
+      const after: WealthRead | null = before ? await readWealth() : null;
+      const wealth = before && after ? [before.wealth, after.wealth, after.at - before.at] : [null, null, null];
       saveClaim.run(
         clanId, sessionId, req.parts[0].gift.giftId, req.giftType, 1, JSON.stringify(parseClaimRewards(reply)), new Date().toISOString(),
         req.chests, req.parts.length > 1 ? JSON.stringify(req.parts.map((p) => p.gift.giftId)) : null,
-        parseClaimRatingContribution(reply),
+        parseClaimRatingContribution(reply), ...wealth,
       );
+      lastRead = after;
       openedChests += req.chests;
       progress(true);
       await gap();
     } catch {
+      lastRead = null;
       await gap();
       for (const p of req.parts) await claimChests(p.gift, p.n);
     }

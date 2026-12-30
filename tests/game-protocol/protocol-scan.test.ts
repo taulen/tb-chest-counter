@@ -160,6 +160,61 @@ describe('recordAndClaim', () => {
     expect(client.claims).toEqual([{ 50: 3 }, { 50: 1 }, { 50: 1 }, { 50: 1 }]);
   });
 
+  it("reads the clan's wealth around the probed requests, back to back, then stops once a type has its samples", async () => {
+    const miana = upsertMember('Miana', 1).id;
+    // The game's wealth: +100 a Bone Chest, +1,000 a Silver Chest, recounted on every read.
+    const per: Record<number, number> = { 30: 100, 32: 100, 31: 1000 };
+    let wealth = 300_000_000;
+    let reads = 0;
+    const client = Object.assign(fakeClient(), {
+      async clanStats(): Promise<Frame> {
+        reads++;
+        return { type: 25, seq: 1, head: [25, 1], body: [[{ 1: 1, 7: wealth }]], children: [], events: [] };
+      },
+    });
+    const claim = client.claim.bind(client);
+    client.claim = async (gifts: Record<number, number>) => {
+      for (const [id, n] of Object.entries(gifts)) wealth += (per[Number(id)] ?? 0) * n;
+      return claim(gifts);
+    };
+    const silver = { giftType: 1156, chestName: 'Silver Chest', sourceName: 'Bank' };
+    await recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([
+      gift(30, 501, 'Miana'), gift(31, 501, 'Miana', silver), gift(32, 501, 'Miana'),
+    ], new Map([[501, miana]]), client));
+
+    // Two requests, three reads: the first request's "after" is the second's "before".
+    expect(reads).toBe(3);
+    expect(getDb().prepare('SELECT gift_type, batch_size, wealth_after - wealth_before AS gained FROM game_claims ORDER BY id').all()).toEqual([
+      { gift_type: 5212, batch_size: 2, gained: 200 },
+      { gift_type: 1156, batch_size: 1, gained: 1000 },
+    ]);
+
+    // A type with its 8 measurements is opened without reads.
+    getDb().prepare(`UPDATE game_claims SET wealth_after = 1, wealth_before = 1 WHERE gift_type = 5212`).run();
+    for (let i = 0; i < 7; i++) {
+      getDb().prepare(
+        `INSERT INTO game_claims (clan_id, session_id, gift_id, gift_type, tab, rewards, claimed_at, wealth_before, wealth_after)
+         VALUES (1, 1, 1, 5212, 1, '{}', ?, 1, 1)`,
+      ).run(new Date().toISOString());
+    }
+    reads = 0;
+    await recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([gift(33, 501, 'Miana')], new Map([[501, miana]]), client));
+    expect(reads).toBe(0);
+  });
+
+  it('opens every chest when the wealth read fails, measuring nothing', async () => {
+    const miana = upsertMember('Miana', 1).id;
+    const client = Object.assign(fakeClient(), {
+      async clanStats(): Promise<Frame> { throw new Error('timeout'); },
+    });
+    const tally = await recordAndClaim(ctx(sessionRepo.createSession('manual', 1).id), capture([
+      gift(30, 501, 'Miana'), gift(31, 501, 'Miana', { giftType: 1156, chestName: 'Silver Chest', sourceName: 'Bank' }),
+    ], new Map([[501, miana]]), client));
+    expect(tally).toMatchObject({ claimed: 2, claimFailures: 0 });
+    expect(client.claims).toEqual([{ 30: 1 }, { 31: 1 }]);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM game_claims WHERE wealth_after IS NOT NULL').get()).toEqual({ n: 0 });
+  });
+
   it('keeps a chest whose claim failed, and a re-run neither loses nor doubles it', async () => {
     const miana = upsertMember('Miana', 1).id;
     const gifts = [gift(20, 501, 'Miana'), gift(21, 501, 'Miana')];

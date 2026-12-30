@@ -3571,6 +3571,22 @@ const MIGRATIONS: Migration[] = [
       if (!cols.some((c) => c.name === 'rating_contribution')) database.exec('ALTER TABLE game_claims ADD COLUMN rating_contribution INTEGER');
     },
   },
+  {
+    // game_claims.wealth_before / wealth_after / wealth_ms (Dec 30 2026): the
+    // clan's wealth (message 25 key 7) read right before and right after a
+    // claim request, and the ms between the two reads — what that chest type
+    // adds to the clan's wealth, which the game keeps on its server
+    // (RatingContribution, v165, came back 0 for every chest). Only the
+    // requests picked to measure (claim-plan.ts pickWealthProbes); NULL else.
+    // Guarded: runMigrations may replay this.
+    version: 166,
+    run: (database): void => {
+      const cols = new Set((database.prepare('PRAGMA table_info(game_claims)').all() as Array<{ name: string }>).map((c) => c.name));
+      for (const col of ['wealth_before', 'wealth_after', 'wealth_ms']) {
+        if (!cols.has(col)) database.exec(`ALTER TABLE game_claims ADD COLUMN ${col} INTEGER`);
+      }
+    },
+  },
 ];
 
 /**
