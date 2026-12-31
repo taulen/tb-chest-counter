@@ -637,8 +637,6 @@ async function eventsReply(c) {
     ];
     return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
 }
-/** Sources in `wealth`'s "one kind alone" line. */
-const WEALTH_KINDS = 3;
 /**
  * 299.9M / 48M / 3.06B / 556k: the clan wealth's figures, as the Wealth page
  * writes them. Millions keep a decimal: 299,926,337 is 299.9M, never "300M" —
@@ -659,11 +657,11 @@ function shortWealth(n) {
  * `wealth`, and the Copy box on My Clan → Wealth: the clan's wealth and where
  * it stands against its milestone (● held, ▲ climbing, ▼ sliding — the glyph
  * outside the words, so no wording can drop it), the chests' pace against what
- * pushing past the milestone takes, then the gap in chests, in chest points per member a
- * week and in chests of one source alone. One plain-text message; the lists'
- * lines go from the bottom when a chat's limit is smaller.
+ * pushing past the milestone takes, then the gap in chests and in chest points
+ * per member a week. One plain-text message; the gap's lines go from the
+ * bottom when a chat's limit is smaller.
  */
-function wealthMessage(v, tx, num, lang, fits) {
+function wealthMessage(v, tx, num, fits) {
     const g = v.gauge;
     if (!g)
         return tx.wealthNotRead;
@@ -686,23 +684,17 @@ function wealthMessage(v, tx, num, lang, fits) {
     if (p && p.neededPerMemberWeek !== null && p.perMemberWeek !== null) {
         lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null, v.days));
     }
-    const kinds = v.sources
-        .filter((s) => s.value !== null && s.extraPerDay !== null)
-        .slice(0, WEALTH_KINDS)
-        .map((s) => `+${num(Math.ceil(s.extraPerDay))} ${gameName(s.source, lang)}`);
-    if (kinds.length)
-        lines.push(tx.wealthKinds(kinds.join(tx.listSep)));
     return fitList(head, lines, [], tx.andMore, fits);
 }
 /** `wealth`'s reply in its first wording, in `lang`: what the Wealth page's Copy box holds. */
 function wealthChatText(v, lang) {
     const tx = chat_command_texts_js_1.COMMAND_TEXTS[lang];
     const fmt = new Intl.NumberFormat(tx.locale);
-    return wealthMessage(v, tx, (n) => fmt.format(n), lang, (text) => (0, chat_send_js_1.fitsCommandReply)(text, null));
+    return wealthMessage(v, tx, (n) => fmt.format(n), (text) => (0, chat_send_js_1.fitsCommandReply)(text, null));
 }
 async function wealthReply(c) {
     const v = await c.memo('wealth', async () => (0, clan_wealth_view_js_1.clanWealthView)(c.clan.id, await (0, static_data_js_1.loadGameNames)().catch(() => null), (0, leaderboard_handler_js_1.resolveWeeklyGoalPoints)(c.clan), c.nowMs));
-    return wealthMessage(v, c.tx, c.num, c.lang, c.fits);
+    return wealthMessage(v, c.tx, c.num, c.fits);
 }
 /** The event calendar for `events`: what runs now (and when it ends), what comes next. */
 async function readEvents(c) {

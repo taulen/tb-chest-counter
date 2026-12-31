@@ -716,9 +716,6 @@ async function eventsReply(c: Ctx): Promise<string> {
   return fitList(lines.slice(0, 1), lines.slice(1, 1 + EVENT_LINES), [], c.tx.andMore, c.fits);
 }
 
-/** Sources in `wealth`'s "one kind alone" line. */
-const WEALTH_KINDS = 3;
-
 /**
  * 299.9M / 48M / 3.06B / 556k: the clan wealth's figures, as the Wealth page
  * writes them. Millions keep a decimal: 299,926,337 is 299.9M, never "300M" —
@@ -737,11 +734,11 @@ function shortWealth(n: number): string {
  * `wealth`, and the Copy box on My Clan → Wealth: the clan's wealth and where
  * it stands against its milestone (● held, ▲ climbing, ▼ sliding — the glyph
  * outside the words, so no wording can drop it), the chests' pace against what
- * pushing past the milestone takes, then the gap in chests, in chest points per member a
- * week and in chests of one source alone. One plain-text message; the lists'
- * lines go from the bottom when a chat's limit is smaller.
+ * pushing past the milestone takes, then the gap in chests and in chest points
+ * per member a week. One plain-text message; the gap's lines go from the
+ * bottom when a chat's limit is smaller.
  */
-export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: number) => string, lang: ReplyLanguage, fits: (text: string) => boolean): string {
+export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: number) => string, fits: (text: string) => boolean): string {
   const g = v.gauge;
   if (!g) return tx.wealthNotRead;
   const eta = g.daysTo !== null ? durationText(g.daysTo * 86_400_000, tx.units) : null;
@@ -760,11 +757,6 @@ export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: numb
   if (p && p.neededPerMemberWeek !== null && p.perMemberWeek !== null) {
     lines.push(tx.wealthPoints(num(Math.round(p.neededPerMemberWeek)), num(Math.round(p.perMemberWeek)), p.weeklyGoal ? num(p.weeklyGoal) : null, v.days));
   }
-  const kinds = v.sources
-    .filter((s) => s.value !== null && s.extraPerDay !== null)
-    .slice(0, WEALTH_KINDS)
-    .map((s) => `+${num(Math.ceil(s.extraPerDay as number))} ${gameName(s.source, lang)}`);
-  if (kinds.length) lines.push(tx.wealthKinds(kinds.join(tx.listSep)));
   return fitList(head, lines, [], tx.andMore, fits);
 }
 
@@ -772,14 +764,14 @@ export function wealthMessage(v: ClanWealthView, tx: CommandTexts, num: (n: numb
 export function wealthChatText(v: ClanWealthView, lang: ReplyLanguage): string {
   const tx = COMMAND_TEXTS[lang];
   const fmt = new Intl.NumberFormat(tx.locale);
-  return wealthMessage(v, tx, (n) => fmt.format(n), lang, (text) => fitsCommandReply(text, null));
+  return wealthMessage(v, tx, (n) => fmt.format(n), (text) => fitsCommandReply(text, null));
 }
 
 async function wealthReply(c: Ctx): Promise<string> {
   const v = await c.memo('wealth', async () => clanWealthView(
     c.clan.id, await loadGameNames().catch(() => null), resolveWeeklyGoalPoints(c.clan), c.nowMs,
   ));
-  return wealthMessage(v, c.tx, c.num, c.lang, c.fits);
+  return wealthMessage(v, c.tx, c.num, c.fits);
 }
 
 /** The event calendar for `events`: what runs now (and when it ends), what comes next. */

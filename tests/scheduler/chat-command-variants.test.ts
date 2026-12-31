@@ -74,7 +74,6 @@ const SAMPLES: Record<VariedKey, { args: unknown[][]; also?: string[] }> = {
   wealthPace: { args: [['G1', 'N1', 'S1', 'M1']] },
   wealthGap: { args: [['GAP', 'C1', 'M1']] },
   wealthPoints: { args: [['N1', 'NOW', 'G1', 7], ['N1', 'NOW', null, 7]] },
-  wealthKinds: { args: [['LIST']] },
   wealthDone: { args: [['M1']] },
   wealthNoPace: { args: [[]] },
   wealthNotRead: { args: [[]] },

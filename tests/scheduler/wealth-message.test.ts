@@ -1,8 +1,8 @@
 /**
  * `wealth` (chat command) and the Wealth page's Copy box: one plain-text
  * message from the clan's wealth view — where it stands, the chests' pace
- * against what climbing away takes, and the gap in chests, points and one
- * source alone. Clan 2's figures of Dec 30 2026.
+ * against what pushing past takes, and the gap in chests and points.
+ * Clan 2's figures of Dec 30 2026.
  */
 import { describe, expect, it } from 'vitest';
 import { wealthChatText, wealthMessage } from '../../src/scheduler/chat-commands.js';
@@ -25,13 +25,12 @@ const view = (g: WealthGauge | null): ClanWealthView => ({
 });
 
 describe('wealthMessage', () => {
-  it('held: where it stands, the pace, and the gap in chests, points and one kind', () => {
+  it('held: where it stands, the pace, and the gap in chests and points', () => {
     expect(wealthChatText(view(gauge), 'en')).toBe([
       'Clan wealth 299.9M · ● held at 300M',
       'Chests add 11.3M a day; pushing past 300M takes 48M (24%)',
       'To push past 300M: 36.7M more a day, about 1,506 more chests a day',
       'Points needed: 17,438 per member a week (last 7 days: 4,096, weekly goal 12,000)',
-      'Or one source alone, a day: +943 Level 25 Crypt · +2,385 Level 20 Crypt · +450 Level 25 epic Crypt',
     ].join('\n'));
   });
 
@@ -55,7 +54,7 @@ describe('wealthMessage', () => {
   it('fits a small chat: the list lines go from the bottom', () => {
     const tx = COMMAND_TEXTS.en;
     const fmt = new Intl.NumberFormat(tx.locale);
-    const text = wealthMessage(view(gauge), tx, (n) => fmt.format(n), 'en', (t) => t.length <= 200);
+    const text = wealthMessage(view(gauge), tx, (n) => fmt.format(n), (t) => t.length <= 200);
     expect(text.length).toBeLessThanOrEqual(200);
     expect(text.startsWith('Clan wealth 299.9M')).toBe(true);
   });
