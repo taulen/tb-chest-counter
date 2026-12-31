@@ -4,7 +4,7 @@
 //   hero     the clan's level chest, its wealth, held / climbing / sliding,
 //            and the chests' pace against what pushing past its milestone takes (a bar);
 //   ladder   the game's levels as steps, each with its Chest of Wealth and
-//            decay, the clan's step marked;
+//            decay, the clan's step marked (the milestone it is held at);
 //   takes    what pushing past needs: more wealth, chests and points a day as
 //            three figures, and the chests of one source alone as chest chips;
 //   chart    the last month's wealth with the milestone drawn across it;
@@ -180,8 +180,13 @@ function wealthHtml(r) {
   </div>`;
 }
 
-/** The level the game's own window marks: the highest threshold reached (299.9M is "> 30M"). */
-const gameLevel = (levels, wealth) => levels.reduce((n, l, i) => (wealth >= l.from ? i : n), 0);
+/**
+ * The level the clan is at: its milestone, the one the badge names. A clan
+ * held at 300M dips just under it between pushes (299.9M), where the game's
+ * own window says "> 30M"; the hero's chest and the ladder's "Now" stay on
+ * the 300M it is held at. Away from a milestone it is the threshold reached.
+ */
+const levelHere = (levels, g) => Math.max(0, levels.findIndex((l) => l.from === g.milestone));
 
 /** The Chest of Wealth a level adds (its newest reward chest), or null. */
 function levelChest(levels, i, chests) {
@@ -210,7 +215,7 @@ function stateBadgeHtml(g) {
 }
 
 function heroHtml(g, levels, chests, r) {
-  const chest = levelChest(levels, gameLevel(levels, g.wealth), chests);
+  const chest = levelChest(levels, levelHere(levels, g), chests);
   const share = g.gainPerDay !== null && g.needPerDay ? g.gainPerDay / g.needPerDay : null;
   const pace = g.gainPerDay === null
     ? `<p class="ui-sub">${esc(t('No pace yet: it needs the last week’s chests and at least one measured chest value.'))}</p>`
@@ -261,7 +266,7 @@ function howHtml(g, levels, r) {
 // ─── Ladder: the game's levels ───────────────────────────────────────────
 
 function ladderHtml(g, levels, chests) {
-  const here = gameLevel(levels, g.wealth);
+  const here = levelHere(levels, g);
   const steps = levels.map((l, i) => {
     if (i === 0) return '';
     const state = i < here ? 'is-past' : i === here ? 'is-here' : i === here + 1 ? 'is-next' : 'is-future';
