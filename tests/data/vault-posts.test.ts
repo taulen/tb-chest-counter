@@ -24,7 +24,7 @@ const ms = (iso: string) => Date.parse(iso);
 function vault(objectId: number, objectType: number, owner: number, firstSeen: string, lastSeen = firstSeen, x = 790, y = 162): RaisedVault {
   return {
     objectId, objectType, level: objectType % 100, realm: 260, x, y, ownerId: owner, memberId: null, ownerName: null, inClan: true,
-    raisedAt: null, firstSeen, lastSeen,
+    raisedAt: null, goneAt: null, firstSeen, lastSeen,
   };
 }
 

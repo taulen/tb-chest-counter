@@ -827,7 +827,7 @@
   {
     "type": "table",
     "name": "game_map_objects",
-    "sql": "CREATE TABLE game_map_objects ( clan_id INTEGER NOT NULL REFERENCES clans(id), object_id INTEGER NOT NULL, object_type INTEGER NOT NULL, object_name TEXT NOT NULL DEFAULT '', level INTEGER, realm INTEGER, x INTEGER, y INTEGER, owner_id INTEGER, expires_at INTEGER, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY (clan_id, object_id) )"
+    "sql": "CREATE TABLE game_map_objects ( clan_id INTEGER NOT NULL REFERENCES clans(id), object_id INTEGER NOT NULL, object_type INTEGER NOT NULL, object_name TEXT NOT NULL DEFAULT '', level INTEGER, realm INTEGER, x INTEGER, y INTEGER, owner_id INTEGER, expires_at INTEGER, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, gone_at TEXT, PRIMARY KEY (clan_id, object_id) )"
   },
   {
     "type": "table",

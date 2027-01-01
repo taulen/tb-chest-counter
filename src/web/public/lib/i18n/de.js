@@ -1005,6 +1005,10 @@ export const ui = {
   // pages/ancients-vaults.js
   "Not seen on the map": "Nicht auf der Karte gesehen",
   "Still standing · last seen {time}": "Steht noch · zuletzt gesehen {time}",
+  "Not taken down · last seen {time}": "Nicht erobert · zuletzt gesehen {time}",
+  "Not known if it was taken down · last seen {time}": "Unbekannt, ob erobert · zuletzt gesehen {time}",
+  "Not taken down": "Nicht erobert",
+  "Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.": "Stehende Schatzkammern werden jede Minute geprüft. Alle verschwinden, wenn das Event endet; eine, die dann noch stand, wurde nicht erobert.",
   "Taken down · last seen {time}": "Erobert · zuletzt gesehen {time}",
   "Posted by {name}": "Gepostet von {name}",
   "Posted {time}": "Gepostet {time}",
@@ -1013,7 +1017,6 @@ export const ui = {
   "The map around the clan has not been read yet.": "Die Karte um den Clan wurde noch nicht gelesen.",
   "Vaults are read from the map since {date}, after this run.": "Schatzkammern werden seit {date} von der Karte gelesen, nach diesem Durchgang.",
   "A vault goes up within about 10 squares of the city of the member who raised it, on the first day of the run. Each scan reads the map there.": "Eine Schatzkammer erscheint am ersten Tag des Durchgangs im Umkreis von etwa 10 Feldern um die Stadt des Mitglieds, das sie errichtet hat. Jeder Scan liest dort die Karte.",
-  "A vault taken down before the next scan is not seen.": "Eine Schatzkammer, die vor dem nächsten Scan erobert wird, wird nicht gesehen.",
   "Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.": "Schatzkammer-Links werden jede Minute aus {chats} gelesen, und die Karte zeigt, wer die Schatzkammer errichtet hat. War sie schon weg, zählt sie für das Mitglied, das sie gepostet hat, wenn es in diesem Lauf nur diese eine gepostet hat, sonst steht dort Unbekannt.",
   "Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.": "Wähle unter Clans → Im Spiel → Kampfberichte den Chat, in dem Mitglieder ihre Schatzkammern verlinken, dann zeigt dies, wer seine gepostet hat.",
   "{n} vaults raised by players outside the clan were also seen nearby.": { one: "{n} Schatzkammer eines Spielers außerhalb des Clans wurde ebenfalls in der Nähe gesehen.", other: "{n} Schatzkammern von Spielern außerhalb des Clans wurden ebenfalls in der Nähe gesehen." },

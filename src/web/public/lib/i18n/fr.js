@@ -1005,6 +1005,10 @@ export const ui = {
   // pages/ancients-vaults.js
   "Not seen on the map": "Pas vu sur la carte",
   "Still standing · last seen {time}": "Debout · vue en dernier {time}",
+  "Not taken down · last seen {time}": "Non abattue · vue en dernier {time}",
+  "Not known if it was taken down · last seen {time}": "On ignore si elle a été abattue · vue en dernier {time}",
+  "Not taken down": "Non abattues",
+  "Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.": "Les chambres fortes debout sont vérifiées chaque minute. Toutes disparaissent à la fin de l’événement : une chambre encore debout à ce moment n’a pas été abattue.",
   "Taken down · last seen {time}": "Abattue · vue en dernier {time}",
   "Posted by {name}": "Publié par {name}",
   "Posted {time}": "Publié {time}",
@@ -1013,7 +1017,6 @@ export const ui = {
   "The map around the clan has not been read yet.": "La carte autour du clan n’a pas encore été lue.",
   "Vaults are read from the map since {date}, after this run.": "Les Chambres Fortes sont lues sur la carte depuis le {date}, après cette édition.",
   "A vault goes up within about 10 squares of the city of the member who raised it, on the first day of the run. Each scan reads the map there.": "Une Chambre Forte apparaît à environ 10 cases de la ville du membre qui l’a dressée, le premier jour de l’édition. Chaque scan lit la carte à cet endroit.",
-  "A vault taken down before the next scan is not seen.": "Une Chambre Forte abattue avant le scan suivant n’est pas vue.",
   "Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.": "Les liens de chambres fortes sont lus dans {chats} chaque minute, et la carte montre qui a dressé la chambre forte. Si elle avait déjà disparu, elle compte pour le membre qui l’a publiée quand c’est la seule qu’il a publiée pendant la session, sinon elle est notée Inconnu.",
   "Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.": "Choisissez sous Clans → En jeu → Rapports de bataille le chat où les membres publient le lien de leur chambre forte, et ceci montrera qui a publié la sienne.",
   "{n} vaults raised by players outside the clan were also seen nearby.": { one: "{n} Chambre Forte dressée par un joueur hors du clan a aussi été vue à proximité.", other: "{n} Chambres Fortes dressées par des joueurs hors du clan ont aussi été vues à proximité." },

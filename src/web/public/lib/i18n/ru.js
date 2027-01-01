@@ -1005,6 +1005,10 @@ export const ui = {
   // pages/ancients-vaults.js
   "Not seen on the map": "Не замечено на карте",
   "Still standing · last seen {time}": "Стоит · последний раз {time}",
+  "Not taken down · last seen {time}": "Не взята · последний раз {time}",
+  "Not known if it was taken down · last seen {time}": "Неизвестно, взята ли · последний раз {time}",
+  "Not taken down": "Не взяты",
+  "Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.": "Стоящие сокровищницы проверяются каждую минуту. Все они исчезают с окончанием события, поэтому та, что ещё стояла, не была взята.",
   "Taken down · last seen {time}": "Взята · последний раз {time}",
   "Posted by {name}": "Опубликовал(а) {name}",
   "Posted {time}": "Опубликовано {time}",
@@ -1013,7 +1017,6 @@ export const ui = {
   "The map around the clan has not been read yet.": "Карта вокруг клана ещё не прочитана.",
   "Vaults are read from the map since {date}, after this run.": "Сокровищницы читаются с карты с {date}, уже после этого события.",
   "A vault goes up within about 10 squares of the city of the member who raised it, on the first day of the run. Each scan reads the map there.": "Сокровищница появляется примерно в 10 клетках от города участника, который её поднял, в первый день события. Каждый скан читает там карту.",
-  "A vault taken down before the next scan is not seen.": "Сокровищница, взятая до следующего скана, не видна.",
   "Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.": "Ссылки на сокровищницы читаются из {chats} каждую минуту, а карта показывает, кто поднял сокровищницу. Если её уже не было, она засчитывается опубликовавшему участнику, когда это его единственная сокровищница за забег, иначе указано «Неизвестно».",
   "Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.": "Выберите в Кланы → В игре → Боевые отчёты чат, где участники публикуют ссылки на свои сокровищницы, — и здесь будет видно, кто опубликовал свою.",
   "{n} vaults raised by players outside the clan were also seen nearby.": { one: "Рядом также видна {n} сокровищница игрока не из клана.", few: "Рядом также видны {n} сокровищницы игроков не из клана.", many: "Рядом также видно {n} сокровищниц игроков не из клана.", other: "Рядом также видны {n} сокровищницы игроков не из клана." },

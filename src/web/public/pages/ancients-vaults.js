@@ -19,10 +19,10 @@
 // One row per member (a member raises one vault a run; over All time the
 // count is how many runs they raised one in), sortable, 25 a page, and the
 // active members with none folded away under it — like "Did not participate".
-// First seen = the first scan that saw it. The mark says whether it still
-// stood at the newest scan (the map pass reads a standing vault's tile until
-// it is gone): a green ✓ once it was taken down, a red ✗ while it stands. Its
-// hover is the last scan that saw it — the take-down happened after that.
+// First seen = the first scan that saw it. The mark
+// says what became of it: a green ✓ taken down, a red ✗ still standing (or
+// still up when the event closed), "?" when no check was near the close. Its
+// hover is the last time it was seen.
 
 import { api } from '../lib/api.js';
 import { esc, memberLink, formatDate, formatDateShort } from '../lib/ui.js';
@@ -120,10 +120,14 @@ function unknownPosts(posts) {
 function downMark(r) {
   if (!r.seen) return { glyph: '<span class="vault-mark is-unseen" aria-hidden="true">—</span>', words: t('Not seen on the map') };
   const time = seenWhen(r.lastSeen);
-  const words = r.standing
-    ? t('Still standing · last seen {time}', { time })
-    : t('Taken down · last seen {time}', { time });
-  const glyph = `<span class="vault-mark ${r.standing ? 'is-standing' : 'is-down'}" aria-hidden="true">${r.standing ? '✗' : '✓'}</span>`;
+  const words = {
+    standing: () => t('Still standing · last seen {time}', { time }),
+    stood: () => t('Not taken down · last seen {time}', { time }),
+    down: () => t('Taken down · last seen {time}', { time }),
+    unknown: () => t('Not known if it was taken down · last seen {time}', { time }),
+  }[r.outcome]();
+  const [cls, mark] = { down: ['is-down', '✓'], unknown: ['is-unseen', '?'] }[r.outcome] ?? ['is-standing', '✗'];
+  const glyph = `<span class="vault-mark ${cls}" aria-hidden="true">${mark}</span>`;
   return { glyph, words };
 }
 
@@ -137,6 +141,9 @@ function postMark(r) {
   }
   return { glyph: '<span class="vault-mark is-standing" aria-hidden="true">✗</span>', words: t('Not posted') };
 }
+
+/** What became of a vault (data/vault-outcome.ts), least taken down first. */
+const OUTCOMES = ['standing', 'stood', 'unknown', 'down'];
 
 /** One row per raiser: their vaults on the map and in the vault chat, levels, count, first sighting, whether one still stands. */
 function raisersOf(raised, posts) {
@@ -156,7 +163,7 @@ function raisersOf(raised, posts) {
   // A vault nobody can be credited with has a row of its own.
   const unknown = unknownPosts(posts).map((p) => ({
     memberId: null, name: t('Unknown'), postedBy: p.postedBy, vaults: [], posts: [p], levels: [p.level], topLevel: p.level, count: 1,
-    seen: false, firstSeen: '', lastSeen: '', standing: false, posted: true, postedAt: p.at, unseenPosted: 1,
+    seen: false, firstSeen: '', lastSeen: '', outcome: 'unknown', posted: true, postedAt: p.at, unseenPosted: 1,
   }));
   return [...[...byKey.values()].map((r) => {
     const onlyPosted = r.posts.filter((p) => unseen.has(p));
@@ -172,8 +179,8 @@ function raisersOf(raised, posts) {
       seen,
       firstSeen: seen ? r.vaults.map((v) => v.firstSeen).sort()[0] : '',
       lastSeen: seen ? r.vaults.map((v) => v.lastSeen).sort().at(-1) : '',
-      // Over All time a raiser has a vault per run; any still up counts.
-      standing: r.vaults.some((v) => v.standing === true),
+      // Over All time a raiser has a vault per run; the one least taken down counts.
+      outcome: OUTCOMES.find((o) => r.vaults.some((v) => v.outcome === o)) ?? 'unknown',
       posted: r.posts.length > 0,
       postedAt: r.posts.map((p) => p.at).sort()[0] ?? '',
       unseenPosted: onlyPosted.length,
@@ -193,7 +200,7 @@ function sorted(rows) {
     // Still standing sorts first ascending, then the most recently seen; not seen last.
     else if (sort.key === 'down') {
       d = (Number(!a.seen) - Number(!b.seen))
-        || ((a.standing ? 0 : 1) - (b.standing ? 0 : 1) || b.lastSeen.localeCompare(a.lastSeen)) * dir;
+        || (OUTCOMES.indexOf(a.outcome) - OUTCOMES.indexOf(b.outcome) || b.lastSeen.localeCompare(a.lastSeen)) * dir;
     }
     // Not posted first ascending: the ones to ask.
     else if (sort.key === 'posted') d = ((a.posted ? 1 : 0) - (b.posted ? 1 : 0) || a.postedAt.localeCompare(b.postedAt)) * dir;
@@ -250,7 +257,7 @@ function vaultsHtml(data, members, to) {
   const posts = asList(data.posts);
   const notes = [
     esc(t('A vault goes up within about 10 squares of the city of the member who raised it, on the first day of the run. Each scan reads the map there.')),
-    esc(t('A vault taken down before the next scan is not seen.')),
+    esc(t('Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.')),
   ];
   if (hasChat) {
     notes.push(esc(t('Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.', { chats: chats.join(', ') })));
@@ -274,8 +281,9 @@ function vaultsHtml(data, members, to) {
   const raisedIds = new Set(rows.map((r) => r.memberId).filter(Boolean));
   const eligible = members.filter((m) => !to || !m.firstSeen || m.firstSeen < to);
   const without = eligible.filter((m) => !raisedIds.has(m.id));
-  // Vaults (not raisers) the newest scan still saw.
-  const standing = data.raised.filter((v) => v.standing === true).length;
+  // Vaults (not raisers) still up, now or as their run's event closed.
+  const stood = data.raised.filter((v) => v.outcome === 'stood').length;
+  const standing = data.raised.filter((v) => v.outcome === 'standing').length + stood;
   const total = data.raised.length + unseen;
   // Every member is to post their vault: who didn't, whether the map saw theirs or not.
   const postedIds = new Set(rows.filter((r) => r.posted).map((r) => r.memberId));
@@ -294,7 +302,7 @@ function vaultsHtml(data, members, to) {
       ${hasChat ? stat(t('Not posted'), notPosted.toLocaleString(), tn(eligible.length, 'of {n} member', 'of {n} members'), false,
         '<span class="vault-mark is-standing" aria-hidden="true">✗</span>') : ''}
       ${stat(t('No vault seen'), without.length.toLocaleString(), tn(eligible.length, 'of {n} member', 'of {n} members'))}
-      ${stat(t('Still standing'), standing.toLocaleString(), tn(data.raised.length, 'of {n} vault', 'of {n} vaults'), false,
+      ${stat(stood ? t('Not taken down') : t('Still standing'), standing.toLocaleString(), tn(data.raised.length, 'of {n} vault', 'of {n} vaults'), false,
         '<span class="vault-mark is-standing" aria-hidden="true">✗</span>')}
     </div>`;
 

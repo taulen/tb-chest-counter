@@ -93,8 +93,8 @@ import {
   saveGifts,
   saveLedger,
   saveCityStatuses,
+  markVaultsGone,
   saveMapObjects,
-  lastMapPassAt,
   vaultsSeenSince,
   savePlayers,
   saveRawSnapshot,
@@ -688,11 +688,10 @@ async function readMapPass(clanId: number, d: CaptureData, now: string, treasure
   // This run's vaults so far: whose are found, and which still stood at the last pass.
   const known = vaultsSeenSince(clanId, new Date(nowMs - VAULT_RUN_LOOKBACK_MS).toISOString());
   const knownIds = new Set(known.map((v) => v.objectId));
-  const lastPass = lastMapPassAt(clanId);
   const mine = known.filter((v) => v.ownerId !== null && memberIds.has(v.ownerId));
   const track = mine
     .filter((v) => v.x !== null && v.y !== null)
-    .filter((v) => (v.expiresAt === null || v.expiresAt > nowSec) && (lastPass === null || v.lastSeen >= lastPass))
+    .filter((v) => (v.expiresAt === null || v.expiresAt > nowSec) && v.goneAt === null)
     .map((v) => tileOf(v.x as number, v.y as number));
 
   const lastTreasure = listRunsOfType(clanId, ANCIENTS_TREASURE_EVENT_TYPE)[0];
@@ -739,6 +738,7 @@ async function readMapPass(clanId: number, d: CaptureData, now: string, treasure
     await pause();
   }
   const fresh = saveMapObjects(clanId, [...rows.values()], now);
+  markVaultsGone(clanId, d.client.realmId, plan.readTiles, new Set(rows.keys()), now);
   const statusChanges = saveCityStatuses(clanId, [...cities.values()], now);
   const shielded = [...cities.values()].filter((c) => c.shielded).length;
   const burning = [...cities.values()].filter((c) => c.burning).length;

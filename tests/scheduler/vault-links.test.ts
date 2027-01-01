@@ -4,15 +4,17 @@ import type { Wire } from '../../src/game-protocol/codec.js';
 import { getDb } from '../../src/data/database.js';
 import { saveChatMessages } from '../../src/data/repositories/chat-repo.js';
 import { setReportChats } from '../../src/data/repositories/battle-report-repo.js';
+import { saveEventRun } from '../../src/data/repositories/game-event-repo.js';
 import { listRaisedVaults } from '../../src/data/repositories/game-protocol-repo.js';
 import { listVaultPosts } from '../../src/data/vault-posts.js';
 import { makeTestDb, seedTwoClans } from '../helpers/test-db.js';
 
 const session = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('../../src/scheduler/event-poller.js', () => ({
+  keptSessionClans: () => (session.client ? [1] : []),
   withKeptGameSession: async (_clanId: number, job: (c: unknown) => Promise<unknown>) => (session.client ? job(session.client) : undefined),
 }));
-const { hasWaitingVaultLinks, lookUpLinkedVaults } = await import('../../src/scheduler/vault-links.js');
+const { hasWaitingVaultLinks, lookUpLinkedVaults, vaultWatchTick } = await import('../../src/scheduler/vault-links.js');
 
 const CHAT = 'sendbird_group_channel_9_vaults';
 const POSTER = 4599909974017;
@@ -72,5 +74,25 @@ describe('a vault linked in the vault chat', () => {
     const vaults = listRaisedVaults(1);
     expect(vaults).toMatchObject([{ objectId: 77, ownerId: RAISER, ownerName: 'raiser', level: 44 }]);
     expect(listVaultPosts(1, null, null, vaults)).toMatchObject([{ raiser: 'map', objectId: 77, name: 'raiser', postedBy: 'poster' }]);
+  });
+
+  it('is checked every minute while the event runs, and marked gone once its tile no longer holds it', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const run = (endsAt: number) => saveEventRun(1, { type: 1023, run: 1, occurrence: 1, state: 1, startsAt: nowSec - 7200, endsAt }, { code: 'clandoom_preparation', title: "Ancients' Treasure" });
+    link(30_000);
+    const client = game(60_000);
+    session.client = client;
+    await lookUpLinkedVaults(1);
+    await vaultWatchTick(); // no event on: nothing asked
+    expect(client.mapTiles).toHaveBeenCalledTimes(1);
+    run(nowSec + 3600);
+    await vaultWatchTick();
+    expect(client.mapTiles).toHaveBeenCalledTimes(2);
+    expect(listRaisedVaults(1)[0].goneAt).toBeNull();
+    client.mapTiles.mockResolvedValue({ type: 312, seq: 0, head: [312, 0], body: [[[[1], []]]], children: [], events: [] });
+    await vaultWatchTick();
+    expect(listRaisedVaults(1)[0].goneAt).not.toBeNull();
+    await vaultWatchTick(); // gone: not asked again
+    expect(client.mapTiles).toHaveBeenCalledTimes(3);
   });
 });

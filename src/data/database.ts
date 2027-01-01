@@ -3587,6 +3587,29 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    // game_map_objects.gone_at (Jan 1 2027): the first read of a vault's tile
+    // that no longer held it. Every vault leaves the map when Ancients'
+    // Treasure (1023) closes, so only one gone BEFORE that was taken down
+    // (data/vault-outcome.ts); until now any vault missing from the newest
+    // scan was called taken down. Older rows: the run's last_read is its last
+    // scan before the end, so a vault last seen before it was missing by then.
+    // Guarded: runMigrations may replay this.
+    version: 167,
+    run: (database): void => {
+      const cols = database.prepare('PRAGMA table_info(game_map_objects)').all() as Array<{ name: string }>;
+      if (cols.some((c) => c.name === 'gone_at')) return;
+      database.exec('ALTER TABLE game_map_objects ADD COLUMN gone_at TEXT');
+      database.exec(`
+        UPDATE game_map_objects SET gone_at = (
+          SELECT r.last_read FROM game_event_runs r
+           WHERE r.clan_id = game_map_objects.clan_id AND r.event_type = 1023
+             AND r.starts_at <= game_map_objects.expires_at - 86400 + 120 AND r.ends_at > game_map_objects.expires_at - 86400
+             AND r.last_read > game_map_objects.last_seen AND unixepoch(r.last_read) < r.ends_at
+           ORDER BY r.last_read DESC LIMIT 1)
+         WHERE object_name LIKE '%vault%' AND expires_at IS NOT NULL`);
+    },
+  },
 ];
 
 /**

@@ -55,6 +55,10 @@ class TilePlan {
                 n++;
         return n;
     }
+    /** The tiles read so far. */
+    get readTiles() {
+        return this.done;
+    }
     /** Tiles read so far. */
     get readCount() {
         return this.done.size;

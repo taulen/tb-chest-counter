@@ -69,6 +69,11 @@ export class TilePlan {
     return n;
   }
 
+  /** The tiles read so far. */
+  get readTiles(): ReadonlySet<number> {
+    return this.done;
+  }
+
   /** Tiles read so far. */
   get readCount(): number {
     return this.done.size;

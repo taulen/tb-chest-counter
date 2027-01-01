@@ -1005,6 +1005,10 @@ export const ui = {
   // pages/ancients-vaults.js
   "Not seen on the map": "No visto en el mapa",
   "Still standing · last seen {time}": "En pie · última vez {time}",
+  "Not taken down · last seen {time}": "No derribada · última vez {time}",
+  "Not known if it was taken down · last seen {time}": "No se sabe si fue derribada · última vez {time}",
+  "Not taken down": "No derribadas",
+  "Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.": "Las bóvedas en pie se comprueban cada minuto. Todas desaparecen al terminar el evento, así que una que seguía en pie entonces no fue derribada.",
   "Taken down · last seen {time}": "Derribada · última vez {time}",
   "Posted by {name}": "Publicado por {name}",
   "Posted {time}": "Publicado {time}",
@@ -1013,7 +1017,6 @@ export const ui = {
   "The map around the clan has not been read yet.": "Todavía no se ha leído el mapa alrededor del clan.",
   "Vaults are read from the map since {date}, after this run.": "Las bóvedas se leen del mapa desde el {date}, después de esta edición.",
   "A vault goes up within about 10 squares of the city of the member who raised it, on the first day of the run. Each scan reads the map there.": "Una bóveda aparece a unas 10 casillas de la ciudad del miembro que la levantó, el primer día de la edición. Cada escaneo lee el mapa allí.",
-  "A vault taken down before the next scan is not seen.": "Una bóveda derribada antes del siguiente escaneo no se ve.",
   "Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.": "Los enlaces a bóvedas se leen de {chats} cada minuto, y el mapa muestra quién levantó la bóveda. Si ya no estaba, cuenta para el miembro que la publicó cuando es la única que publicó en la ronda; si no, aparece como Desconocido.",
   "Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.": "Elige en Clanes → En el juego → Informes de batalla el chat donde los miembros enlazan sus bóvedas, y aquí se verá quién publicó la suya.",
   "{n} vaults raised by players outside the clan were also seen nearby.": { one: "También se vio cerca {n} bóveda levantada por un jugador de fuera del clan.", other: "También se vieron cerca {n} bóvedas levantadas por jugadores de fuera del clan." },

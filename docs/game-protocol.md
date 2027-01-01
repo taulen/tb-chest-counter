@@ -642,10 +642,15 @@ Each capture also, every cycle:
   read every scan; in 3½ days it found one other member-owned object, a Mimic
   Chest.) **Events → Ancients → Vaults** shows who raised one in the selected
   run — vaults first seen in its window (`GET /api/tinman/vaults?from=&to=`,
-  `listRaisedVaults`) with first seen and a take-down mark — green ✓ once it
-  is gone, red ✗ while the newest map pass still saw it (`standing`: its
-  `last_seen` ≥ `MAX(game_players.map_seen_at)`, which the pass stamps with
-  the same time; hover = last seen, so the take-down came after it) —
+  `listRaisedVaults`) with first seen and what became of it
+  ([vault-outcome.ts](../src/data/vault-outcome.ts)): every vault leaves the
+  map when Ancients' Treasure closes (the run's `ends_at`: 16:30 UTC in normal
+  kingdoms, 17:00 in a Seasonal Kingdom), so only one gone before that
+  (`gone_at`, v167: the first read of its tile without it) was taken down ✓;
+  one still up then, or last seen under 2 h before, was not ✗; else "?".
+  While the event runs, the vault watch
+  ([vault-links.ts](../src/scheduler/vault-links.ts)) checks every standing
+  vault each minute on the kept game session (Jan 1 2027) —
   members without one, and how
   many vaults of players outside the clan were seen nearby. A vault raised and
   taken down between two scans is never seen. With a **vault chat** picked

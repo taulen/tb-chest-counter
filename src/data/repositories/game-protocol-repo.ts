@@ -5,6 +5,7 @@
  * ledger entry id — so re-reading the same data is always an update, never a
  * duplicate. See docs/game-protocol.md.
  */
+import { tileOf } from '../../game-protocol/messages.js';
 import { gunzipSync, gzipSync } from 'zlib';
 import { getDb } from '../database.js';
 import type { CityCaptain, ClanMember, PlayerRecord, LedgerEntry } from '../../game-protocol/messages.js';
@@ -703,7 +704,7 @@ export function saveMapObjects(clanId: number, objects: MapObjectRow[], now = ne
   const upsert = db.prepare(
     `INSERT INTO game_map_objects (clan_id, object_id, object_type, object_name, level, realm, x, y, owner_id, expires_at, first_seen, last_seen)
      VALUES (@clanId, @objectId, @type, @name, @level, @realm, @x, @y, @ownerId, @expiresAt, @now, @now)
-     ON CONFLICT (clan_id, object_id) DO UPDATE SET level = excluded.level, expires_at = excluded.expires_at, last_seen = excluded.last_seen`,
+     ON CONFLICT (clan_id, object_id) DO UPDATE SET level = excluded.level, expires_at = excluded.expires_at, last_seen = excluded.last_seen, gone_at = NULL`,
   );
   let fresh = 0;
   db.transaction(() => {
@@ -741,6 +742,8 @@ export interface RaisedVault {
   inClan: boolean;
   firstSeen: string;
   lastSeen: string;
+  /** The first read of its tile without it (ISO), or null. */
+  goneAt: string | null;
 }
 
 /**
@@ -751,7 +754,7 @@ export interface RaisedVault {
  */
 export function listRaisedVaults(clanId: number, from?: string | null, to?: string | null): RaisedVault[] {
   const rows = getDb().prepare(
-    `SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.expires_at, o.first_seen, o.last_seen,
+    `SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.expires_at, o.first_seen, o.last_seen, o.gone_at,
             m.id AS member_id, m.name AS member_name, gp.name AS player_name
        FROM game_map_objects o
        LEFT JOIN members m ON m.clan_id = o.clan_id AND m.game_player_id = o.owner_id
@@ -761,7 +764,7 @@ export function listRaisedVaults(clanId: number, from?: string | null, to?: stri
       ORDER BY o.first_seen, o.object_id`,
   ).all(clanId, from ?? null, from ?? null, to ?? null, to ?? null) as Array<{
     object_id: number; object_type: number; level: number | null; realm: number | null; x: number | null; y: number | null;
-    owner_id: number | null; expires_at: number | null; first_seen: string; last_seen: string;
+    owner_id: number | null; expires_at: number | null; first_seen: string; last_seen: string; gone_at: string | null;
     member_id: number | null; member_name: string | null; player_name: string | null;
   }>;
   return rows.map((r) => ({
@@ -778,7 +781,25 @@ export function listRaisedVaults(clanId: number, from?: string | null, to?: stri
     raisedAt: r.expires_at !== null ? new Date((r.expires_at - VAULT_LIFETIME_S) * 1000).toISOString() : null,
     firstSeen: r.first_seen,
     lastSeen: r.last_seen,
+    goneAt: r.gone_at,
   }));
+}
+
+/**
+ * A read of these tiles found only `seenIds`: every other vault of the last
+ * 30 h that stood on them is gone. Seeing one again clears it (saveMapObjects).
+ */
+export function markVaultsGone(clanId: number, realm: number, tiles: Iterable<number>, seenIds: ReadonlySet<number>, now = new Date().toISOString()): number {
+  const read = new Set(tiles);
+  const mark = getDb().prepare('UPDATE game_map_objects SET gone_at = ? WHERE clan_id = ? AND object_id = ?');
+  let gone = 0;
+  for (const v of vaultsSeenSince(clanId, new Date(Date.parse(now) - 30 * 3_600_000).toISOString())) {
+    if (v.goneAt !== null || seenIds.has(v.objectId) || v.x === null || v.y === null) continue;
+    if ((v.realm !== null && v.realm !== realm) || !read.has(tileOf(v.x, v.y))) continue;
+    mark.run(now, clanId, v.objectId);
+    gone++;
+  }
+  return gone;
 }
 
 export interface KnownVault {
@@ -789,16 +810,18 @@ export interface KnownVault {
   /** Unix seconds. */
   expiresAt: number | null;
   lastSeen: string;
+  goneAt: string | null;
+  realm: number | null;
 }
 
 /** Vaults (any owner) first seen at or after `since` (ISO) — this run's, for the map pass. */
 export function vaultsSeenSince(clanId: number, since: string): KnownVault[] {
   return (getDb().prepare(
-    `SELECT object_id, owner_id, x, y, expires_at, last_seen FROM game_map_objects
+    `SELECT object_id, owner_id, x, y, realm, expires_at, last_seen, gone_at FROM game_map_objects
       WHERE clan_id = ? AND object_name LIKE '%vault%' AND first_seen >= ?`,
   ).all(clanId, since) as Array<{
-    object_id: number; owner_id: number | null; x: number | null; y: number | null; expires_at: number | null; last_seen: string;
-  }>).map((r) => ({ objectId: r.object_id, ownerId: r.owner_id, x: r.x, y: r.y, expiresAt: r.expires_at, lastSeen: r.last_seen }));
+    object_id: number; owner_id: number | null; x: number | null; y: number | null; realm: number | null; expires_at: number | null; last_seen: string; gone_at: string | null;
+  }>).map((r) => ({ objectId: r.object_id, ownerId: r.owner_id, x: r.x, y: r.y, expiresAt: r.expires_at, lastSeen: r.last_seen, goneAt: r.gone_at, realm: r.realm }));
 }
 
 /** When the map pass last saw members' cities (game_players.map_seen_at), or null. */

@@ -173,18 +173,18 @@ describe('/api/tinman', () => {
       expect((await send('get', '/api/tinman/vaults?from=soon', 'user1')).status).toBe(400);
     });
 
-    it('marks a vault standing only when the newest map pass saw it', async () => {
-      // No pass has read a member city yet: nothing is known to stand.
-      const before = await send('get', '/api/tinman/vaults', 'user1');
-      expect(before.body.lastScanAt).toBeNull();
-      expect(before.body.raised.every((v: { standing: boolean }) => v.standing === false)).toBe(true);
-
-      // The pass that saw vault 5 also read the cities (same timestamp).
-      getDb().prepare('UPDATE game_players SET map_seen_at = ? WHERE clan_id = 1').run('2026-11-22T18:00:00.000Z');
-      const after = await send('get', '/api/tinman/vaults', 'user1');
-      expect(after.body.lastScanAt).toBe('2026-11-22T18:00:00.000Z');
-      expect(after.body.raised.map((v: { objectId: number; standing: boolean }) => [v.objectId, v.standing]))
-        .toEqual([[1, false], [2, false], [5, true]]);
+    it('says what became of each vault by when its event closed', async () => {
+      vi.setSystemTime(new Date('2026-11-18T12:00:00Z'));
+      const userId = (getDb().prepare("SELECT id FROM users WHERE username = 'u1'").get() as { id: number }).id;
+      cookies.user1 = `${SESSION_COOKIE_NAME}=${userRepo.createSession(userId)}`; // the clock passed the old one's end
+      // Raised 2026-11-16 17:25 (the expiry − 24 h); the event closed on the 17th at 17:00.
+      const at = (iso: string) => Date.parse(iso) / 1000;
+      saveEventRun(1, { type: 1023, run: 1, occurrence: 1, state: 1, startsAt: at('2026-11-16T17:00:30Z'), endsAt: at('2026-11-17T17:00:00Z') },
+        { code: 'clandoom_preparation', title: "Ancients' Treasure" }, '2026-11-17T16:45:00.000Z');
+      getDb().prepare("UPDATE game_map_objects SET gone_at = '2026-11-16T20:00:00.000Z' WHERE object_id = 1").run();
+      getDb().prepare("UPDATE game_map_objects SET last_seen = '2026-11-17T16:45:00.000Z' WHERE object_id = 2").run();
+      const res = await send('get', '/api/tinman/vaults?from=2026-11-16T17:00:00.000Z&to=2026-11-18T17:00:00.000Z', 'user1');
+      expect(res.body.raised.map((v: { objectId: number; outcome: string }) => [v.objectId, v.outcome])).toEqual([[1, 'down'], [2, 'stood']]);
     });
 
     it('is Ancients only', async () => {

@@ -33,6 +33,9 @@ import { getEventOccurrences, getEventSchedule } from '../../external/event-cale
 import { lastMapPassAt, listRaisedVaults, mapReadSince } from '../../data/repositories/game-protocol-repo.js';
 import { listTinmanHits, reportCounts, vaultChats } from '../../data/repositories/battle-report-repo.js';
 import { listVaultPosts } from '../../data/vault-posts.js';
+import { listRunsOfType } from '../../data/repositories/game-event-repo.js';
+import { ANCIENTS_TREASURE_EVENT_TYPE } from '../../game-protocol/ancients.js';
+import { vaultOutcome } from '../../data/vault-outcome.js';
 
 const MAX_TEXT_LENGTH = 200_000;
 
@@ -172,10 +175,8 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
     }
     const vaults = listRaisedVaults(req.clanId!, from, to);
     const raised = vaults.filter((v) => v.inClan);
-    // Standing = seen by the newest map pass. The pass stamps the vaults it
-    // sees and the cities it reads with the same `now`, and keeps reading a
-    // standing member vault's tile until it is gone or expired — so a vault
-    // missing from it was taken down (or ran out) since its last_seen.
+    const runs = listRunsOfType(req.clanId!, ANCIENTS_TREASURE_EVENT_TYPE);
+    const nowMs = Date.now();
     const lastScanAt = lastMapPassAt(req.clanId!);
     // Links are matched against the map's vaults of a day either side, so one
     // first seen just past the window's edge still finds its link.
@@ -184,7 +185,7 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
     res.json({
       raised: raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
         ...v,
-        standing: lastScanAt !== null && v.lastSeen >= lastScanAt,
+        outcome: vaultOutcome(v, runs, nowMs),
       })),
       outsiders: vaults.length - raised.length,
       since: mapReadSince(req.clanId!),

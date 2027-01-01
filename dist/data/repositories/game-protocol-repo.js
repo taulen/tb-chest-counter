@@ -30,6 +30,7 @@ exports.latestRawSnapshot = latestRawSnapshot;
 exports.playersWithCaptains = playersWithCaptains;
 exports.saveMapObjects = saveMapObjects;
 exports.listRaisedVaults = listRaisedVaults;
+exports.markVaultsGone = markVaultsGone;
 exports.vaultsSeenSince = vaultsSeenSince;
 exports.lastMapPassAt = lastMapPassAt;
 exports.mapReadSince = mapReadSince;
@@ -46,6 +47,7 @@ exports.recentCaptureRuns = recentCaptureRuns;
  * ledger entry id — so re-reading the same data is always an update, never a
  * duplicate. See docs/game-protocol.md.
  */
+const messages_js_1 = require("../../game-protocol/messages.js");
 const zlib_1 = require("zlib");
 const database_js_1 = require("../database.js");
 const equipment_js_1 = require("../../game-protocol/equipment.js");
@@ -598,7 +600,7 @@ function saveMapObjects(clanId, objects, now = new Date().toISOString()) {
     const exists = db.prepare('SELECT 1 FROM game_map_objects WHERE clan_id = ? AND object_id = ?');
     const upsert = db.prepare(`INSERT INTO game_map_objects (clan_id, object_id, object_type, object_name, level, realm, x, y, owner_id, expires_at, first_seen, last_seen)
      VALUES (@clanId, @objectId, @type, @name, @level, @realm, @x, @y, @ownerId, @expiresAt, @now, @now)
-     ON CONFLICT (clan_id, object_id) DO UPDATE SET level = excluded.level, expires_at = excluded.expires_at, last_seen = excluded.last_seen`);
+     ON CONFLICT (clan_id, object_id) DO UPDATE SET level = excluded.level, expires_at = excluded.expires_at, last_seen = excluded.last_seen, gone_at = NULL`);
     let fresh = 0;
     db.transaction(() => {
         for (const o of objects) {
@@ -622,7 +624,7 @@ const VAULT_LIFETIME_S = 86_400;
  * first day of an Ancients run). Oldest sighting first.
  */
 function listRaisedVaults(clanId, from, to) {
-    const rows = (0, database_js_1.getDb)().prepare(`SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.expires_at, o.first_seen, o.last_seen,
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.expires_at, o.first_seen, o.last_seen, o.gone_at,
             m.id AS member_id, m.name AS member_name, gp.name AS player_name
        FROM game_map_objects o
        LEFT JOIN members m ON m.clan_id = o.clan_id AND m.game_player_id = o.owner_id
@@ -644,12 +646,31 @@ function listRaisedVaults(clanId, from, to) {
         raisedAt: r.expires_at !== null ? new Date((r.expires_at - VAULT_LIFETIME_S) * 1000).toISOString() : null,
         firstSeen: r.first_seen,
         lastSeen: r.last_seen,
+        goneAt: r.gone_at,
     }));
+}
+/**
+ * A read of these tiles found only `seenIds`: every other vault of the last
+ * 30 h that stood on them is gone. Seeing one again clears it (saveMapObjects).
+ */
+function markVaultsGone(clanId, realm, tiles, seenIds, now = new Date().toISOString()) {
+    const read = new Set(tiles);
+    const mark = (0, database_js_1.getDb)().prepare('UPDATE game_map_objects SET gone_at = ? WHERE clan_id = ? AND object_id = ?');
+    let gone = 0;
+    for (const v of vaultsSeenSince(clanId, new Date(Date.parse(now) - 30 * 3_600_000).toISOString())) {
+        if (v.goneAt !== null || seenIds.has(v.objectId) || v.x === null || v.y === null)
+            continue;
+        if ((v.realm !== null && v.realm !== realm) || !read.has((0, messages_js_1.tileOf)(v.x, v.y)))
+            continue;
+        mark.run(now, clanId, v.objectId);
+        gone++;
+    }
+    return gone;
 }
 /** Vaults (any owner) first seen at or after `since` (ISO) — this run's, for the map pass. */
 function vaultsSeenSince(clanId, since) {
-    return (0, database_js_1.getDb)().prepare(`SELECT object_id, owner_id, x, y, expires_at, last_seen FROM game_map_objects
-      WHERE clan_id = ? AND object_name LIKE '%vault%' AND first_seen >= ?`).all(clanId, since).map((r) => ({ objectId: r.object_id, ownerId: r.owner_id, x: r.x, y: r.y, expiresAt: r.expires_at, lastSeen: r.last_seen }));
+    return (0, database_js_1.getDb)().prepare(`SELECT object_id, owner_id, x, y, realm, expires_at, last_seen, gone_at FROM game_map_objects
+      WHERE clan_id = ? AND object_name LIKE '%vault%' AND first_seen >= ?`).all(clanId, since).map((r) => ({ objectId: r.object_id, ownerId: r.owner_id, x: r.x, y: r.y, expiresAt: r.expires_at, lastSeen: r.last_seen, goneAt: r.gone_at, realm: r.realm }));
 }
 /** When the map pass last saw members' cities (game_players.map_seen_at), or null. */
 function lastMapPassAt(clanId) {

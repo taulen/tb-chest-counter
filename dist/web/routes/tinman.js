@@ -64,6 +64,9 @@ const event_calendar_js_1 = require("../../external/event-calendar.js");
 const game_protocol_repo_js_1 = require("../../data/repositories/game-protocol-repo.js");
 const battle_report_repo_js_1 = require("../../data/repositories/battle-report-repo.js");
 const vault_posts_js_1 = require("../../data/vault-posts.js");
+const game_event_repo_js_1 = require("../../data/repositories/game-event-repo.js");
+const ancients_js_1 = require("../../game-protocol/ancients.js");
+const vault_outcome_js_1 = require("../../data/vault-outcome.js");
 const MAX_TEXT_LENGTH = 200_000;
 /** A query bound as ISO: null when absent, undefined when not a date. */
 function bound(raw) {
@@ -204,10 +207,8 @@ function createTinmanRouter(eventKey = 'ancients') {
             }
             const vaults = (0, game_protocol_repo_js_1.listRaisedVaults)(req.clanId, from, to);
             const raised = vaults.filter((v) => v.inClan);
-            // Standing = seen by the newest map pass. The pass stamps the vaults it
-            // sees and the cities it reads with the same `now`, and keeps reading a
-            // standing member vault's tile until it is gone or expired — so a vault
-            // missing from it was taken down (or ran out) since its last_seen.
+            const runs = (0, game_event_repo_js_1.listRunsOfType)(req.clanId, ancients_js_1.ANCIENTS_TREASURE_EVENT_TYPE);
+            const nowMs = Date.now();
             const lastScanAt = (0, game_protocol_repo_js_1.lastMapPassAt)(req.clanId);
             // Links are matched against the map's vaults of a day either side, so one
             // first seen just past the window's edge still finds its link.
@@ -216,7 +217,7 @@ function createTinmanRouter(eventKey = 'ancients') {
             res.json({
                 raised: raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
                     ...v,
-                    standing: lastScanAt !== null && v.lastSeen >= lastScanAt,
+                    outcome: (0, vault_outcome_js_1.vaultOutcome)(v, runs, nowMs),
                 })),
                 outsiders: vaults.length - raised.length,
                 since: (0, game_protocol_repo_js_1.mapReadSince)(req.clanId),
