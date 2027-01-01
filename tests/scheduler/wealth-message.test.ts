@@ -12,7 +12,7 @@ import type { WealthGauge } from '../../src/game-protocol/clan-wealth.js';
 
 const gauge: WealthGauge = {
   wealth: 299_926_337, readAt: '2026-12-30T21:13:25.543Z', level: 3, decayPerHour: 200_000,
-  milestone: 3e8, next: 3e9, needPerDay: 48e6, hold: { perDay: 4.8e6, chestsPerDay: 197, pointsPerMemberWeek: 1740 }, gainPerDay: 11_300_000, netPerDay: -125_000, days: 7,
+  milestone: 3e8, next: 3e9, needPerDay: 48e6, typicalPerDay: 11_000_000, hold: { perDay: 4.8e6, perHour: 2e5, shareAt: 0.16, chestsPerDay: 197, pointsPerMemberWeek: 1740 }, gainPerDay: 11_300_000, netPerDay: -125_000, days: 7,
   state: 'held', daysTo: null, gapPerDay: 36_700_000, members: 91, chestsPerDay: 476,
   perChestFound: 24_400, extraChestsPerDay: 1506,
   points: { perDay: 53_253, neededPerDay: 226_699, perMemberWeek: 4096, neededPerMemberWeek: 17_438, weeklyGoal: 12_000 },

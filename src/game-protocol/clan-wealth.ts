@@ -202,6 +202,38 @@ export function netPerDay(readings: readonly WealthReading[], now: number): numb
   return hours >= 12 ? ((b.wealth - a.wealth) / hours) * 24 : null;
 }
 
+/** Readings further apart than this say nothing about the time between them. */
+const MAX_READING_GAP_MS = 6 * 3_600_000;
+
+/**
+ * The part of the time since `from` the clan's wealth read at or above
+ * `milestone` (0–1), each reading standing for half the time to its
+ * neighbours — so a burst of manual scans doesn't outweigh a quiet night.
+ * Null with less than 12 hours covered.
+ */
+export function shareAtLevel(readings: readonly WealthReading[], milestone: number, from: number, now: number): number | null {
+  const window = readings.filter((r) => r.at >= from && r.at <= now);
+  let covered = 0;
+  let at = 0;
+  for (let i = 1; i < window.length; i++) {
+    const a = window[i - 1];
+    const b = window[i];
+    const ms = b.at - a.at;
+    if (ms > MAX_READING_GAP_MS) continue;
+    covered += ms;
+    at += (ms / 2) * (Number(a.wealth >= milestone) + Number(b.wealth >= milestone));
+  }
+  return covered >= 12 * 3_600_000 ? at / covered : null;
+}
+
+/** The middle value (the mean of the middle two), or null for none. */
+export function median(values: readonly number[]): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
 export interface ChestKindMix {
   /** The source's name ("Level 25 Crypt"). */
   source: string;
@@ -226,6 +258,8 @@ export interface WealthGaugeInput {
    * measured chest's mean, for a source with none measured).
    */
   openingWealth: number;
+  /** The same for each day of the window on its own: the typical day is their median. */
+  openingWealthByDay?: readonly number[];
   /** Chest points the clan earned in the window. */
   points: number;
   /** The clan's weekly points goal per member, if it has one. */
@@ -250,15 +284,24 @@ export interface WealthGauge {
   /**
    * What staying at the milestone takes: 24 hours of the decay just below it
    * (4.8M a day at 300M), in wealth, chests at the window's mix and points.
+   * It has to come in evenly, `perHour` every hour: the faster decay starts
+   * only 10,000 above the milestone, so a busy evening's surplus burns off
+   * and can't pay for the night. So whether a clan holds is read off
+   * `shareAt`, never off the average pace.
    * Null below the first milestone, where there is nothing to hold.
    */
   hold: {
     perDay: number;
+    perHour: number;
+    /** The part of the window the clan was at or above the milestone (0–1). */
+    shareAt: number | null;
     chestsPerDay: number | null;
     pointsPerMemberWeek: number | null;
   } | null;
   /** What the window's chests add a day, every member opening each one. */
   gainPerDay: number | null;
+  /** The same on the window's median day: one big event day doesn't move it. */
+  typicalPerDay: number | null;
   /** The wealth's own change a day over the last day (a held clan's is about 0). */
   netPerDay: number | null;
   days: number;
@@ -304,6 +347,7 @@ export function wealthGauge(input: WealthGaugeInput): WealthGauge | null {
   const next = levels[m + 1]?.from ?? null;
   const needPerDay = levels[m].decayPerHour * 24;
   const gain = members && input.openingWealth > 0 ? (input.openingWealth * members) / days : null;
+  const typicalOpening = median(input.openingWealthByDay ?? []);
   const net = netPerDay(readings, now);
   const atMilestone = last.wealth <= levels[m].fasterFrom + milestone * AT_MILESTONE;
   let state: WealthState | null = null;
@@ -334,10 +378,13 @@ export function wealthGauge(input: WealthGaugeInput): WealthGauge | null {
     needPerDay,
     hold: holdPerDay !== null ? {
       perDay: holdPerDay,
+      perHour: levels[m - 1].decayPerHour,
+      shareAt: shareAtLevel(readings, milestone, now - days * 86_400_000, now),
       chestsPerDay: perChestFound ? holdPerDay / perChestFound : null,
       pointsPerMemberWeek: perWeek(perPoint ? holdPerDay / perPoint : null),
     } : null,
     gainPerDay: gain,
+    typicalPerDay: gain !== null && members && typicalOpening !== null ? typicalOpening * members : null,
     netPerDay: net,
     days,
     state,

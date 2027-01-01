@@ -107,6 +107,13 @@ export async function clanWealthView(clanId: number, names: GameNames | null, we
   const wealthOf = (s: { count: number; measured: number; wealth: number }): number => (s.measured ? (s.wealth / s.measured) * s.count : 0);
   const totalWealth = [...bySource.values()].reduce((n, s) => n + wealthOf(s), 0);
   const openingWealth = [...bySource.values()].reduce((n, s) => n + (s.measured ? wealthOf(s) : meanValue * s.count), 0);
+  // Each day of the window on its own, valued the same way.
+  const openingWealthByDay = Array.from({ length: days }, (_, i) => chestKindCounts(clanId, from + i * DAY_MS, from + (i + 1) * DAY_MS)
+    .reduce((n, k) => {
+      const s = bySource.get(k.source);
+      if (!s || values.get(`${k.chest}\u0000${k.source}`)?.value === 0) return n;
+      return n + k.count * (s.measured ? s.wealth / s.measured : meanValue);
+    }, 0));
   const rows = [...bySource].map(([source, s]) => ({
     source,
     topChest: s.top.chest,
@@ -120,13 +127,14 @@ export async function clanWealthView(clanId: number, names: GameNames | null, we
   const stats = getLatestClanStats(clanId);
   const gauge = wealthGauge({
     levels,
-    // The last two days: where the clan is and its change over the last one.
-    readings: wealthReadings(clanId, new Date(now - 2 * DAY_MS).toISOString()),
+    // The window's: where the clan is, its change over the last day, and how much of the time it was at its level.
+    readings: wealthReadings(clanId, new Date(from).toISOString()),
     now,
     days,
     members: stats?.members ?? null,
     chestsFound,
     openingWealth,
+    openingWealthByDay,
     points,
     weeklyGoal,
     kinds: rows.filter((r) => r.value !== null).map((r) => ({ source: r.source, value: r.value!, count: r.count })),

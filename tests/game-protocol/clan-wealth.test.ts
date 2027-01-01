@@ -3,7 +3,9 @@ import {
   buildClanWealthLevels,
   chestWealthValues,
   levelAt,
+  median,
   netPerDay,
+  shareAtLevel,
   wealthGauge,
   type WealthGaugeInput,
   type WealthSample,
@@ -123,6 +125,28 @@ describe('netPerDay', () => {
   });
 });
 
+describe('shareAtLevel', () => {
+  it('the part of the time at or above the level, however often a stretch was read', () => {
+    // At 300M for the last 12 of 48 hours; 100 extra readings in one minute of it change nothing.
+    const r = hourly(2, (h) => (h < 12 ? 300_005_000 : 299_900_000));
+    expect(shareAtLevel(r, 3e8, NOW - 48 * H, NOW)).toBeCloseTo(11.5 / 48, 6);
+    const burst = Array.from({ length: 100 }, (_, i) => ({ at: NOW - 60_000 + i * 500, wealth: 300_005_000 }));
+    expect(shareAtLevel([...r.slice(0, -1), ...burst, r[r.length - 1]], 3e8, NOW - 48 * H, NOW)).toBeCloseTo(11.5 / 48, 6);
+  });
+
+  it('a long gap says nothing; under 12 hours covered is null', () => {
+    const r = [...hourly(2, () => 3e8).filter((x) => x.at <= NOW - 30 * H), ...hourly(1, () => 299e6).filter((x) => x.at >= NOW - 6 * H)];
+    expect(shareAtLevel(r, 3e8, NOW - 48 * H, NOW)).toBeCloseTo(18 / 24, 6);
+    expect(shareAtLevel(hourly(1, () => 3e8).slice(-10), 3e8, NOW - 48 * H, NOW)).toBeNull();
+  });
+});
+
+describe('median', () => {
+  it('the middle value, the mean of the middle two, null for none', () => {
+    expect([median([9, 1, 2]), median([4, 1, 2, 90]), median([])]).toEqual([2, 3, null]);
+  });
+});
+
 describe('wealthGauge', () => {
   // One member opening the week's 7,000 chests adds 560,000: × 90 members / 7 days = 7.2M a day.
   const base: Omit<WealthGaugeInput, 'readings'> = {
@@ -154,9 +178,17 @@ describe('wealthGauge', () => {
     expect(g.hold?.pointsPerMemberWeek).toBeCloseTo((777.78 * 4.8) / 7.2, 1);
     // Ten times as much at 3B, known without a pace.
     expect(wealthGauge({ ...base, members: null, readings: hourly(2, () => 2_995_000_000) })!.hold)
-      .toEqual({ perDay: 48e6, chestsPerDay: null, pointsPerMemberWeek: null });
+      .toEqual({ perDay: 48e6, perHour: 2e6, shareAt: 0, chestsPerDay: null, pointsPerMemberWeek: null });
     // Below the first milestone there is nothing to hold.
     expect(wealthGauge({ ...base, readings: hourly(2, () => 100_000) })!.hold).toBeNull();
+  });
+
+  it('the typical day is the median one: an event day lifts only the average', () => {
+    const byDay = [50_000, 50_000, 40_000, 60_000, 50_000, 260_000, 50_000];
+    const g = wealthGauge({ ...base, openingWealthByDay: byDay, readings: hourly(2, () => 299_990_000) })!;
+    expect(g.typicalPerDay).toBe(50_000 * 90);
+    expect(g.gainPerDay).toBeCloseTo(7.2e6, 0);
+    expect(wealthGauge({ ...base, readings: hourly(2, () => 299_990_000) })!.typicalPerDay).toBeNull();
   });
 
   it('at the milestone with chests that beat the decay above: climbing away', () => {

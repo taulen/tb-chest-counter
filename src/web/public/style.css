@@ -12142,6 +12142,7 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .wealth-fig-n { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--accent-gold); }
 .wealth-fig-label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .wealth-fig-sub { font-size: 12px; color: var(--text-secondary); }
+.wealth-holds-note { margin: 12px 0 0; }
 .wealth-kinds-head { margin: 18px 0 10px; }
 .wealth-kinds { display: flex; flex-wrap: wrap; gap: 14px 18px; }
 .wealth-kind { width: 112px; }

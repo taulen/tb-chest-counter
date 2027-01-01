@@ -88,6 +88,9 @@ describe('clanWealthView', () => {
     expect(v.measuredShare).toBeCloseTo(4 / 12, 6);
     // One member opening all 12 adds 12 × 428; × 10 members over 7 days.
     expect(v.gauge?.gainPerDay).toBeCloseTo((12 * 428 * 10) / 7, 6);
+    // All twelve came on one day of the seven: the typical day brought nothing.
+    expect(v.gauge?.typicalPerDay).toBe(0);
+    expect(v.gauge?.hold).toMatchObject({ perHour: 200_000, shareAt: 0 });
     expect(v.gauge).toMatchObject({ milestone: 3e8, state: 'held', members: 10, needPerDay: 48e6 });
     expect(v.gauge?.points?.weeklyGoal).toBe(12000);
     expect(v.sources[0].extraPerDay).toBeCloseTo((48e6 - (12 * 428 * 10) / 7) / (428 * 10), 6);

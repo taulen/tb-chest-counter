@@ -2,11 +2,11 @@
 // clan's wealth against the game's own levels (T37), read at a glance —
 //
 //   hero     the clan's level chest, its wealth, held / climbing / sliding,
-//            and the chests' pace against what holding its milestone takes and
-//            what pushing past it takes (a bar each);
+//            how much of the week it was at its milestone, and the chests' pace
+//            against what pushing past it takes (a bar each);
 //   ladder   the game's levels as steps, each with its Chest of Wealth and
 //            decay, the clan's step marked (the milestone it is held at);
-//   holds    what staying at the milestone needs a day: wealth, chests, points;
+//   holds    what staying at the milestone needs, hour by hour: wealth, chests, points;
 //   takes    what pushing past needs: more wealth, chests and points a day as
 //            three figures, and the chests of one source alone as chest chips;
 //   chart    the last month's wealth with the milestone drawn across it;
@@ -217,15 +217,11 @@ function stateBadgeHtml(g) {
   return '';
 }
 
-/** One target's bar: what it takes a day, and the chests' pace as a share of it. */
-function paceRowHtml(gain, need, label) {
-  const share = gain / need;
+/** One bar with its label and figure over it (HTML). */
+function paceRowHtml(label, figure, bar) {
   return `<div class="wealth-pace-row">
-      <div class="wealth-pace-head">
-        <span>${label}</span>
-        <span>${t('{pct} of what it takes', { pct: strong(pct(share)) })}</span>
-      </div>
-      ${barHtml({ points: gain, goal: need, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
+      <div class="wealth-pace-head"><span>${label}</span><span>${figure}</span></div>
+      ${barHtml({ ...bar, cls: 'wealth-bar' })}
     </div>`;
 }
 
@@ -234,15 +230,26 @@ const signed = (n) => `${n < 0 ? '−' : '+'}${short(Math.abs(n))}`;
 
 function heroHtml(g, levels, chests, r) {
   const chest = levelChest(levels, levelHere(levels, g), chests);
+  // Whether the clan holds its level is how long it was there, not its average
+  // pace: what a busy evening adds above the level burns off within minutes.
+  const held = g.hold && g.hold.shareAt !== null
+    ? paceRowHtml(t('At {m} or above', { m: strong(short(g.milestone)) }),
+      tn(r.days, '{pct} of the last {n} day', '{pct} of the last {n} days', { n: r.days, pct: strong(pct(g.hold.shareAt)) }),
+      { points: g.hold.shareAt, max: 1 })
+    : '';
   const pace = g.gainPerDay === null
     ? `<p class="ui-sub">${esc(t('No pace yet: it needs the last week’s chests and at least one measured chest value.'))}</p>`
     : `<div class="wealth-pace">
         <div class="wealth-pace-head">
-          <span>${t('Chests add {n} a day', { n: strong(short(g.gainPerDay)) })}</span>
+          <span>${g.typicalPerDay !== null
+    ? t('Chests add {n} on a typical day, {avg} on average', { n: strong(short(g.typicalPerDay)), avg: strong(short(g.gainPerDay)) })
+    : t('Chests add {n} a day', { n: strong(short(g.gainPerDay)) })}</span>
           ${g.netPerDay !== null ? `<span>${t('Wealth over the last day: {n}', { n: strong(signed(g.netPerDay)) })}</span>` : ''}
         </div>
-        ${g.hold ? paceRowHtml(g.gainPerDay, g.hold.perDay, t('Holding {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.hold.perDay)) })) : ''}
-        ${paceRowHtml(g.gainPerDay, g.needPerDay, t('Pushing past {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.needPerDay)) }))}
+        ${held}
+        ${paceRowHtml(t('Pushing past {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.needPerDay)) }),
+    t('{pct} of what it takes', { pct: strong(pct(g.gainPerDay / g.needPerDay)) }),
+    { points: g.gainPerDay, goal: g.needPerDay, band: g.gainPerDay >= g.needPerDay ? 'ok' : null })}
       </div>`;
   return `<section class="ui-tile span-12 wealth-hero" aria-labelledby="wealthHeroValue">
     <div class="wealth-hero-top">
@@ -270,9 +277,10 @@ function howHtml(g, levels, r) {
       : t('The game takes {hour} an hour ({day} a day). The clan’s wealth grows only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }),
   ];
   if (g.hold) {
-    lines.push(t('Holding {m} takes as much as the game takes just below it: {day} a day. The chests’ pace is a week’s average, so on a slower day the wealth can still slip under {m}.', {
-      m: short(g.milestone), day: short(g.hold.perDay),
+    lines.push(t('Holding {m} takes {hour} every hour, day and night. What comes in above {from} burns off at {fast} an hour, so a busy evening can’t make up for a quiet night.', {
+      m: short(g.milestone), hour: short(g.hold.perHour), from: fmt(lvl.fasterFrom), fast: short(lvl.decayPerHour),
     }));
+    if (g.typicalPerDay !== null) lines.push(t('A typical day is the middle one of the last {n} days: a big event day lifts the average, not the typical day.', { n: r.days }));
   }
   if (g.gainPerDay !== null && g.members) {
     lines.push(t('The chests’ pace: the last {n} days’ chests, each at its measured wealth, opened by all {members} members ({pct} of the chests measured so far).', {
@@ -313,19 +321,22 @@ function figureHtml(value, label, sub = '') {
   </div>`;
 }
 
-/** What staying at the milestone takes a day, next to the last week's; left out once the chests beat the decay above it. */
+/** What staying at the milestone takes, hour by hour, next to the last week's; left out once the chests beat the decay above it. */
 function holdsHtml(g, days) {
   if (!g.hold || g.gainPerDay === null || !g.gapPerDay) return '';
   const p = g.points;
-  const lastDays = (now) => tn(days, 'last {n} day: {now} a day', 'last {n} days: {now} a day', { n: days, now });
+  const chests = g.hold.chestsPerDay;
   const figures = [
-    figureHtml(short(g.hold.perDay), t('wealth needed a day'), lastDays(short(g.gainPerDay))),
-    g.hold.chestsPerDay !== null ? figureHtml(fmt(g.hold.chestsPerDay), t('chests needed a day'), lastDays(fmt(g.chestsPerDay))) : '',
+    figureHtml(short(g.hold.perHour), t('wealth needed every hour'), t('{n} a day, day and night', { n: short(g.hold.perDay) })),
+    chests !== null
+      ? figureHtml(fmt(Math.ceil(chests / 24)), t('chests needed every hour'), tn(days, 'last {n} day: {now} an hour on average', 'last {n} days: {now} an hour on average', { n: days, now: fmt(g.chestsPerDay / 24) }))
+      : '',
     p && g.hold.pointsPerMemberWeek !== null
       ? figureHtml(fmt(g.hold.pointsPerMemberWeek), t('points needed per member a week'), pointsSub(p, days))
       : '',
   ].join('');
-  return tileHtml('wealth-holds', esc(t('What holding {m} takes', { m: short(g.milestone) })), `<div class="wealth-figures">${figures}</div>`, { span: 12 });
+  return tileHtml('wealth-holds', esc(t('What holding {m} takes', { m: short(g.milestone) })), `<div class="wealth-figures">${figures}</div>
+    <p class="ui-sub wealth-holds-note">${esc(t('Only if it comes in evenly: what a busy hour adds above {m} burns off ten times as fast.', { m: short(g.milestone) }))}</p>`, { span: 12 });
 }
 
 /** The last week's points per member, with the clan's weekly goal when it has one. */

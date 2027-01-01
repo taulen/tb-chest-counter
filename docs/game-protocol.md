@@ -154,8 +154,13 @@ uses the readings only for where the clan is and, away from a milestone, for
 climbing or sliding (the decay there is known). Climbing away from a milestone
 takes more than 24 hours of the decay above it a day (48M at 300M, 480M at 3B);
 holding it takes 24 hours of the decay just below it (4.8M at 300M, 48M at 3B),
-which the page shows first (`gauge.hold`). The chests' pace is a week's
-average, so a clan whose pace covers it can still slip under on a slow day.
+but evenly, 200k every hour: the faster decay starts 10,000 above the
+milestone, three minutes of the slower one, so a busy evening's surplus burns
+off and can't pay for the night. Clan 2 averaged 8.2M a day in the week to
+Jan 1 2027 and still read under 300M in 84% of its scans after Dec 27. So the
+page judges holding by the time at or above the milestone
+(`gauge.hold.shareAt`), never by the average pace, and shows the median day
+(`typicalPerDay`) beside the average, which an event day lifts.
 T37 comes from names.json `clanWealth` (NAMES_FORMAT 32; its reward chests'
 item ids from 33, drawn on the page's ladder). The same figures answer the
 `wealth` chat command and fill the page's Copy box ([chat-commands.md](chat-commands.md)).

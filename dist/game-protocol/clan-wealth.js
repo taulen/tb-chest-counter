@@ -5,6 +5,8 @@ exports.buildClanWealthLevels = buildClanWealthLevels;
 exports.levelAt = levelAt;
 exports.chestWealthValues = chestWealthValues;
 exports.netPerDay = netPerDay;
+exports.shareAtLevel = shareAtLevel;
+exports.median = median;
 exports.wealthGauge = wealthGauge;
 exports.TABLE_CLAN_WEALTH = 37;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -145,6 +147,37 @@ function netPerDay(readings, now) {
     const hours = (b.at - a.at) / 3_600_000;
     return hours >= 12 ? ((b.wealth - a.wealth) / hours) * 24 : null;
 }
+/** Readings further apart than this say nothing about the time between them. */
+const MAX_READING_GAP_MS = 6 * 3_600_000;
+/**
+ * The part of the time since `from` the clan's wealth read at or above
+ * `milestone` (0–1), each reading standing for half the time to its
+ * neighbours — so a burst of manual scans doesn't outweigh a quiet night.
+ * Null with less than 12 hours covered.
+ */
+function shareAtLevel(readings, milestone, from, now) {
+    const window = readings.filter((r) => r.at >= from && r.at <= now);
+    let covered = 0;
+    let at = 0;
+    for (let i = 1; i < window.length; i++) {
+        const a = window[i - 1];
+        const b = window[i];
+        const ms = b.at - a.at;
+        if (ms > MAX_READING_GAP_MS)
+            continue;
+        covered += ms;
+        at += (ms / 2) * (Number(a.wealth >= milestone) + Number(b.wealth >= milestone));
+    }
+    return covered >= 12 * 3_600_000 ? at / covered : null;
+}
+/** The middle value (the mean of the middle two), or null for none. */
+function median(values) {
+    if (!values.length)
+        return null;
+    const s = [...values].sort((a, b) => a - b);
+    const mid = s.length >> 1;
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
 /**
  * The milestone gauge: where the clan is, what its chests add a day against
  * what climbing away takes, and the gap in chests and points. Every member
@@ -169,6 +202,7 @@ function wealthGauge(input) {
     const next = levels[m + 1]?.from ?? null;
     const needPerDay = levels[m].decayPerHour * 24;
     const gain = members && input.openingWealth > 0 ? (input.openingWealth * members) / days : null;
+    const typicalOpening = median(input.openingWealthByDay ?? []);
     const net = netPerDay(readings, now);
     const atMilestone = last.wealth <= levels[m].fasterFrom + milestone * AT_MILESTONE;
     let state = null;
@@ -203,10 +237,13 @@ function wealthGauge(input) {
         needPerDay,
         hold: holdPerDay !== null ? {
             perDay: holdPerDay,
+            perHour: levels[m - 1].decayPerHour,
+            shareAt: shareAtLevel(readings, milestone, now - days * 86_400_000, now),
             chestsPerDay: perChestFound ? holdPerDay / perChestFound : null,
             pointsPerMemberWeek: perWeek(perPoint ? holdPerDay / perPoint : null),
         } : null,
         gainPerDay: gain,
+        typicalPerDay: gain !== null && members && typicalOpening !== null ? typicalOpening * members : null,
         netPerDay: net,
         days,
         state,
