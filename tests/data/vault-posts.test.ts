@@ -118,6 +118,13 @@ describe('vault links in the vault chat', () => {
     expect(matchVault({ realm: 260, x: null, y: null, objectType: 150239, atMs: ms('2026-11-21T18:20:00.000Z'), playerId: ME }, TILE)).toBeNull();
   });
 
+  it('counts a link to another member’s standing vault for its owner, not the poster', () => {
+    const standing = [{ ...vault(9, 150244, OTHER, '2026-11-21T18:00:00.000Z', '2026-11-21T22:00:00.000Z'), memberId: 77, ownerName: 'raiser' }];
+    setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }]);
+    const [p] = listVaultPosts(1, '2026-11-21T17:00:00.000Z', '2026-11-22T17:00:00.000Z', standing);
+    expect(p).toMatchObject({ messageId: 1, objectId: 9, playerId: OTHER, memberId: 77, name: 'raiser' });
+  });
+
   it('keeps what each picked chat is read for', () => {
     setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }, { url: 'sendbird_group_channel_8', name: 'Hits' }]);
     expect(getReportChats(1).map((c) => [c.name, c.purpose])).toEqual([['-CWB VAULTS-', 'vaults'], ['Hits', 'reports']]);

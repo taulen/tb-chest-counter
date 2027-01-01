@@ -18,16 +18,20 @@ exports.listVaultPosts = listVaultPosts;
  * (150244 = level 44; true for all 237 vaults seen by Nov 27 2026) — or the
  * battle report of attacking it (`journal` / attack on a vault type: RIDE and
  * WarChild SK posted theirs that way on Nov 26); the report, once read,
- * gives the tile (battle-report.ts targetAt). A link counts for the member
- * who posted it.
+ * gives the tile (battle-report.ts targetAt). Neither names the raiser: a
+ * link counts for the owner of the map vault it matches, whoever posted it,
+ * else for the member who posted it.
  *
  * Matching: one tile holds several vaults over a run (CWB's 790:162 held a
  * level 39, then a level 44, then another 39 within a day), so a link matches
  * a map vault on the same kingdom and tile, the same type (level), and a time
  * that fits — posted at most MATCH_SLACK_MS before the map first saw it or
- * after it last saw it. Only the poster's own vault: tiles are reused within
- * hours, so another player's vault there is a different one (SK7, Dec 31 2026:
- * 7 members' vaults went uncounted that way). The nearest in time wins.
+ * after it last saw it. That slack is for the poster's own vault only: tiles
+ * are reused within hours, so another player's vault hours away is a different
+ * one (SK7, Dec 31 2026: 7 members' vaults went uncounted that way). Another
+ * player's vault matches when it stood there as the link was posted, between
+ * its first and last sighting (CWB, Nov 27 2026: one member posts others'
+ * vaults). The nearest in time wins.
  */
 const zlib_1 = __importDefault(require("zlib"));
 const database_js_1 = require("./database.js");
@@ -57,8 +61,9 @@ function matchVault(post, vaults) {
     if (!fits.length)
         return null;
     const own = fits.filter((v) => post.playerId !== null && v.ownerId === post.playerId);
-    // Another owner's vault is never the poster's; an unknown owner or poster can't be told apart.
-    const pool = own.length ? own : fits.filter((v) => post.playerId === null || v.ownerId === null);
+    // Another owner's vault only if it was standing at the time; an unknown owner or poster can't be told apart.
+    const pool = own.length ? own : fits.filter((v) => post.playerId === null || v.ownerId === null
+        || (post.atMs >= Date.parse(v.firstSeen) && post.atMs <= Date.parse(v.lastSeen)));
     if (!pool.length)
         return null;
     return [...pool].sort((a, b) => Math.abs(Date.parse(a.firstSeen) - post.atMs) - Math.abs(Date.parse(b.firstSeen) - post.atMs))[0];
@@ -124,13 +129,14 @@ function listVaultPosts(clanId, fromIso, toIso, vaults) {
             }
             const m = r.sender_player_id !== null ? members.get(r.sender_player_id) : undefined;
             const hit = matchVault({ realm, x, y, objectType: sub.staticId, atMs: r.created_at, playerId: r.sender_player_id }, vaults);
+            const owner = hit && hit.ownerId !== null && hit.ownerId !== r.sender_player_id ? hit : null;
             out.push({
                 messageId: r.message_id,
                 chatName: names.get(r.channel_url) ?? '',
                 at: new Date(r.created_at).toISOString(),
-                playerId: r.sender_player_id,
-                memberId: m?.id ?? null,
-                name: m?.name ?? r.sender_name,
+                playerId: owner ? owner.ownerId : r.sender_player_id,
+                memberId: owner ? owner.memberId : m?.id ?? null,
+                name: owner ? owner.ownerName ?? '' : m?.name ?? r.sender_name,
                 realm,
                 x,
                 y,

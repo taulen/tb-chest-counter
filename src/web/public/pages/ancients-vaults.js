@@ -138,7 +138,7 @@ function raisersOf(raised, posts) {
     return r;
   };
   for (const v of raised) rowFor(v.memberId ? `m${v.memberId}` : `n${v.ownerName}`, v.memberId, v.ownerName).vaults.push(v);
-  // A link counts for the member who posted it; a poster outside the roster isn't listed.
+  // A link counts for the vault's owner when the map knows it, else its poster (vault-posts.ts); one outside the roster isn't listed.
   for (const p of posts) if (p.memberId) rowFor(`m${p.memberId}`, p.memberId, p.name).posts.push(p);
   const unseen = new Set(unseenPosts(posts, raised));
   return [...byKey.values()].map((r) => {
@@ -236,7 +236,7 @@ function vaultsHtml(data, members, to) {
     esc(t('A vault taken down before the next scan is not seen.')),
   ];
   if (hasChat) {
-    notes.push(esc(t('Vault links are read from {chats}. A link counts for the member who posted it, and is matched to the map by tile, level and time.', { chats: chats.join(', ') })));
+    notes.push(esc(t('Vault links are read from {chats}. A link is matched to the map by tile, level and time, and counts for the member who raised that vault. Without a match it counts for the member who posted it.', { chats: chats.join(', ') })));
   } else {
     notes.push(esc(t('Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.')));
   }
