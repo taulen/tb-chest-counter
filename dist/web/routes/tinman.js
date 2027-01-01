@@ -214,11 +214,18 @@ function createTinmanRouter(eventKey = 'ancients') {
             // first seen just past the window's edge still finds its link.
             const day = 86_400_000;
             const around = (0, game_protocol_repo_js_1.listRaisedVaults)(req.clanId, from ? new Date(Date.parse(from) - day).toISOString() : null, to ? new Date(Date.parse(to) + day).toISOString() : null);
+            const chests = raised.length
+                ? (0, game_protocol_repo_js_1.listVaultChests)(req.clanId, Date.parse(raised[0].firstSeen)).flatMap((c) => {
+                    const levels = (0, vault_outcome_js_1.vaultChestLevels)(c.source);
+                    return levels ? [{ at: c.at, ...levels }] : [];
+                })
+                : [];
+            const settled = (0, vault_outcome_js_1.settleByChests)(raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
+                ...v,
+                outcome: (0, vault_outcome_js_1.vaultOutcome)(v, runs, nowMs),
+            })), chests);
             res.json({
-                raised: raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
-                    ...v,
-                    outcome: (0, vault_outcome_js_1.vaultOutcome)(v, runs, nowMs),
-                })),
+                raised: settled,
                 outsiders: vaults.length - raised.length,
                 since: (0, game_protocol_repo_js_1.mapReadSince)(req.clanId),
                 lastScanAt,

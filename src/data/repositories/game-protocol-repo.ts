@@ -802,6 +802,14 @@ export function markVaultsGone(clanId: number, realm: number, tiles: Iterable<nu
   return gone;
 }
 
+/** Vault of the Ancients chests the clan earned since `fromMs`: when (epoch ms) and from which levels ("Level 40–44 …"). */
+export function listVaultChests(clanId: number, fromMs: number): Array<{ at: number; source: string }> {
+  return getDb().prepare(
+    `SELECT r.effective_at AS at, s.source FROM chest_records r JOIN chest_sources s ON s.id = r.chest_source_id
+      WHERE r.clan_id = ? AND s.source LIKE '%Vault of the Ancients%' AND r.effective_at >= ?`,
+  ).all(clanId, fromMs) as Array<{ at: number; source: string }>;
+}
+
 export interface KnownVault {
   objectId: number;
   ownerId: number | null;

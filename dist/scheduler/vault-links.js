@@ -78,7 +78,7 @@ async function lookUpLinkedVaults(clanId, nowMs = Date.now()) {
         }
     const keyOf = (messageId) => `${clanId}:${messageId}`;
     const known = (0, game_protocol_repo_js_1.listRaisedVaults)(clanId, new Date(nowMs - AROUND_MS).toISOString(), null);
-    const links = (0, vault_posts_js_1.listVaultPosts)(clanId, new Date(nowMs - exports.LOOKUP_MS).toISOString(), null, known)
+    const links = (0, vault_posts_js_1.linkedVaults)(clanId, new Date(nowMs - exports.LOOKUP_MS).toISOString(), null, known).posts
         .filter((p) => p.via === 'link' && p.objectId === null && p.x !== null && p.y !== null && !done.has(keyOf(p.messageId)));
     if (!links.length)
         return '';

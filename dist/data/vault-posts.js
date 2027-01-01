@@ -7,6 +7,7 @@ exports.vaultLevel = void 0;
 exports.isVaultType = isVaultType;
 exports.matchVault = matchVault;
 exports.listVaultPosts = listVaultPosts;
+exports.linkedVaults = linkedVaults;
 /**
  * Vaults members link in the clan's vault chat (v144: a picked group chat read
  * for 'vaults', e.g. CWB's "-CWB VAULTS-"; docs/battle-reports.md), matched to
@@ -35,6 +36,11 @@ exports.listVaultPosts = listVaultPosts;
  * so the owner is normally known. When it isn't (attribute, below — the user,
  * Jan 1 2027): the poster gets the vault if it is the only one they posted that
  * run and the map has none of theirs; else its raiser is unknown.
+ *
+ * The clan chat is read too (the user, Jan 1 2027: BearHunter linked theirs
+ * there, and someone else put it in the vault chat). Members also link each
+ * other's vaults there to call for hits, so such a link only counts when it
+ * shows a vault nothing else does, and never as posted.
  */
 const zlib_1 = __importDefault(require("zlib"));
 const database_js_1 = require("./database.js");
@@ -94,14 +100,20 @@ function attribute(posts, posterOf, vaults) {
     const byPoster = new Map();
     for (const p of posts)
         byPoster.set(posterOf.get(p), [...(byPoster.get(posterOf.get(p)) ?? []), p]);
+    // Calling out someone's vault in the clan chat takes nothing from a member's own link in the vault chat.
+    const weighs = (q, p) => q.inVaultChat || !p.inVaultChat;
     const lost = new Set(posts.filter((p) => p.objectId === null && p.playerId !== null && (vaults.some((v) => v.ownerId === p.playerId && sameRun(v.raisedAt ?? v.firstSeen, p.at))
-        || new Set((byPoster.get(posterOf.get(p)) ?? []).filter((q) => sameRun(q.at, p.at)).map(keyOf)).size > 1)));
-    return posts.map((p) => {
+        || new Set((byPoster.get(posterOf.get(p)) ?? []).filter((q) => sameRun(q.at, p.at) && weighs(q, p)).map(keyOf)).size > 1)));
+    const sameVault = (p, q) => p.x !== null && !lost.has(q) && q.memberId !== null
+        && q.x === p.x && q.y === p.y && q.objectType === p.objectType
+        && Math.abs(Date.parse(q.at) - Date.parse(p.at)) < SAME_VAULT_MS;
+    // From the clan chat, only a vault neither the map nor a vault chat gives a raiser.
+    const counts = (p) => p.inVaultChat || (p.objectId === null && !lost.has(p) && p.memberId !== null
+        && !posts.some((q) => q.inVaultChat && sameVault(p, q)));
+    return posts.filter(counts).map((p) => {
         if (!lost.has(p))
             return p;
-        const same = p.x === null ? undefined : posts.find((q) => !lost.has(q) && q.memberId !== null
-            && q.x === p.x && q.y === p.y && q.objectType === p.objectType
-            && Math.abs(Date.parse(q.at) - Date.parse(p.at)) < SAME_VAULT_MS);
+        const same = posts.find((q) => counts(q) && sameVault(p, q));
         return same
             ? { ...p, raiser: same.raiser, objectId: same.objectId, playerId: same.playerId, memberId: same.memberId, name: same.name }
             : { ...p, raiser: 'unknown', playerId: null, memberId: null, name: '' };
@@ -113,16 +125,21 @@ function attribute(posts, posterOf, vaults) {
  * has no vault chat.
  */
 function listVaultPosts(clanId, fromIso, toIso, vaults) {
+    const { posts, posterOf } = linkedVaults(clanId, fromIso, toIso, vaults);
+    return attribute(posts, posterOf, vaults);
+}
+/** Every vault link of the vault chats and the clan chat, matched to the map, before `attribute` (vault-links.ts looks the unmatched ones up). */
+function linkedVaults(clanId, fromIso, toIso, vaults) {
     const chats = (0, battle_report_repo_js_1.vaultChats)(clanId);
     if (!chats.length)
-        return [];
+        return { posts: [], posterOf: new Map() };
     const names = new Map(chats.map((c) => [c.url, c.name]));
     const ph = chats.map(() => '?').join(',');
     const fromMs = fromIso ? Date.parse(fromIso) : null;
     const toMs = toIso ? Date.parse(toIso) : null;
     const db = (0, database_js_1.getDb)();
     const rows = db.prepare(`SELECT channel_url, message_id, created_at, sender_player_id, sender_name, data FROM chat_messages
-     WHERE clan_id = ? AND channel_url IN (${ph}) AND (data LIKE '%"coord"%' OR data LIKE '%"journal"%')
+     WHERE clan_id = ? AND (channel_url IN (${ph}) OR channel_url LIKE 'triumph_clan_channel_%') AND (data LIKE '%"coord"%' OR data LIKE '%"journal"%')
        AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)
      ORDER BY created_at, message_id`).all(clanId, ...chats.map((c) => c.url), fromMs, fromMs, toMs, toMs);
     const posters = [...new Set(rows.map((r) => r.sender_player_id).filter((p) => p !== null))];
@@ -171,6 +188,7 @@ function listVaultPosts(clanId, fromIso, toIso, vaults) {
             const hit = matchVault({ realm, x, y, objectType: sub.staticId, atMs: r.created_at, playerId: r.sender_player_id }, vaults);
             const owner = hit && hit.ownerId !== null && hit.ownerId !== r.sender_player_id ? hit : null;
             const post = {
+                inVaultChat: names.has(r.channel_url),
                 messageId: r.message_id,
                 chatName: names.get(r.channel_url) ?? '',
                 at: new Date(r.created_at).toISOString(),
@@ -191,6 +209,6 @@ function listVaultPosts(clanId, fromIso, toIso, vaults) {
             posterOf.set(post, r.sender_player_id);
         }
     }
-    return attribute(out, posterOf, vaults);
+    return { posts: out, posterOf };
 }
 //# sourceMappingURL=vault-posts.js.map

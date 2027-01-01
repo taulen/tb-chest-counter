@@ -648,6 +648,8 @@ Each capture also, every cycle:
   kingdoms, 17:00 in a Seasonal Kingdom), so only one gone before that
   (`gone_at`, v167: the first read of its tile without it) was taken down ✓;
   one still up then, or last seen under 2 h before, was not ✗; else "?".
+  Vault chests settle those nobody saw go (`settleByChests`): one a kill, by
+  level, after it was last seen — none = it stood, enough = taken down.
   While the event runs, the vault watch
   ([vault-links.ts](../src/scheduler/vault-links.ts)) checks every standing
   vault each minute on the kept game session (Jan 1 2027) —

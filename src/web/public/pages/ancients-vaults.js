@@ -181,8 +181,9 @@ function raisersOf(raised, posts) {
       lastSeen: seen ? r.vaults.map((v) => v.lastSeen).sort().at(-1) : '',
       // Over All time a raiser has a vault per run; the one least taken down counts.
       outcome: OUTCOMES.find((o) => r.vaults.some((v) => v.outcome === o)) ?? 'unknown',
-      posted: r.posts.length > 0,
-      postedAt: r.posts.map((p) => p.at).sort()[0] ?? '',
+      // A link in the clan chat shows the vault, but isn't posting it where it belongs.
+      posted: r.posts.some((p) => p.inVaultChat),
+      postedAt: r.posts.filter((p) => p.inVaultChat).map((p) => p.at).sort()[0] ?? '',
       unseenPosted: onlyPosted.length,
     };
   }), ...unknown];
@@ -260,7 +261,7 @@ function vaultsHtml(data, members, to) {
     esc(t('Standing vaults are checked every minute. All vaults disappear when the event ends, so one still standing then was not taken down.')),
   ];
   if (hasChat) {
-    notes.push(esc(t('Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.', { chats: chats.join(', ') })));
+    notes.push(esc(t('Vault links are read from {chats} and the clan chat every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.', { chats: chats.join(', ') })));
   } else {
     notes.push(esc(t('Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.')));
   }
@@ -289,8 +290,9 @@ function vaultsHtml(data, members, to) {
   const postedIds = new Set(rows.filter((r) => r.posted).map((r) => r.memberId));
   const seenIds = new Set(rows.filter((r) => r.seen).map((r) => r.memberId));
   const notPostedSeen = eligible.filter((m) => !postedIds.has(m.id) && seenIds.has(m.id));
-  const notPostedUnseen = eligible.filter((m) => !postedIds.has(m.id) && !seenIds.has(m.id));
-  const notPosted = notPostedSeen.length + notPostedUnseen.length;
+  const notPostedLinked = eligible.filter((m) => !postedIds.has(m.id) && !seenIds.has(m.id) && raisedIds.has(m.id));
+  const notPostedUnseen = eligible.filter((m) => !postedIds.has(m.id) && !raisedIds.has(m.id));
+  const notPosted = notPostedSeen.length + notPostedLinked.length + notPostedUnseen.length;
 
   const stat = (label, value, sub = '', lead = false, glyph = '') => `<div class="ui-tile ev-stat${lead ? ' is-lead' : ''}">
       <span class="ui-stat-label">${glyph}${esc(label)}</span>
@@ -374,7 +376,7 @@ function vaultsHtml(data, members, to) {
   const notPostedHtml = `<details class="card card-collapsible vaults-notposted" data-section-key="events-notposted"${notPostedOpen ? ' open' : ''}>
       <summary class="card-header"><h2><span class="vault-mark is-standing" aria-hidden="true">✗</span> ${esc(t('Not posted in {chats} ({count})', { chats: chats.join(', '), count: notPosted }))}</h2></summary>
       <div class="card-body">${notPosted
-        ? `${group(t('Vault seen on the map ({count})', { count: notPostedSeen.length }), notPostedSeen)}${group(t('No vault seen ({count})', { count: notPostedUnseen.length }), notPostedUnseen)}`
+        ? `${group(t('Vault seen on the map ({count})', { count: notPostedSeen.length }), notPostedSeen)}${group(t('Only linked in the clan chat ({count})', { count: notPostedLinked.length }), notPostedLinked)}${group(t('No vault seen ({count})', { count: notPostedUnseen.length }), notPostedUnseen)}`
         : `<p class="empty-state">${esc(t('Every member posted their vault.'))}</p>`}</div>
     </details>`;
   return `${tiles}${notPostedHtml}${table}${notesHtml(notes)}`;

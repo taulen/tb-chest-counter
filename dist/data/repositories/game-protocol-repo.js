@@ -31,6 +31,7 @@ exports.playersWithCaptains = playersWithCaptains;
 exports.saveMapObjects = saveMapObjects;
 exports.listRaisedVaults = listRaisedVaults;
 exports.markVaultsGone = markVaultsGone;
+exports.listVaultChests = listVaultChests;
 exports.vaultsSeenSince = vaultsSeenSince;
 exports.lastMapPassAt = lastMapPassAt;
 exports.mapReadSince = mapReadSince;
@@ -666,6 +667,11 @@ function markVaultsGone(clanId, realm, tiles, seenIds, now = new Date().toISOStr
         gone++;
     }
     return gone;
+}
+/** Vault of the Ancients chests the clan earned since `fromMs`: when (epoch ms) and from which levels ("Level 40–44 …"). */
+function listVaultChests(clanId, fromMs) {
+    return (0, database_js_1.getDb)().prepare(`SELECT r.effective_at AS at, s.source FROM chest_records r JOIN chest_sources s ON s.id = r.chest_source_id
+      WHERE r.clan_id = ? AND s.source LIKE '%Vault of the Ancients%' AND r.effective_at >= ?`).all(clanId, fromMs);
 }
 /** Vaults (any owner) first seen at or after `since` (ISO) — this run's, for the map pass. */
 function vaultsSeenSince(clanId, since) {

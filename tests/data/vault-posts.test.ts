@@ -156,6 +156,37 @@ describe('vault links in the vault chat', () => {
     });
   });
 
+  describe('a link in the clan chat', () => {
+    const CLAN = 'triumph_clan_channel_1';
+    const FRIEND = 1297080313099;
+    const list = (vaults: RaisedVault[] = []) => listVaultPosts(1, '2026-11-21T17:00:00.000Z', '2026-11-22T17:00:00.000Z', vaults).map((p) => [p.messageId, p.raiser, p.name, p.inVaultChat]);
+    beforeEach(() => {
+      getDb().prepare('DELETE FROM chat_messages WHERE clan_id = 1').run();
+      getDb().prepare("INSERT INTO members (clan_id, name, normalized_name, first_seen, last_seen, is_active, game_player_id) VALUES (1, 'friend', 'friend', '2026-11-01', '2026-11-27', 1, ?)").run(FRIEND);
+      setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }]);
+    });
+
+    it('names the raiser of a vault someone else put in the vault chat (BearHunter, Dec 31 2026)', () => {
+      saveChatMessages(1, [
+        msg(21, VAULT_CHAT, '2026-11-21T19:00:00.000Z', coord(510, 500, 150244), FRIEND),
+        msg(22, CLAN, '2026-11-21T19:10:00.000Z', coord(558, 544, 150244)),
+        msg(23, VAULT_CHAT, '2026-11-21T19:12:00.000Z', coord(558, 544, 150244), FRIEND),
+      ]);
+      const own = [vault(8, 150244, FRIEND, '2026-11-21T19:01:00.000Z', '2026-11-21T19:01:00.000Z', 510, 500)];
+      expect(list(own)).toEqual([[21, 'map', 'friend', true], [22, 'poster', 'taulen', false], [23, 'poster', 'taulen', true]]);
+    });
+
+    it('calling out another member’s vault adds nothing, and costs the caller nothing', () => {
+      saveChatMessages(1, [
+        msg(21, VAULT_CHAT, '2026-11-21T19:00:00.000Z', coord(510, 500, 150244), FRIEND),
+        msg(22, CLAN, '2026-11-21T19:10:00.000Z', coord(510, 500, 150244)),
+        msg(23, VAULT_CHAT, '2026-11-21T20:00:00.000Z', coord(558, 544, 150244)),
+        msg(24, CLAN, '2026-11-21T21:00:00.000Z', coord(600, 544, 150244)),
+      ]);
+      expect(list()).toEqual([[21, 'poster', 'friend', true], [23, 'poster', 'taulen', true]]);
+    });
+  });
+
   it('keeps what each picked chat is read for', () => {
     setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }, { url: 'sendbird_group_channel_8', name: 'Hits' }]);
     expect(getReportChats(1).map((c) => [c.name, c.purpose])).toEqual([['-CWB VAULTS-', 'vaults'], ['Hits', 'reports']]);

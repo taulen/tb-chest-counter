@@ -16,7 +16,7 @@
 import { liveEventRun } from '../data/repositories/game-event-repo.js';
 import { vaultChats } from '../data/repositories/battle-report-repo.js';
 import { listRaisedVaults, markVaultsGone, saveMapObjects } from '../data/repositories/game-protocol-repo.js';
-import { isVaultType, listVaultPosts, vaultLevel } from '../data/vault-posts.js';
+import { isVaultType, linkedVaults, vaultLevel } from '../data/vault-posts.js';
 import { ANCIENTS_TREASURE_EVENT_TYPE } from '../game-protocol/ancients.js';
 import type { GameClient } from '../game-protocol/client.js';
 import { parseMapObjects, tileOf } from '../game-protocol/messages.js';
@@ -71,7 +71,7 @@ export async function lookUpLinkedVaults(clanId: number, nowMs = Date.now()): Pr
   for (const [k, at] of done) if (nowMs - at > 2 * LOOKUP_MS) { done.delete(k); tries.delete(k); }
   const keyOf = (messageId: number) => `${clanId}:${messageId}`;
   const known = listRaisedVaults(clanId, new Date(nowMs - AROUND_MS).toISOString(), null);
-  const links = listVaultPosts(clanId, new Date(nowMs - LOOKUP_MS).toISOString(), null, known)
+  const links = linkedVaults(clanId, new Date(nowMs - LOOKUP_MS).toISOString(), null, known).posts
     .filter((p) => p.via === 'link' && p.objectId === null && p.x !== null && p.y !== null && !done.has(keyOf(p.messageId)));
   if (!links.length) return '';
   waiting.add(clanId);

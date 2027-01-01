@@ -30,12 +30,12 @@ import {
 } from '../../utils/game-day.js';
 import { clanCalendarRealm } from '../../data/repositories/clan-repo.js';
 import { getEventOccurrences, getEventSchedule } from '../../external/event-calendar.js';
-import { lastMapPassAt, listRaisedVaults, mapReadSince } from '../../data/repositories/game-protocol-repo.js';
+import { lastMapPassAt, listRaisedVaults, listVaultChests, mapReadSince } from '../../data/repositories/game-protocol-repo.js';
 import { listTinmanHits, reportCounts, vaultChats } from '../../data/repositories/battle-report-repo.js';
 import { listVaultPosts } from '../../data/vault-posts.js';
 import { listRunsOfType } from '../../data/repositories/game-event-repo.js';
 import { ANCIENTS_TREASURE_EVENT_TYPE } from '../../game-protocol/ancients.js';
-import { vaultOutcome } from '../../data/vault-outcome.js';
+import { settleByChests, vaultChestLevels, vaultOutcome } from '../../data/vault-outcome.js';
 
 const MAX_TEXT_LENGTH = 200_000;
 
@@ -182,11 +182,18 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
     // first seen just past the window's edge still finds its link.
     const day = 86_400_000;
     const around = listRaisedVaults(req.clanId!, from ? new Date(Date.parse(from) - day).toISOString() : null, to ? new Date(Date.parse(to) + day).toISOString() : null);
+    const chests = raised.length
+      ? listVaultChests(req.clanId!, Date.parse(raised[0].firstSeen)).flatMap((c) => {
+        const levels = vaultChestLevels(c.source);
+        return levels ? [{ at: c.at, ...levels }] : [];
+      })
+      : [];
+    const settled = settleByChests(raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
+      ...v,
+      outcome: vaultOutcome(v, runs, nowMs),
+    })), chests);
     res.json({
-      raised: raised.map(({ ownerId: _ownerId, inClan: _inClan, ...v }) => ({
-        ...v,
-        outcome: vaultOutcome(v, runs, nowMs),
-      })),
+      raised: settled,
       outsiders: vaults.length - raised.length,
       since: mapReadSince(req.clanId!),
       lastScanAt,
