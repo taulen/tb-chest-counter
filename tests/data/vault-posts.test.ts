@@ -52,6 +52,12 @@ describe('matching a vault link to the map', () => {
     expect(matchVault({ ...link, objectType: 150244, atMs: ms('2026-11-25T19:26:00.000Z') }, TILE)).toBeNull();
   });
 
+  it('never takes another player’s vault on a reused tile for the poster’s (SK7, Dec 31 2026)', () => {
+    const at = { ...link, objectType: 150239, atMs: ms('2026-11-21T18:15:00.000Z') };
+    expect(matchVault(at, TILE)).toBeNull();
+    expect(matchVault({ ...at, playerId: OTHER }, TILE)?.objectId).toBe(1);
+  });
+
   it('reads a vault’s level from its type', () => {
     expect(vaultLevel(150244)).toBe(44);
     expect(vaultLevel(150314)).toBe(14);

@@ -25,8 +25,9 @@ exports.listVaultPosts = listVaultPosts;
  * level 39, then a level 44, then another 39 within a day), so a link matches
  * a map vault on the same kingdom and tile, the same type (level), and a time
  * that fits — posted at most MATCH_SLACK_MS before the map first saw it or
- * after it last saw it. The poster's own vault wins; else the one first seen
- * nearest the post.
+ * after it last saw it. Only the poster's own vault: tiles are reused within
+ * hours, so another player's vault there is a different one (SK7, Dec 31 2026:
+ * 7 members' vaults went uncounted that way). The nearest in time wins.
  */
 const zlib_1 = __importDefault(require("zlib"));
 const database_js_1 = require("./database.js");
@@ -56,7 +57,10 @@ function matchVault(post, vaults) {
     if (!fits.length)
         return null;
     const own = fits.filter((v) => post.playerId !== null && v.ownerId === post.playerId);
-    const pool = own.length ? own : fits;
+    // Another owner's vault is never the poster's; an unknown owner or poster can't be told apart.
+    const pool = own.length ? own : fits.filter((v) => post.playerId === null || v.ownerId === null);
+    if (!pool.length)
+        return null;
     return [...pool].sort((a, b) => Math.abs(Date.parse(a.firstSeen) - post.atMs) - Math.abs(Date.parse(b.firstSeen) - post.atMs))[0];
 }
 /**

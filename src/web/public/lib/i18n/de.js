@@ -1019,7 +1019,6 @@ export const ui = {
   "No vault raised by a member was seen in this timeframe.": "In diesem Zeitraum wurde keine von einem Mitglied errichtete Schatzkammer gesehen.",
   "{n} posted vaults were not seen on the map: raised out of the map pass’s reach, or taken down before a scan.": { one: "{n} gepostete Schatzkammer wurde nicht auf der Karte gesehen: außerhalb der Reichweite des Kartenlesens errichtet oder vor einem Scan zerstört.", other: "{n} gepostete Schatzkammern wurden nicht auf der Karte gesehen: außerhalb der Reichweite des Kartenlesens errichtet oder vor einem Scan zerstört." },
   "Vaults raised": "Errichtete Schatzkammern",
-  "by {n} members": { one: "von {n} Mitglied", other: "von {n} Mitgliedern" },
   "No vault seen": "Keine Schatzkammer gesehen",
   "Still standing": "Stehen noch",
   "of {n} vaults": { one: "von {n} Schatzkammer", other: "von {n} Schatzkammern" },

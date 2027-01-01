@@ -1019,7 +1019,6 @@ export const ui = {
   "No vault raised by a member was seen in this timeframe.": "Aucune Chambre Forte dressée par un membre n’a été vue sur cette période.",
   "{n} posted vaults were not seen on the map: raised out of the map pass’s reach, or taken down before a scan.": { one: "{n} chambre forte publiée n’a pas été vue sur la carte : érigée hors de portée de la lecture de la carte, ou détruite avant un scan.", other: "{n} chambres fortes publiées n’ont pas été vues sur la carte : érigées hors de portée de la lecture de la carte, ou détruites avant un scan." },
   "Vaults raised": "Chambres Fortes dressées",
-  "by {n} members": { one: "par {n} membre", other: "par {n} membres" },
   "No vault seen": "Aucune Chambre Forte vue",
   "Still standing": "Encore debout",
   "of {n} vaults": { one: "sur {n} Chambre Forte", other: "sur {n} Chambres Fortes" },

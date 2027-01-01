@@ -55,7 +55,7 @@ export async function fetchVaults(from, to) {
 /** Vaults raised by the clan's players in the answer (for the view's tab label): seen on the map, or only posted. */
 export function vaultsCount(data) {
   if (!data) return 0;
-  return data.raised.length + unseenPosts(asList(data.posts)).length;
+  return data.raised.length + unseenPosts(asList(data.posts), data.raised).length;
 }
 
 /** A new window (another run): back to the first page. */
@@ -75,14 +75,26 @@ function seenWhen(iso) {
   return `${formatDateShort(iso)} ${time}`;
 }
 
-/** Posted vaults the map pass never saw, one per member, tile and level (a link posted twice is one vault). */
-function unseenPosts(posts) {
-  const seen = new Set();
+/** Two vaults of one member closer than this are the same run's (runs are days apart). */
+const SAME_RUN_MS = 2 * 86_400_000;
+
+/**
+ * Posted vaults the map pass never saw. A member raises one vault a run, so a
+ * link counts only when that run has no vault of theirs yet: none on the map,
+ * and no earlier link.
+ */
+function unseenPosts(posts, raised) {
+  const times = new Map();
+  const add = (memberId, iso) => {
+    if (!times.has(memberId)) times.set(memberId, []);
+    times.get(memberId).push(Date.parse(iso));
+  };
+  for (const v of raised) if (v.memberId) add(v.memberId, v.firstSeen);
   return posts.filter((p) => {
     if (p.objectId !== null || !p.memberId) return false;
-    const k = `${p.memberId}:${p.x}:${p.y}:${p.objectType}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
+    const at = Date.parse(p.at);
+    if ((times.get(p.memberId) ?? []).some((x) => Math.abs(x - at) < SAME_RUN_MS)) return false;
+    add(p.memberId, p.at);
     return true;
   });
 }
@@ -128,12 +140,11 @@ function raisersOf(raised, posts) {
   for (const v of raised) rowFor(v.memberId ? `m${v.memberId}` : `n${v.ownerName}`, v.memberId, v.ownerName).vaults.push(v);
   // A link counts for the member who posted it; a poster outside the roster isn't listed.
   for (const p of posts) if (p.memberId) rowFor(`m${p.memberId}`, p.memberId, p.name).posts.push(p);
-  const unseen = new Set(unseenPosts(posts));
+  const unseen = new Set(unseenPosts(posts, raised));
   return [...byKey.values()].map((r) => {
     const onlyPosted = r.posts.filter((p) => unseen.has(p));
-    // A member with no vault of their own on the map still has the level their link says
-    // (a link can match a vault the map saw under another owner).
-    const linked = r.vaults.length ? onlyPosted : r.posts.filter((p, i, all) => all.findIndex((q) => q.x === p.x && q.y === p.y && q.objectType === p.objectType) === i);
+    // A member with no vault of their own on the map still has the level their link says.
+    const linked = r.vaults.length || onlyPosted.length ? onlyPosted : r.posts.slice(0, 1);
     const levels = [...r.vaults.map((v) => v.level ?? 0), ...linked.map((p) => p.level)].sort((a, b) => b - a);
     const seen = r.vaults.length > 0;
     return {
@@ -237,7 +248,7 @@ function vaultsHtml(data, members, to) {
   if (!rows.length) {
     return `${emptyHtml(t('No vault raised by a member was seen in this timeframe.'))}${notesHtml(notes)}`;
   }
-  const unseen = unseenPosts(posts).length;
+  const unseen = unseenPosts(posts, data.raised).length;
   if (unseen > 0) {
     notes.push(esc(tn(unseen, '{n} posted vault was not seen on the map: raised out of the map pass’s reach, or taken down before a scan.', '{n} posted vaults were not seen on the map: raised out of the map pass’s reach, or taken down before a scan.')));
   }
@@ -262,7 +273,7 @@ function vaultsHtml(data, members, to) {
       ${sub ? `<span class="ui-sub">${esc(sub)}</span>` : ''}
     </div>`;
   const tiles = `<div class="ev-stats">
-      ${stat(t('Vaults raised'), total.toLocaleString(), tn(rows.length, 'by {n} member', 'by {n} members'), true)}
+      ${stat(t('Vaults raised'), total.toLocaleString(), '', true)}
       ${hasChat ? stat(t('Not posted'), notPosted.toLocaleString(), tn(eligible.length, 'of {n} member', 'of {n} members'), false,
         '<span class="vault-mark is-standing" aria-hidden="true">✗</span>') : ''}
       ${stat(t('No vault seen'), without.length.toLocaleString(), tn(eligible.length, 'of {n} member', 'of {n} members'))}

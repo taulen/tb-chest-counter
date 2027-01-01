@@ -1019,7 +1019,6 @@ export const ui = {
   "No vault raised by a member was seen in this timeframe.": "No se vio ninguna bóveda levantada por un miembro en este periodo.",
   "{n} posted vaults were not seen on the map: raised out of the map pass’s reach, or taken down before a scan.": { one: "{n} bóveda publicada no se vio en el mapa: levantada fuera del alcance de la lectura del mapa, o derribada antes de un escaneo.", other: "{n} bóvedas publicadas no se vieron en el mapa: levantadas fuera del alcance de la lectura del mapa, o derribadas antes de un escaneo." },
   "Vaults raised": "Bóvedas levantadas",
-  "by {n} members": { one: "por {n} miembro", other: "por {n} miembros" },
   "No vault seen": "Sin bóveda vista",
   "Still standing": "Aún en pie",
   "of {n} vaults": { one: "de {n} bóveda", other: "de {n} bóvedas" },
