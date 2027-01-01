@@ -24,7 +24,7 @@ const ms = (iso: string) => Date.parse(iso);
 function vault(objectId: number, objectType: number, owner: number, firstSeen: string, lastSeen = firstSeen, x = 790, y = 162): RaisedVault {
   return {
     objectId, objectType, level: objectType % 100, realm: 260, x, y, ownerId: owner, memberId: null, ownerName: null, inClan: true,
-    firstSeen, lastSeen,
+    raisedAt: null, firstSeen, lastSeen,
   };
 }
 
@@ -53,7 +53,7 @@ describe('matching a vault link to the map', () => {
   });
 
   it('never takes another player’s vault on a reused tile for the poster’s (SK7, Dec 31 2026)', () => {
-    const at = { ...link, objectType: 150239, atMs: ms('2026-11-21T18:15:00.000Z') };
+    const at = { ...link, objectType: 150239, atMs: ms('2026-11-21T19:00:00.000Z') };
     expect(matchVault(at, TILE)).toBeNull();
     expect(matchVault({ ...at, playerId: OTHER }, TILE)?.objectId).toBe(1);
   });
@@ -123,6 +123,37 @@ describe('vault links in the vault chat', () => {
     setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }]);
     const [p] = listVaultPosts(1, '2026-11-21T17:00:00.000Z', '2026-11-22T17:00:00.000Z', standing);
     expect(p).toMatchObject({ messageId: 1, objectId: 9, playerId: OTHER, memberId: 77, name: 'raiser' });
+  });
+
+  it('matches another member’s vault by when it was raised, so one raised later is not it', () => {
+    const at = { realm: 260, x: 790, y: 162, playerId: ME, objectType: 150239, atMs: ms('2026-11-21T18:00:00.000Z') };
+    const v = (raisedAt: string) => [{ ...vault(5, 150239, OTHER, '2026-11-21T18:40:00.000Z'), raisedAt }];
+    expect(matchVault(at, v('2026-11-21T17:58:00.000Z'))?.objectId).toBe(5); // raised before, first scanned after
+    expect(matchVault(at, v('2026-11-21T18:20:00.000Z'))).toBeNull();
+  });
+
+  describe('a vault the map never saw', () => {
+    const list = (vaults: RaisedVault[] = []) => listVaultPosts(1, '2026-11-21T17:00:00.000Z', '2026-11-22T17:00:00.000Z', vaults)
+      .map((p) => [p.messageId, p.raiser, p.name, p.postedBy]);
+    beforeEach(() => {
+      getDb().prepare('DELETE FROM chat_messages WHERE clan_id = 1').run();
+      setReportChats(1, [{ url: VAULT_CHAT, name: '-CWB VAULTS-', purpose: 'vaults' }]);
+    });
+
+    it('goes to its poster when it is the only one they posted that run, linked once or twice', () => {
+      saveChatMessages(1, [
+        msg(11, VAULT_CHAT, '2026-11-21T19:00:00.000Z', coord(500, 500, 150244)),
+        msg(12, VAULT_CHAT, '2026-11-21T19:01:00.000Z', coord(500, 500, 150244)),
+      ]);
+      expect(list()).toEqual([[11, 'poster', 'taulen', 'taulen'], [12, 'poster', 'taulen', 'taulen']]);
+    });
+
+    it('is unknown when they posted several, or the map has their own', () => {
+      saveChatMessages(1, [msg(11, VAULT_CHAT, '2026-11-21T19:00:00.000Z', coord(500, 500, 150244))]);
+      expect(list([vault(8, 150239, ME, '2026-11-21T18:14:00.000Z')])).toEqual([[11, 'unknown', '', 'taulen']]);
+      saveChatMessages(1, [msg(12, VAULT_CHAT, '2026-11-21T19:30:00.000Z', coord(520, 500, 150244))]);
+      expect(list().map((p) => p[1])).toEqual(['unknown', 'unknown']);
+    });
   });
 
   it('keeps what each picked chat is read for', () => {

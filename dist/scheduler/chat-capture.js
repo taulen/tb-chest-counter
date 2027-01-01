@@ -48,6 +48,7 @@ const battle_report_repo_js_1 = require("../data/repositories/battle-report-repo
 const chat_digest_repo_js_1 = require("../data/repositories/chat-digest-repo.js");
 const battle_reports_js_1 = require("./battle-reports.js");
 const clan_announcements_js_1 = require("./clan-announcements.js");
+const vault_links_js_1 = require("./vault-links.js");
 const log = (0, logger_js_1.childLogger)('chat');
 const pollWarner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
 /** Channel kinds we keep: the clan chat and private messages. */
@@ -228,7 +229,8 @@ function setChatReplyScanTrigger(fn) {
 function maybeScanForChatReplies(clanId, now = Date.now()) {
     if (!replyScanTrigger || (0, event_poller_js_1.keptSessionClans)().includes(clanId))
         return;
-    const what = (0, chat_invites_js_1.hasWaitingInviteRequests)(clanId, now) ? 'a code request' : (0, chat_commands_js_1.hasWaitingChatCommands)(clanId, now) ? 'a chat command' : null;
+    const what = (0, chat_invites_js_1.hasWaitingInviteRequests)(clanId, now) ? 'a code request' : (0, chat_commands_js_1.hasWaitingChatCommands)(clanId, now) ? 'a chat command'
+        : (0, vault_links_js_1.hasWaitingVaultLinks)(clanId) ? 'a vault link' : null;
     if (!what)
         return;
     if (now - (lastReplyScan.get(clanId) ?? 0) < REPLY_SCAN_MIN_GAP_MS)
@@ -283,6 +285,17 @@ async function readAnnouncements(clanId, chat) {
         log.warn({ noAlert: true }, `Clan #${clanId}: announcements not posted to Discord this time: ${String(err)}`);
     }
 }
+/** Vaults just linked: their owner, off the map, before they are taken down (vault-links.ts). Never pauses polling. */
+async function readLinkedVaults(clanId) {
+    try {
+        const note = await (0, vault_links_js_1.lookUpLinkedVaults)(clanId);
+        if (note)
+            log.info(`Clan #${clanId} ${note}`);
+    }
+    catch (err) {
+        pollWarner.warn(`vault-links:${clanId}`, `Clan #${clanId}: linked vaults not read from the map this time: ${String(err)}`);
+    }
+}
 async function pollOnce() {
     if (polling)
         return;
@@ -293,6 +306,8 @@ async function pollOnce() {
                 const r = await sync(clanId, chat);
                 if (r.added)
                     log.debug(`Clan #${clanId} chat: ${r.added} new messages`);
+                // First: a linked vault can be gone in 2-3 minutes.
+                await readLinkedVaults(clanId);
                 // Account invites (chat-invites.ts): a keyword DM is answered within a
                 // minute when the clan's last scan left a game session for a chat
                 // token, else by the clan's next scan. Never throws.

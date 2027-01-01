@@ -40,6 +40,7 @@ import { getReportChats } from '../data/repositories/battle-report-repo.js';
 import { refreshGroupChats } from '../data/repositories/chat-digest-repo.js';
 import { fetchSharedReports } from './battle-reports.js';
 import { readJournalAnnouncements } from './clan-announcements.js';
+import { hasWaitingVaultLinks, lookUpLinkedVaults } from './vault-links.js';
 
 const log = childLogger('chat');
 const pollWarner = createCoalescedWarner((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
@@ -216,7 +217,8 @@ export function setChatReplyScanTrigger(fn: ((clanId: number) => void) | null): 
 
 export function maybeScanForChatReplies(clanId: number, now = Date.now()): void {
   if (!replyScanTrigger || keptSessionClans().includes(clanId)) return;
-  const what = hasWaitingInviteRequests(clanId, now) ? 'a code request' : hasWaitingChatCommands(clanId, now) ? 'a chat command' : null;
+  const what = hasWaitingInviteRequests(clanId, now) ? 'a code request' : hasWaitingChatCommands(clanId, now) ? 'a chat command'
+    : hasWaitingVaultLinks(clanId) ? 'a vault link' : null;
   if (!what) return;
   if (now - (lastReplyScan.get(clanId) ?? 0) < REPLY_SCAN_MIN_GAP_MS) return;
   lastReplyScan.set(clanId, now);
@@ -264,6 +266,16 @@ async function readAnnouncements(clanId: number, chat: ClanChat): Promise<void> 
   }
 }
 
+/** Vaults just linked: their owner, off the map, before they are taken down (vault-links.ts). Never pauses polling. */
+async function readLinkedVaults(clanId: number): Promise<void> {
+  try {
+    const note = await lookUpLinkedVaults(clanId);
+    if (note) log.info(`Clan #${clanId} ${note}`);
+  } catch (err) {
+    pollWarner.warn(`vault-links:${clanId}`, `Clan #${clanId}: linked vaults not read from the map this time: ${String(err)}`);
+  }
+}
+
 async function pollOnce(): Promise<void> {
   if (polling) return;
   polling = true;
@@ -272,6 +284,8 @@ async function pollOnce(): Promise<void> {
       try {
         const r = await sync(clanId, chat);
         if (r.added) log.debug(`Clan #${clanId} chat: ${r.added} new messages`);
+        // First: a linked vault can be gone in 2-3 minutes.
+        await readLinkedVaults(clanId);
         // Account invites (chat-invites.ts): a keyword DM is answered within a
         // minute when the clan's last scan left a game session for a chat
         // token, else by the clan's next scan. Never throws.

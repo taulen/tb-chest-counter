@@ -28,7 +28,7 @@ import { api } from '../lib/api.js';
 import { esc, memberLink, formatDate, formatDateShort } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { emptyHtml, notesHtml, asList } from '../lib/ui-kit.js';
-import { t, tn } from '../lib/i18n.js';
+import { playerName, t, tn } from '../lib/i18n.js';
 import { youRowAttr } from '../lib/state.js';
 
 const PAGE_SIZE = 25;
@@ -55,7 +55,7 @@ export async function fetchVaults(from, to) {
 /** Vaults raised by the clan's players in the answer (for the view's tab label): seen on the map, or only posted. */
 export function vaultsCount(data) {
   if (!data) return 0;
-  return data.raised.length + unseenPosts(asList(data.posts), data.raised).length;
+  return data.raised.length + unseenPosts(asList(data.posts), data.raised).length + unknownPosts(asList(data.posts)).length;
 }
 
 /** A new window (another run): back to the first page. */
@@ -97,6 +97,18 @@ function unseenPosts(posts, raised) {
     add(p.memberId, p.at);
     return true;
   });
+}
+
+/** Posted vaults whose raiser nobody can tell (vault-posts.ts), each once however often it was linked. */
+function unknownPosts(posts) {
+  const kept = [];
+  for (const p of posts) {
+    if (p.raiser !== 'unknown') continue;
+    const again = kept.some((q) => q.x === p.x && q.y === p.y && q.objectType === p.objectType
+      && Math.abs(Date.parse(q.at) - Date.parse(p.at)) < SAME_RUN_MS);
+    if (!again) kept.push(p);
+  }
+  return kept;
 }
 
 /**
@@ -141,7 +153,12 @@ function raisersOf(raised, posts) {
   // A link counts for the vault's owner when the map knows it, else its poster (vault-posts.ts); one outside the roster isn't listed.
   for (const p of posts) if (p.memberId) rowFor(`m${p.memberId}`, p.memberId, p.name).posts.push(p);
   const unseen = new Set(unseenPosts(posts, raised));
-  return [...byKey.values()].map((r) => {
+  // A vault nobody can be credited with has a row of its own.
+  const unknown = unknownPosts(posts).map((p) => ({
+    memberId: null, name: t('Unknown'), postedBy: p.postedBy, vaults: [], posts: [p], levels: [p.level], topLevel: p.level, count: 1,
+    seen: false, firstSeen: '', lastSeen: '', standing: false, posted: true, postedAt: p.at, unseenPosted: 1,
+  }));
+  return [...[...byKey.values()].map((r) => {
     const onlyPosted = r.posts.filter((p) => unseen.has(p));
     // A member with no vault of their own on the map still has the level their link says.
     const linked = r.vaults.length || onlyPosted.length ? onlyPosted : r.posts.slice(0, 1);
@@ -161,7 +178,7 @@ function raisersOf(raised, posts) {
       postedAt: r.posts.map((p) => p.at).sort()[0] ?? '',
       unseenPosted: onlyPosted.length,
     };
-  });
+  }), ...unknown];
 }
 
 function sorted(rows) {
@@ -236,7 +253,7 @@ function vaultsHtml(data, members, to) {
     esc(t('A vault taken down before the next scan is not seen.')),
   ];
   if (hasChat) {
-    notes.push(esc(t('Vault links are read from {chats}. A link is matched to the map by tile, level and time, and counts for the member who raised that vault. Without a match it counts for the member who posted it.', { chats: chats.join(', ') })));
+    notes.push(esc(t('Vault links are read from {chats} every minute, and the map shows who raised the vault. If it was already gone, it counts for the member who posted it when it is the only vault they posted in the run, else its raiser is Unknown.', { chats: chats.join(', ') })));
   } else {
     notes.push(esc(t('Pick the chat where members link their vaults under Clans → In-game → Battle reports, and this shows who posted theirs.')));
   }
@@ -248,7 +265,7 @@ function vaultsHtml(data, members, to) {
   if (!rows.length) {
     return `${emptyHtml(t('No vault raised by a member was seen in this timeframe.'))}${notesHtml(notes)}`;
   }
-  const unseen = unseenPosts(posts, data.raised).length;
+  const unseen = unseenPosts(posts, data.raised).length + unknownPosts(posts).length;
   if (unseen > 0) {
     notes.push(esc(tn(unseen, '{n} posted vault was not seen on the map: raised out of the map pass’s reach, or taken down before a scan.', '{n} posted vaults were not seen on the map: raised out of the map pass’s reach, or taken down before a scan.')));
   }
@@ -295,9 +312,10 @@ function vaultsHtml(data, members, to) {
       ...r.posts.filter((p) => p.objectId === null && p.x !== null && p.y !== null).map((p) => `${p.x}:${p.y}`)].join(', ');
     const mark = downMark(r);
     const post = hasChat ? postMark(r) : null;
+    const by = r.postedBy ? t('Posted by {name}', { name: playerName(r.postedBy) }) : '';
     // Phone: the marks and their words ride under the name; First Seen opens with the row.
     return `<tr${youRowAttr({ memberId: r.memberId })}>
-      <td data-label="${esc(t('Player'))}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.name)}</span><span class="mrow-sub">${mark.glyph} ${esc(mark.words)}${post ? ` · ${post.glyph} ${esc(post.words)}` : ''}</span></td>
+      <td data-label="${esc(t('Player'))}" data-role="primary"${by ? ` title="${esc(by)}"` : ''}><span class="mrow-name">${by ? esc(r.name) : memberLink(r.memberId, r.name)}</span><span class="mrow-sub">${by ? `${esc(by)} · ` : ''}${mark.glyph} ${esc(mark.words)}${post ? ` · ${post.glyph} ${esc(post.words)}` : ''}</span></td>
       <td data-label="${esc(t('Level'))}" class="col-num" data-role="metric"${where ? ` title="${esc(where)}"` : ''}>${esc(r.levels.join(', '))}</td>
       ${showCount ? `<td data-label="${esc(t('Vaults'))}" class="col-num">${r.count.toLocaleString()}</td>` : ''}
       <td data-label="${esc(t('First Seen'))}" class="col-date"${r.seen ? ` title="${esc(formatDate(r.firstSeen))}"` : ''}>${r.seen ? esc(seenWhen(r.firstSeen)) : `<span class="muted-copy" title="${esc(t('Not seen on the map'))}">—</span>`}</td>

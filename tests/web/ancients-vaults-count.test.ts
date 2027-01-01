@@ -23,4 +23,12 @@ describe('vaultsCount', () => {
       posts: [post(1, '2026-12-31T20:00:00.000Z')],
     })).toBe(2);
   });
+
+  it('counts a vault of an unknown raiser once, however often it was linked', () => {
+    const unknown = (at: string, x: number) => ({ ...post(0, at, null, x), memberId: null, raiser: 'unknown' });
+    expect(vaultsCount({
+      raised: [seen(1, '2026-12-31T19:00:00.000Z')],
+      posts: [unknown('2026-12-31T20:00:00.000Z', 5), unknown('2026-12-31T20:02:00.000Z', 5), unknown('2026-12-31T20:00:00.000Z', 6)],
+    })).toBe(3);
+  });
 });

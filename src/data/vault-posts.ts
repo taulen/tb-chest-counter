@@ -11,18 +11,21 @@
  * WarChild SK posted theirs that way on Nov 26); the report, once read,
  * gives the tile (battle-report.ts targetAt). Neither names the raiser: a
  * link counts for the owner of the map vault it matches, whoever posted it,
- * else for the member who posted it.
+ * else see attribute below.
  *
  * Matching: one tile holds several vaults over a run (CWB's 790:162 held a
  * level 39, then a level 44, then another 39 within a day), so a link matches
  * a map vault on the same kingdom and tile, the same type (level), and a time
- * that fits — posted at most MATCH_SLACK_MS before the map first saw it or
- * after it last saw it. That slack is for the poster's own vault only: tiles
- * are reused within hours, so another player's vault hours away is a different
- * one (SK7, Dec 31 2026: 7 members' vaults went uncounted that way). Another
- * player's vault matches when it stood there as the link was posted, between
- * its first and last sighting (CWB, Nov 27 2026: one member posts others'
- * vaults). The nearest in time wins.
+ * that fits. The poster's own vault wins: any time from when it was raised to
+ * MATCH_SLACK_MS after it was last seen. Another player's vault matches only if
+ * it stood there as the link was posted — raised before, seen after (or within
+ * STANDING_SLACK_MS) — since tiles are reused within hours (SK7, Dec 31 2026:
+ * 7 links matched vaults raised hours later, or gone hours before).
+ *
+ * Every new link's tile is read within a minute of it (scheduler/vault-links.ts),
+ * so the owner is normally known. When it isn't (attribute, below — the user,
+ * Jan 1 2027): the poster gets the vault if it is the only one they posted that
+ * run and the map has none of theirs; else its raiser is unknown.
  */
 import zlib from 'zlib';
 import { getDb } from './database.js';
@@ -40,13 +43,24 @@ export function isVaultType(id: unknown): id is number {
 export const vaultLevel = (type: number): number => type % 100;
 
 const MATCH_SLACK_MS = 12 * 3_600_000;
+const STANDING_SLACK_MS = 5 * 60_000;
+/** The game's clock and the chat's may differ by a little. */
+const CLOCK_SLACK_MS = 60_000;
+/** Links of one member closer than this are the same run's (runs are days apart). */
+const SAME_RUN_MS = 2 * 86_400_000;
+/** Two members linking one tile and level this close linked the same vault. */
+const SAME_VAULT_MS = 3_600_000;
 
 export interface VaultPost {
   messageId: number;
   chatName: string;
   /** When it was posted (ISO). */
   at: string;
-  /** Who the link counts for — the matched vault's owner, else the poster: player id, member row, name. */
+  /** How we know who raised it: the map's owner, the poster (best effort), or not at all. */
+  raiser: 'map' | 'poster' | 'unknown';
+  /** The name of who posted it. */
+  postedBy: string;
+  /** Who the link counts for: player id, member row, name (null / '' when unknown). */
   playerId: number | null;
   memberId: number | null;
   name: string;
@@ -73,17 +87,45 @@ export function matchVault(
   const onTile = (v: RaisedVault) => (post.x === null || post.y === null
     ? post.playerId !== null && v.ownerId === post.playerId
     : v.x === post.x && v.y === post.y);
-  const fits = vaults.filter((v) => onTile(v) && v.objectType === post.objectType
-    && (post.realm === null || v.realm === null || v.realm === post.realm)
-    && post.atMs >= Date.parse(v.firstSeen) - MATCH_SLACK_MS
-    && post.atMs <= Date.parse(v.lastSeen) + MATCH_SLACK_MS);
-  if (!fits.length) return null;
+  const fits = vaults.filter((v) => {
+    if (!onTile(v) || v.objectType !== post.objectType) return false;
+    if (post.realm !== null && v.realm !== null && v.realm !== post.realm) return false;
+    // Someone else's vault has to have stood there; an unknown owner or poster can't be told apart.
+    const other = post.playerId !== null && v.ownerId !== null && v.ownerId !== post.playerId;
+    const from = v.raisedAt ? Date.parse(v.raisedAt) - CLOCK_SLACK_MS : Date.parse(v.firstSeen) - (other ? 0 : MATCH_SLACK_MS);
+    const to = Date.parse(v.lastSeen) + (other ? STANDING_SLACK_MS : MATCH_SLACK_MS);
+    return post.atMs >= from && post.atMs <= to;
+  });
   const own = fits.filter((v) => post.playerId !== null && v.ownerId === post.playerId);
-  // Another owner's vault only if it was standing at the time; an unknown owner or poster can't be told apart.
-  const pool = own.length ? own : fits.filter((v) => post.playerId === null || v.ownerId === null
-    || (post.atMs >= Date.parse(v.firstSeen) && post.atMs <= Date.parse(v.lastSeen)));
+  const pool = own.length ? own : fits;
   if (!pool.length) return null;
   return [...pool].sort((a, b) => Math.abs(Date.parse(a.firstSeen) - post.atMs) - Math.abs(Date.parse(b.firstSeen) - post.atMs))[0];
+}
+
+/**
+ * Who raised the vaults the map never saw: the poster, when it is the only
+ * vault they posted that run and the map has none of theirs (a member raises
+ * one a run); else unknown — unless another member, credited with theirs,
+ * linked the same tile and level around then: that is the same vault.
+ */
+function attribute(posts: VaultPost[], posterOf: ReadonlyMap<VaultPost, number | null>, vaults: readonly RaisedVault[]): VaultPost[] {
+  const sameRun = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < SAME_RUN_MS;
+  const keyOf = (p: VaultPost) => (p.objectId !== null ? `o${p.objectId}` : `${p.x}:${p.y}:${p.objectType}`);
+  // Unmatched posts still carry their poster's id here; matched ones may carry the owner's.
+  const byPoster = new Map<number | null | undefined, VaultPost[]>();
+  for (const p of posts) byPoster.set(posterOf.get(p), [...(byPoster.get(posterOf.get(p)) ?? []), p]);
+  const lost = new Set(posts.filter((p) => p.objectId === null && p.playerId !== null && (
+    vaults.some((v) => v.ownerId === p.playerId && sameRun(v.raisedAt ?? v.firstSeen, p.at))
+    || new Set((byPoster.get(posterOf.get(p)) ?? []).filter((q) => sameRun(q.at, p.at)).map(keyOf)).size > 1)));
+  return posts.map((p) => {
+    if (!lost.has(p)) return p;
+    const same = p.x === null ? undefined : posts.find((q) => !lost.has(q) && q.memberId !== null
+      && q.x === p.x && q.y === p.y && q.objectType === p.objectType
+      && Math.abs(Date.parse(q.at) - Date.parse(p.at)) < SAME_VAULT_MS);
+    return same
+      ? { ...p, raiser: same.raiser, objectId: same.objectId, playerId: same.playerId, memberId: same.memberId, name: same.name }
+      : { ...p, raiser: 'unknown' as const, playerId: null, memberId: null, name: '' };
+  });
 }
 
 /**
@@ -117,6 +159,7 @@ export function listVaultPosts(clanId: number, fromIso: string | null, toIso: st
   }
   const reportAt = db.prepare("SELECT raw FROM battle_reports WHERE entry_id = ? AND status = 'ok' AND raw IS NOT NULL");
   const out: VaultPost[] = [];
+  const posterOf = new Map<VaultPost, number | null>();
   for (const r of rows) {
     for (const sub of Object.values(parseChatSubs(r.data))) {
       if (!isVaultType(sub.staticId)) continue;
@@ -146,10 +189,12 @@ export function listVaultPosts(clanId: number, fromIso: string | null, toIso: st
       const m = r.sender_player_id !== null ? members.get(r.sender_player_id) : undefined;
       const hit = matchVault({ realm, x, y, objectType: sub.staticId, atMs: r.created_at, playerId: r.sender_player_id }, vaults);
       const owner = hit && hit.ownerId !== null && hit.ownerId !== r.sender_player_id ? hit : null;
-      out.push({
+      const post: VaultPost = {
         messageId: r.message_id,
         chatName: names.get(r.channel_url) ?? '',
         at: new Date(r.created_at).toISOString(),
+        raiser: hit && hit.ownerId !== null ? 'map' : 'poster',
+        postedBy: m?.name ?? r.sender_name,
         playerId: owner ? owner.ownerId : r.sender_player_id,
         memberId: owner ? owner.memberId : m?.id ?? null,
         name: owner ? owner.ownerName ?? '' : m?.name ?? r.sender_name,
@@ -160,8 +205,10 @@ export function listVaultPosts(clanId: number, fromIso: string | null, toIso: st
         objectType: sub.staticId,
         level: vaultLevel(sub.staticId),
         objectId: hit?.objectId ?? null,
-      });
+      };
+      out.push(post);
+      posterOf.set(post, r.sender_player_id);
     }
   }
-  return out;
+  return attribute(out, posterOf, vaults);
 }

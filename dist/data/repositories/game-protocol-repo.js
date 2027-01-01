@@ -610,13 +610,19 @@ function saveMapObjects(clanId, objects, now = new Date().toISOString()) {
     return fresh;
 }
 /**
+ * A vault stands 24 h, so its expiry says when it went up: 656 of 698 links
+ * members posted to their own vault came within 2 minutes of it, none before
+ * (Jan 1 2027).
+ */
+const VAULT_LIFETIME_S = 86_400;
+/**
  * Vaults of the Ancients seen on the map around the clan's cities whose first
  * sighting falls in [from, to) — either bound may be omitted. The map object's
  * owner is the player who raised it (one vault per player per Vaultsday, the
  * first day of an Ancients run). Oldest sighting first.
  */
 function listRaisedVaults(clanId, from, to) {
-    const rows = (0, database_js_1.getDb)().prepare(`SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.first_seen, o.last_seen,
+    const rows = (0, database_js_1.getDb)().prepare(`SELECT o.object_id, o.object_type, o.level, o.realm, o.x, o.y, o.owner_id, o.expires_at, o.first_seen, o.last_seen,
             m.id AS member_id, m.name AS member_name, gp.name AS player_name
        FROM game_map_objects o
        LEFT JOIN members m ON m.clan_id = o.clan_id AND m.game_player_id = o.owner_id
@@ -635,6 +641,7 @@ function listRaisedVaults(clanId, from, to) {
         memberId: r.member_id,
         ownerName: r.member_name ?? r.player_name,
         inClan: r.member_id !== null || r.player_name !== null,
+        raisedAt: r.expires_at !== null ? new Date((r.expires_at - VAULT_LIFETIME_S) * 1000).toISOString() : null,
         firstSeen: r.first_seen,
         lastSeen: r.last_seen,
     }));
