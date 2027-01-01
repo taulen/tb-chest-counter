@@ -446,7 +446,8 @@ function startWebServer(port, scanLoop, options = {}) {
     // `scanner` is what scripts/deploy-when-idle.mjs waits on before it
     // redeploys: a restart mid-scan loses the cycle. Public like the rest of
     // this probe; it says no more than the public share page's own "scanning
-    // now / next scan in" already does.
+    // now / next scan in" already does. `bridgeOpen` is there for the same
+    // script: on Jan 1 2027 a deploy killed a login bridge someone was using.
     app.get('/api/health', (_req, res) => {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.json({
@@ -454,6 +455,7 @@ function startWebServer(port, scanLoop, options = {}) {
             builtAt: build_info_js_1.BUILD_INFO.builtAt,
             fingerprint: build_info_js_1.BUILD_INFO.fingerprint,
             scanner: scanLoop?.getDeployState() ?? { busy: false, nextScanAt: null },
+            bridgeOpen: login_bridge_js_1.loginBridge.isOpen(),
         });
     });
     // Disable caching on all API responses. The dashboard reads stats and

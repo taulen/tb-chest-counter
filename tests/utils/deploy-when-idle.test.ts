@@ -31,6 +31,15 @@ describe('deployVerdict', () => {
     expect(overdue.ok).toBe(false);
   });
 
+  it('waits while the login bridge is open, though it leaves the scanner idle', () => {
+    // Jan 1 2027: a deploy killed a bridge opened 44 s earlier.
+    const idle = health({ busy: false, nextScanAt: NOW + 60 * 60_000 });
+    expect(deployVerdict({ ...idle, bridgeOpen: true }, NOW)).toMatchObject({ ok: false, final: false, reason: 'the login bridge is open' });
+    expect(deployVerdict({ ...idle, bridgeOpen: false }, NOW).ok).toBe(true);
+    // An older build doesn't report it: the verdict says so.
+    expect(deployVerdict(idle, NOW).reason).toContain("doesn't say whether the login bridge is open");
+  });
+
   it('refuses for good when prod does not report scanner state', () => {
     for (const body of [null, undefined, 'oops', { ok: true }, health(null), health({ nextScanAt: null }), health({ busy: 'no' })]) {
       expect(deployVerdict(body, NOW), JSON.stringify(body)).toMatchObject({ ok: false, final: true });

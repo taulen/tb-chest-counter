@@ -24,6 +24,10 @@
 // cycle and for manual scans, and on the next scheduled cycle being far enough
 // off that it can't start while Portainer rebuilds.
 //
+// It also waits while the login bridge is open (/api/health → bridgeOpen): the
+// bridge pauses scanning, so the scanner looks idle exactly while an admin is
+// using the game in it. A deploy on Jan 1 2027 cut one off 44 s in.
+//
 // Config (never committed: the repo is public): deploy.local.json at the repo
 // root, {"webhook": "<Portainer stack webhook URL>", "site": "https://<prod>"},
 // or the env vars TB_DEPLOY_WEBHOOK / TB_SITE_URL. The webhook's host sits
@@ -66,6 +70,7 @@ export function deployVerdict(health, now = Date.now()) {
       reason: "prod's /api/health reports no scanner state (a build older than this script?). Check by hand that no scan cycle is running.",
     };
   }
+  if (health.bridgeOpen === true) return { ok: false, final: false, reason: 'the login bridge is open' };
   if (scanner.busy) return { ok: false, final: false, reason: 'a scan cycle is running' };
   const next = typeof scanner.nextScanAt === 'number' ? scanner.nextScanAt : null;
   if (next !== null && next - now < NEXT_SCAN_MARGIN_MS) {
@@ -73,7 +78,9 @@ export function deployVerdict(health, now = Date.now()) {
     return { ok: false, final: false, reason: `the next scan cycle starts in ${secs}s` };
   }
   const when = next === null ? 'none scheduled' : `next cycle in ${Math.round((next - now) / 60_000)} min`;
-  return { ok: true, final: false, reason: `scanner idle (${when})` };
+  // A build from before Jan 1 2027 doesn't report the bridge: say so, don't claim it.
+  const bridge = health.bridgeOpen === false ? 'login bridge closed' : "this build doesn't say whether the login bridge is open";
+  return { ok: true, final: false, reason: `scanner idle (${when}), ${bridge}` };
 }
 
 function loadConfig() {

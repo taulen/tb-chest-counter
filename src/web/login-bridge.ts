@@ -286,6 +286,15 @@ class LoginBridge {
     return false;
   }
 
+  /**
+   * Whether a restart now would cut someone's session off: a browser being
+   * launched or a live one. A dead one blocks nothing. Read by
+   * scripts/deploy-when-idle.mjs through /api/health.
+   */
+  isOpen(): boolean {
+    return this.starting || (this.isActive() && !this.isSessionDead());
+  }
+
   isSocketAttached(): boolean {
     return this.socket !== null && this.socket.readyState === 1; // OPEN
   }
