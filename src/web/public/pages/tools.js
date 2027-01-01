@@ -13,7 +13,7 @@
 // results, so the control under the pointer is never replaced mid-drag.
 
 import { api, apiPut } from '../lib/api.js';
-import { esc, notify } from '../lib/ui.js';
+import { esc, notify, confirmDialog, copyTextToClipboard } from '../lib/ui.js';
 import { subTabsHtml } from '../lib/ui-kit.js';
 import { getCurrentUser } from '../lib/state.js';
 import { t, tn, tGame, playerName } from '../lib/i18n.js';
@@ -26,7 +26,9 @@ import {
   MAX_TINMAN_LEVEL,
   planAncients,
   formatCompact,
+  targetsText,
 } from '../lib/ancient-planner.js';
+import { saveRunTargets, targetsRun } from './tinman-scores.js';
 import { ancientArtUrl, loadGameArt } from '../lib/game-art.js';
 import { renderCitadelTool } from './citadel-tool.js';
 import { renderMonsterTool } from './monster-tool.js';
@@ -400,6 +402,14 @@ function onClick(e) {
     saveDefaults(action);
     return;
   }
+  if (action?.dataset.toolAction === 'copy-targets') {
+    copyTargets(action);
+    return;
+  }
+  if (action?.dataset.toolAction === 'save-targets') {
+    saveTargetsToRun(action);
+    return;
+  }
   const row = e.target.closest('[data-summons]');
   if (row) {
     st.picked = Number(row.dataset.summons);
@@ -517,6 +527,52 @@ async function saveDefaults(button) {
   }
 }
 
+// ─── Targets out of the planner ───────────────────────────────────
+
+/** The targets on screen, as the Targets box reads them. */
+function plannedTargetsText() {
+  return targetsText(currentPlan().options[selectedSummons() - 1], [...st.shownTiers]);
+}
+
+async function copyTargets(button) {
+  await copyTextToClipboard(plannedTargetsText());
+  button.textContent = `✓ ${t('Copied')}`;
+  setTimeout(() => { button.textContent = t('Copy targets'); }, 1800);
+}
+
+/** Admins: save the targets on screen to the clan's Ancients run — the one on, else the next. */
+async function saveTargetsToRun(button) {
+  const text = plannedTargetsText(); // what was on screen at the click
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    const run = await targetsRun();
+    if (!run) {
+      await notify(t('No Ancients run found in the calendar — copy the targets and paste them on Events → Ancients.'), t('Could not save'));
+      return;
+    }
+    const clan = getCurrentUser()?.activeClan?.name || '';
+    const title = run.next ? t('Targets for the next run') : t('Targets for this run');
+    const ok = await confirmDialog(
+      [clan, run.label].filter(Boolean).join(' · ') + (run.targets ? `. ${t('This run already has targets — they will be replaced.')}` : ''),
+      { title, confirmLabel: run.targets ? t('Replace') : t('Save targets') },
+    );
+    if (!ok) return;
+    const result = await saveRunTargets(run.date, text, button);
+    const note = document.querySelector('.ancient-planner [data-targets-result]');
+    if (result && note) {
+      note.classList.toggle('is-error', result.error);
+      note.innerHTML = result.error ? result.html : `${result.html} <a href="#events/ancients">${esc(run.label)}</a>`;
+    }
+  } catch (err) {
+    if (err?.name === 'UnauthenticatedError' || err?.name === 'AbortError') return;
+    await notify(t('Could not save: {error}', { error: err?.message || err }), t('Could not save'));
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 const fmtInt = (n) => Math.round(n).toLocaleString();
 const summonsText = (n) => tn(n, '{n} summon', '{n} summons', { n });
 const killsText = (n) => tn(n, '{n} kill', '{n} kills', { n });
@@ -627,7 +683,12 @@ function perMemberCardHtml(plan, opt) {
     : `<p class="ui-sub tool-tile-note">${t('For {kills}, already lowered for a {pct}% overshoot.', { kills: killsText(opt.summons), pct: st.settings.margin })}</p>`;
   return `
     <div class="ui-tile tool-tile">
-      <div class="ui-tile-head"><h2 class="ui-tile-title">${t('Points per member')}</h2><span class="ui-sub">${esc(tGame('Rise of the Ancients'))}</span></div>
+      <div class="ui-tile-head"><h2 class="ui-tile-title">${t('Points per member')}</h2>${plan.weightTotal === 0 ? '' : `
+        <div class="tool-default-actions">
+          <button type="button" class="btn btn-sm" data-tool-action="copy-targets">${t('Copy targets')}</button>
+          ${isAdmin() ? `<button type="button" class="btn btn-sm btn-primary" data-tool-action="save-targets">${t('Save to Ancients')}</button>` : ''}
+        </div>`}</div>
+      <p class="tinman-result tool-targets-result" data-targets-result role="status"></p>
       ${empty}
       <div class="tool-tile-table">
         <table class="table-responsive ui-table ancient-tier-table">

@@ -207,6 +207,18 @@ export function planAncients(input) {
   return { pot, tomeLevel, tomeCost, level, weightTotal, options };
 }
 
+/**
+ * One plan option's targets as the text Events → Ancients → Targets reads
+ * (data/tinman-parse.ts), the numbers as the table shows them. Always English:
+ * the parser's own format, the same in every language. '' with nobody to split across.
+ */
+export function targetsText(option, tierKeys = TIERS.map((t) => t.key)) {
+  const lines = TIERS
+    .filter((t) => tierKeys.includes(t.key) && option.perMember[t.key] !== null)
+    .map((t) => `${t.label} ${formatCompact(option.perMember[t.key])}`);
+  return lines.length ? [`For ${option.summons} kills`, ...lines].join('\n') : '';
+}
+
 const SUFFIXES = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
 
 /** 3 significant figures with a K/M/B/T suffix, as the reference prints them. */

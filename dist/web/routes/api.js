@@ -832,8 +832,11 @@ function createApiRouter(scanLoop) {
             // be filed there.
             if (key === 'ancients' || key === 'olympus' || key === 'ragnarok' || key === 'dark-omens') {
                 const rollover = (0, index_js_1.loadConfig)().gameDayRolloverUtcHour;
+                // The next Ancients run, so its targets can be set before it starts.
+                const next = key === 'ancients' ? (await (0, event_calendar_js_1.getEventSchedule)(key, req.clanId ?? 1)).next : null;
                 res.json({
                     mode,
+                    nextRun: next ? { label: next.label, scoresDate: (0, game_day_js_1.gameDateFor)(Date.parse(next.resetAt) - 1, rollover) } : null,
                     occurrences: occurrences.map((o) => {
                         if (key !== 'ancients')
                             return { ...o, scoresDate: (0, game_day_js_1.gameDateFor)(Date.parse(o.from), rollover) };

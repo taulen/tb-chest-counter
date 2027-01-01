@@ -420,9 +420,9 @@ function paint() {
     ${data.isTinmanDay === false ? `<p class="tinman-warn">⚠ ${data.seasonalKingdom
       ? t('{date} isn\'t a Tinman day on the Seasonal Kingdom calendar.', { date: esc(data.date) })
       : t('{date} isn\'t a Tinman day on the usual 6-day cadence.', { date: esc(data.date) })}</p>` : ''}
-    ${targetsOpen && admin && L.hasTargets ? targetsPanelHtml() : ''}
+    ${targetsOpen && admin && L.hasTargets ? targetsPanelHtml({ id: 'tinmanTargets', targets: data.targets, text: targetsText, result: targetsResult }) : ''}
     ${data.game ? gameStripHtml() : summonsStripHtml()}
-    ${L.hasTargets ? targetsStripHtml(admin) : ''}
+    ${L.hasTargets ? targetsStripHtml(data.targets, admin, targetNote()) : ''}
     ${data.players.length || chestOnlyRows().length ? tableHtml(cols) : `<p class="muted-copy tinman-note">${L.empty()}</p>`}`;
   mountEl.innerHTML = cardHtml(body, actions);
   wire();
@@ -459,8 +459,8 @@ function targetNote() {
   return t9 ? `${TARGET_NOTE} ${t('T9 = level 9 on G, S and M.')}` : TARGET_NOTE;
 }
 
-function targetsStripHtml(admin) {
-  const targets = data.targets;
+/** A run's targets as chips; without any, admins get the how-to line. */
+function targetsStripHtml(targets, admin, note) {
   if (!targets) {
     return admin
       ? `<p class="muted-copy tinman-note tinman-targets-hint">${t('No targets for this run yet — open <strong>Targets</strong> and paste the <em>Points per member</em> table from {link}.', { link: `<a href="#tools/ancient">${t('Tools → Ancient planner')}</a>` })}</p>`
@@ -474,23 +474,23 @@ function targetsStripHtml(admin) {
     <div class="tinman-targets">
       <span class="tinman-targets-label">${targets.kills ? tn(targets.kills, 'Targets · {n} kill', 'Targets · {n} kills', { n: targets.kills }) : t('Targets')}</span>
       ${chips}
-      <span class="tinman-targets-note muted-copy">${esc(targetNote())}</span>
+      <span class="tinman-targets-note muted-copy">${esc(note)}</span>
     </div>`;
 }
 
-function targetsPanelHtml() {
-  const res = targetsResult
-    ? `<div class="tinman-result ${targetsResult.error ? 'is-error' : ''}" role="status">${targetsResult.html}</div>`
+function targetsPanelHtml({ id, targets, text, result }) {
+  const res = result
+    ? `<div class="tinman-result ${result.error ? 'is-error' : ''}" role="status">${result.html}</div>`
     : '';
   return `
     <div class="tinman-upload">
-      <label class="tinman-upload-row" for="tinmanTargets">${t('Targets for this run')}</label>
-      <textarea id="tinmanTargets" class="input tinman-text" rows="7" spellcheck="false"
-        placeholder="${t('One line per tier with its points each, or the Points per member table from Tools → Ancient planner, e.g.')}&#10;G7 1.3M&#10;G6 600K&#10;G5 250K">${esc(targetsText)}</textarea>
+      <label class="tinman-upload-row" for="${id}">${t('Points per member')}</label>
+      <textarea id="${id}" class="input tinman-text" rows="7" spellcheck="false"
+        placeholder="${t('One line per tier with its points each, or the Points per member table from Tools → Ancient planner, e.g.')}&#10;G7 1.3M&#10;G6 600K&#10;G5 250K">${esc(text)}</textarea>
       <p class="muted-copy tinman-hint">${t('Points each per guards tier, for the whole run. Saving again replaces the targets.')}</p>
       <div class="tinman-upload-actions">
         <button type="button" class="btn btn-primary" data-tinman="save-targets">${t('Save targets')}</button>
-        ${data.targets ? `<button type="button" class="btn" data-tinman="delete-targets">${t('Remove targets')}</button>` : ''}
+        ${targets ? `<button type="button" class="btn" data-tinman="delete-targets">${t('Remove targets')}</button>` : ''}
       </div>
       ${res}
     </div>`;
@@ -912,49 +912,164 @@ async function onAction(btn) {
 
 async function saveTargets(btn) {
   const text = mountEl.querySelector('#tinmanTargets')?.value || '';
-  if (!text.trim()) {
-    targetsResult = { error: true, html: t('Paste the Points per member table first.') };
-    paint();
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = t('Saving…');
-  try {
-    const res = await apiPut(`${L.api}/${encodeURIComponent(data.date)}/targets`, { text });
-    if (res?.error) {
-      targetsResult = { error: true, html: esc(res.error) };
-    } else {
-      const n = Object.keys(res.targets?.tiers || {}).length;
-      const kills = res.targets?.kills;
-      targetsResult = {
-        error: false,
-        html: kills
-          ? tn(n, '<strong>Targets saved</strong>: {n} tier (planned for {kills}).', '<strong>Targets saved</strong>: {n} tiers (planned for {kills}).', { n, kills: tn(kills, '{n} kill', '{n} kills', { n: kills }) })
-          : tn(n, '<strong>Targets saved</strong>: {n} tier.', '<strong>Targets saved</strong>: {n} tiers.', { n }),
-      };
-      targetsText = '';
-      await load();
-    }
-  } catch (err) {
-    if (err?.name === 'UnauthenticatedError') return;
-    targetsResult = { error: true, html: esc(t('Could not save: {error}', { error: err?.message || err })) };
+  const result = await putTargets(data.date, text, btn);
+  if (!result) return;
+  targetsResult = result;
+  if (!result.error) {
+    targetsText = '';
+    await load();
   }
   paint();
 }
 
-async function removeTargets() {
-  const ok = await confirmDialog(t('Remove the targets for this run? The colours and the Below target list go with them.'), {
-    title: t('Remove targets'), confirmLabel: t('Remove'), danger: true,
-  });
-  if (!ok) return;
+/** Save a run's targets: { error, html, targets? } for the panel, or null when signed out. */
+async function putTargets(date, text, btn) {
+  if (!text.trim()) return { error: true, html: t('Paste the Points per member table first.') };
+  btn.disabled = true;
+  btn.textContent = t('Saving…');
   try {
-    const res = await apiDelete(`${L.api}/${encodeURIComponent(data.date)}/targets`);
-    if (res?.error) await notify(res.error, t('Could not remove'));
+    const res = await apiPut(`${EVENTS.ancients.api}/${encodeURIComponent(date)}/targets`, { text });
+    if (res?.error) return { error: true, html: esc(res.error) };
+    const n = Object.keys(res.targets?.tiers || {}).length;
+    const kills = res.targets?.kills;
+    return {
+      error: false,
+      targets: res.targets,
+      html: kills
+          ? tn(n, '<strong>Targets saved</strong>: {n} tier (planned for {kills}).', '<strong>Targets saved</strong>: {n} tiers (planned for {kills}).', { n, kills: tn(kills, '{n} kill', '{n} kills', { n: kills }) })
+          : tn(n, '<strong>Targets saved</strong>: {n} tier.', '<strong>Targets saved</strong>: {n} tiers.', { n }),
+    };
   } catch (err) {
-    if (err?.name === 'UnauthenticatedError') return;
-    await notify(t('Could not remove: {error}', { error: err?.message || err }), t('Could not remove'));
+    if (err?.name === 'UnauthenticatedError') return null;
+    return { error: true, html: esc(t('Could not save: {error}', { error: err?.message || err })) };
   }
+}
+
+async function removeTargets() {
+  if (!await confirmDeleteTargets(data.date)) return;
   targetsResult = null;
   await load();
   paint();
+}
+
+/** Ask, then remove a run's targets. True when they are gone. */
+async function confirmDeleteTargets(date) {
+  const ok = await confirmDialog(t('Remove the targets for this run? The colours and the Below target list go with them.'), {
+    title: t('Remove targets'), confirmLabel: t('Remove'), danger: true,
+  });
+  if (!ok) return false;
+  try {
+    const res = await apiDelete(`${EVENTS.ancients.api}/${encodeURIComponent(date)}/targets`);
+    if (!res?.error) return true;
+    await notify(res.error, t('Could not remove'));
+  } catch (err) {
+    if (err?.name === 'UnauthenticatedError') return false;
+    await notify(t('Could not remove: {error}', { error: err?.message || err }), t('Could not remove'));
+  }
+  return false;
+}
+
+// ─── Targets before the run has scores ───────────────────────────
+
+/**
+ * The run being planned: the next one, or the one on until its first scores
+ * (they start on its second day). The scores card, and its Targets button,
+ * exist only once a run has scores, so without this card targets could not be
+ * set before then (Jan 1 2027). Members see it once targets are saved.
+ */
+let plan = null; // { date, label, next, targets, loaded, failed, open, text, result }
+let planEl = null;
+
+/**
+ * The run the Ancient planner saves to: the one on, else the next one
+ * ({ date, label, next, targets }), or null when the calendar has neither or
+ * a read failed.
+ */
+export async function targetsRun() {
+  const res = await api('/events/ancients/occurrences');
+  const newest = res?.occurrences?.[0];
+  const run = newest?.isCurrent ? newest : res?.nextRun;
+  if (!run?.scoresDate) return null;
+  const scores = await fetchRun('ancients', run.scoresDate);
+  return scores ? { date: run.scoresDate, label: run.label, next: run !== newest, targets: scores.targets || null } : null;
+}
+
+/** Save a run's targets from another page; the Ancients tab then reads them fresh. */
+export async function saveRunTargets(date, text, btn) {
+  const result = await putTargets(date, text, btn);
+  if (result && !result.error) {
+    plan = null;
+    if (eventKey === 'ancients') { data = null; loadedFor = undefined; }
+  }
+  return result;
+}
+
+/**
+ * @param {HTMLElement | null} el
+ * @param {{ date: string, label: string, next: boolean } | null} run
+ */
+export async function mountPlannedTargets(el, run) {
+  planEl = el;
+  if (!el || !run) return;
+  if (plan?.date !== run.date) plan = { targets: null, loaded: false, failed: false, open: false, text: '', result: null };
+  Object.assign(plan, run);
+  const mine = plan;
+  if (!mine.loaded) {
+    const res = await fetchRun('ancients', run.date);
+    if (plan !== mine) return;
+    mine.failed = !res;
+    mine.loaded = !!res;
+    mine.targets = res?.targets || null;
+  }
+  paintPlan();
+}
+
+function paintPlan() {
+  if (!planEl || !plan) return;
+  const admin = isAdmin();
+  if (!admin && !plan.targets) { planEl.innerHTML = ''; return; }
+  const note = Number.isFinite(plan.targets?.tiers?.t9) ? `${TARGET_NOTE} ${t('T9 = level 9 on G, S and M.')}` : TARGET_NOTE;
+  const body = plan.failed
+    ? `<p class="muted-copy tinman-note">${EVENTS.ancients.loadError()}</p>`
+    : `${plan.open && admin ? targetsPanelHtml({ id: 'tinmanPlanTargets', targets: plan.targets, text: plan.text, result: plan.result }) : ''}
+      ${targetsStripHtml(plan.targets, admin, note)}`;
+  planEl.innerHTML = `
+    <div class="card tinman-card tinman-plan">
+      <div class="card-header">
+        <div class="events-title">
+          <h2>${plan.next ? t('Targets for the next run') : t('Targets for this run')}</h2>
+          <span class="card-header-hint">${esc(tGame('Rise of the Ancients'))} · ${esc(plan.label)}</span>
+        </div>
+        ${admin && !plan.failed ? `<div class="tinman-actions">
+          <button type="button" class="btn btn-sm ${plan.open ? 'active' : ''}" data-tinman="toggle-targets">${plan.open ? t('Close targets') : t('Targets')}</button>
+        </div>` : ''}
+      </div>
+      ${body}
+    </div>`;
+  const area = planEl.querySelector('#tinmanPlanTargets');
+  if (area) area.addEventListener('input', () => { plan.text = area.value; });
+  planEl.querySelectorAll('button[data-tinman]').forEach((btn) => btn.addEventListener('click', () => onPlanAction(btn)));
+}
+
+async function onPlanAction(btn) {
+  const mine = plan;
+  const action = btn.dataset.tinman;
+  if (action === 'toggle-targets') {
+    mine.open = !mine.open;
+    mine.result = null;
+  } else if (action === 'save-targets') {
+    const result = await putTargets(mine.date, mine.text, btn);
+    if (!result) return;
+    mine.result = result;
+    if (!result.error) {
+      mine.text = '';
+      mine.targets = result.targets;
+    }
+  } else if (action === 'delete-targets') {
+    if (!await confirmDeleteTargets(mine.date)) return;
+    mine.targets = null;
+    mine.result = null;
+  }
+  paintPlan();
+  if (action === 'toggle-targets' && mine.open) planEl.querySelector('#tinmanPlanTargets')?.focus();
 }

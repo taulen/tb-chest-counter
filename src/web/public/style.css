@@ -10415,6 +10415,10 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .tinman-targets-label { font-weight: 700; color: var(--text-primary); }
 .tinman-target { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .tinman-targets-note { flex-basis: 100%; font-size: 12px; }
+.tool-targets-result { margin: 0; }
+.tool-targets-result:empty { display: none; }
+.tinman-plan-mount:empty { display: none; }
+.tinman-plan .tinman-targets, .tinman-plan .tinman-targets-hint { padding-bottom: 14px; }
 .tinman-targets-hint { padding-top: 8px; padding-bottom: 0; }
 .tool-tier-badge.is-assumed {
   background: transparent;

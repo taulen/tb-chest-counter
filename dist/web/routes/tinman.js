@@ -85,14 +85,23 @@ function parseDate(raw) {
  * A day a run's targets can be saved for: up to one Ancients cycle ahead.
  * Targets are a plan, set before or during a run, and a run is filed under its
  * Tinman day — its LAST day — so a live run's date is still ahead until then
- * (game day Nov 21 at 07:00 UTC, run Nov 21–22 filed under Nov 22).
+ * (game day Nov 21 at 07:00 UTC, run Nov 21–22 filed under Nov 22). The next
+ * run on the clan's calendar counts however far out it is.
  */
-function validTargetDate(raw, today) {
+async function validTargetDate(raw, today, clanId) {
     const date = parseDate(raw);
     if (!date)
         return null;
     const limit = new Date(Date.parse(`${today}T00:00:00Z`) + game_day_js_1.ANCIENTS_CYCLE_DAYS * 86_400_000).toISOString().slice(0, 10);
-    return date <= limit ? date : null;
+    if (date <= limit)
+        return date;
+    try {
+        const { next } = await (0, event_calendar_js_1.getEventSchedule)('ancients', clanId);
+        return next && (0, game_day_js_1.gameDateFor)(Date.parse(next.resetAt) - 1, (0, index_js_1.loadConfig)().gameDayRolloverUtcHour) === date ? date : null;
+    }
+    catch {
+        return null; // calendar down: the cycle's limit stands
+    }
 }
 /** The newest Tinman day at or before today on the cadence — the default run. */
 function latestTinmanDay(today) {
@@ -243,9 +252,9 @@ function createTinmanRouter(eventKey = 'ancients') {
      * Ancients only. The live run's day is still ahead (validTargetDate).
      */
     if (ancients)
-        router.put('/:date/targets', auth_js_1.requireAdmin, (req, res) => {
+        router.put('/:date/targets', auth_js_1.requireAdmin, async (req, res) => {
             const clanId = req.clanId;
-            const date = validTargetDate(req.params.date, today());
+            const date = await validTargetDate(req.params.date, today(), clanId);
             if (!date) {
                 res.status(400).json({ error: 'Targets can be set for a past run, the live one or the next one.' });
                 return;
@@ -268,9 +277,9 @@ function createTinmanRouter(eventKey = 'ancients') {
             res.json({ ok: true, targets: tinmanRepo.getTinmanTargets(clanId, date), skipped: parsed.skipped });
         });
     if (ancients)
-        router.delete('/:date/targets', auth_js_1.requireAdmin, (req, res) => {
+        router.delete('/:date/targets', auth_js_1.requireAdmin, async (req, res) => {
             const clanId = req.clanId;
-            const date = validTargetDate(req.params.date, today());
+            const date = await validTargetDate(req.params.date, today(), clanId);
             if (!date || !tinmanRepo.deleteTinmanTargets(clanId, date)) {
                 res.status(404).json({ error: 'No targets for that run.' });
                 return;

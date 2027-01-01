@@ -41,7 +41,7 @@ import {
 } from '../lib/period.js';
 import { formatResourceAmount, formatResourceCompact } from '../lib/resource-format.js';
 import { formatCompact } from '../lib/ancient-planner.js';
-import { mountTinmanScores, prefetchTinmanScores } from './tinman-scores.js';
+import { mountPlannedTargets, mountTinmanScores, prefetchTinmanScores } from './tinman-scores.js';
 import { fetchVaults, mountVaults, vaultsCount, resetVaultsPage } from './ancients-vaults.js';
 import { fetchHits, mountHits, hitsCount, resetHitsPage } from './ancients-hits.js';
 import {
@@ -106,6 +106,8 @@ let periodOffset = 0;    // 0 = current period, 1 = previous, …
 // marker, since a cycle that restarts on reset is always the live one.
 let occurrences = [];
 let occMode = 'occurrences';
+/** Ancients: the next run to come ({ label, scoresDate }), to set its targets ahead. */
+let nextRun = null;
 let eventSeries = null;   // this event, run over run
 let occSel = 0;
 let page = 1;
@@ -198,12 +200,14 @@ export async function renderEvents(el, navigate, eventKey) {
   occurrences = [];
   occMode = 'occurrences';
   occSel = 0;
+  nextRun = null;
   try {
     const occRes = await api(`/events/${encodeURIComponent(currentEventKey)}/occurrences`);
     const list = Array.isArray(occRes?.occurrences) ? occRes.occurrences : [];
     if ((occRes?.mode === 'occurrences' || occRes?.mode === 'cycle') && list.length) {
       occurrences = list;
       occMode = occRes.mode;
+      nextRun = occRes.nextRun || null;
     }
   } catch {
     occurrences = [];
@@ -1326,6 +1330,7 @@ function paint() {
   // The event's own name and line, with the timeframe control beside them;
   // the page title above stays the shell's ("Events").
   const desc = tGame(cache.description) || '';
+  const planned = plannedRun(scoresMerged);
   el.innerHTML = `<div class="ev">
     ${eventTabsHtml(currentEventKey)}
     <section class="ev-head" aria-labelledby="ev-name">
@@ -1336,6 +1341,7 @@ function paint() {
       <div class="ev-when">${controlsHtml}</div>
     </section>
     ${statCards}
+    ${planned ? '<div class="tinman-plan-mount"></div>' : ''}
     ${viewsHtml}
   </div>`;
 
@@ -1345,6 +1351,7 @@ function paint() {
   // Not merged (All time, or a window the game has no points for): the newest
   // run's standings card, while it has points — a run of zeros says nothing.
   if (!hasScores && !merged && gameRows.some((r) => r.points > 0)) mountGameStandings(el.querySelector('.game-standings-mount'), gameStandings);
+  if (planned) mountPlannedTargets(el.querySelector('.tinman-plan-mount'), planned).catch(() => { /* signed out: the shell handles it */ });
   if (hasVaults) mountVaults(el.querySelector('.ev-vaults'), { data: vaultsData, members: activeMembers, to: periodWindow().to });
   if (hasVaults) mountHits(el.querySelector('.ev-hits'), { data: hitsData, members: activeMembers, to: periodWindow().to });
   if (scoresMerged) {
@@ -1376,6 +1383,18 @@ function paint() {
     })
       .catch(() => { /* the card reports its own load failure */ });
   }
+}
+
+/**
+ * Ancients, on the newest run: the run whose targets are set ahead — the one on
+ * while it has no scores yet (they start on its second day, and the scores
+ * card has its own Targets), else the next one.
+ */
+function plannedRun(hasScoresCard) {
+  if (currentEventKey !== 'ancients' || occSel !== 0 || !occurrences.length) return null;
+  const now = occurrences[0];
+  const run = now.isCurrent && !hasScoresCard ? now : nextRun;
+  return run?.scoresDate ? { date: run.scoresDate, label: run.label, next: run !== now } : null;
 }
 
 // Which run's pasted scores to show: the selected occurrence's scoresDate,

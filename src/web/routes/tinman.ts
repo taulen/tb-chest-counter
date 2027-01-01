@@ -29,7 +29,7 @@ import {
   ANCIENTS_CYCLE_DAYS,
 } from '../../utils/game-day.js';
 import { clanCalendarRealm } from '../../data/repositories/clan-repo.js';
-import { getEventOccurrences } from '../../external/event-calendar.js';
+import { getEventOccurrences, getEventSchedule } from '../../external/event-calendar.js';
 import { lastMapPassAt, listRaisedVaults, mapReadSince } from '../../data/repositories/game-protocol-repo.js';
 import { listTinmanHits, reportCounts, vaultChats } from '../../data/repositories/battle-report-repo.js';
 import { listVaultPosts } from '../../data/vault-posts.js';
@@ -55,13 +55,20 @@ function parseDate(raw: unknown): string | null {
  * A day a run's targets can be saved for: up to one Ancients cycle ahead.
  * Targets are a plan, set before or during a run, and a run is filed under its
  * Tinman day — its LAST day — so a live run's date is still ahead until then
- * (game day Nov 21 at 07:00 UTC, run Nov 21–22 filed under Nov 22).
+ * (game day Nov 21 at 07:00 UTC, run Nov 21–22 filed under Nov 22). The next
+ * run on the clan's calendar counts however far out it is.
  */
-function validTargetDate(raw: unknown, today: string): string | null {
+async function validTargetDate(raw: unknown, today: string, clanId: number): Promise<string | null> {
   const date = parseDate(raw);
   if (!date) return null;
   const limit = new Date(Date.parse(`${today}T00:00:00Z`) + ANCIENTS_CYCLE_DAYS * 86_400_000).toISOString().slice(0, 10);
-  return date <= limit ? date : null;
+  if (date <= limit) return date;
+  try {
+    const { next } = await getEventSchedule('ancients', clanId);
+    return next && gameDateFor(Date.parse(next.resetAt) - 1, loadConfig().gameDayRolloverUtcHour) === date ? date : null;
+  } catch {
+    return null; // calendar down: the cycle's limit stands
+  }
 }
 
 /** The newest Tinman day at or before today on the cadence — the default run. */
@@ -213,9 +220,9 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
    * member" table or typed as "G7 1.3M" lines. Re-sending replaces them.
    * Ancients only. The live run's day is still ahead (validTargetDate).
    */
-  if (ancients) router.put('/:date/targets', requireAdmin, (req, res) => {
+  if (ancients) router.put('/:date/targets', requireAdmin, async (req, res) => {
     const clanId = req.clanId!;
-    const date = validTargetDate(req.params.date, today());
+    const date = await validTargetDate(req.params.date, today(), clanId);
     if (!date) {
       res.status(400).json({ error: 'Targets can be set for a past run, the live one or the next one.' });
       return;
@@ -238,9 +245,9 @@ export function createTinmanRouter(eventKey: tinmanRepo.ScoreEventKey = 'ancient
     res.json({ ok: true, targets: tinmanRepo.getTinmanTargets(clanId, date), skipped: parsed.skipped });
   });
 
-  if (ancients) router.delete('/:date/targets', requireAdmin, (req, res) => {
+  if (ancients) router.delete('/:date/targets', requireAdmin, async (req, res) => {
     const clanId = req.clanId!;
-    const date = validTargetDate(req.params.date, today());
+    const date = await validTargetDate(req.params.date, today(), clanId);
     if (!date || !tinmanRepo.deleteTinmanTargets(clanId, date)) {
       res.status(404).json({ error: 'No targets for that run.' });
       return;

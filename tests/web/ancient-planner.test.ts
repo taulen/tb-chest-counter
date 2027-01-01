@@ -14,10 +14,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
+import { parseTierTargets } from '../../src/data/tinman-parse.js';
 // Plain ESM with no DOM access at import time.
 import {
   planAncients,
   formatCompact,
+  targetsText,
   tinManHp,
   TIERS,
   CLOCK_MINUTES,
@@ -136,5 +138,26 @@ describe('formatCompact', () => {
     expect(formatCompact(999_600)).toBe('1M');
     expect(formatCompact(0.0269)).toBe('0.0269');
     expect(formatCompact(null)).toBe('—');
+  });
+});
+
+describe('targetsText', () => {
+  const plan = (counts: Record<string, number>) =>
+    planAncients({ counts, bonusPct: TOME_BONUS_PCT[25], missingPct: 5, trickPct: 0, marginPct: 15, level: 120 }).options;
+
+  it('is read back by the Targets box as the numbers on screen, for every summon count', () => {
+    for (const option of plan({ t9: 2, g9: 6, g7: 59 })) {
+      const parsed = parseTierTargets(targetsText(option, ['t9', 'g9', 'g7']));
+      expect(parsed.kills).toBe(option.summons);
+      expect(parsed.skipped).toEqual([]);
+      expect(Object.keys(parsed.tiers).sort()).toEqual(['g7', 'g9', 't9']);
+      for (const [tier, points] of Object.entries(parsed.tiers)) {
+        expect(formatCompact(points)).toBe(formatCompact(option.perMember[tier]));
+      }
+    }
+  });
+
+  it('is empty with nobody to split the target across', () => {
+    expect(targetsText(plan({})[0])).toBe('');
   });
 });

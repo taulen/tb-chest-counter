@@ -129,9 +129,11 @@ describe('/api/tinman', () => {
     expect((await send('get', '/api/tinman?date=2026-10-29', 'user1')).body.targets.tiers.g6).toBe(600_000);
     expect((await send('delete', '/api/tinman/2026-10-29/targets', 'admin1')).status).toBe(200);
 
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('calendar down'); }));
     const tooFar = await send('put', '/api/tinman/2026-10-30/targets', 'admin1', { text: 'G7 1.3M' });
     expect(tooFar.status).toBe(400);
     expect(tooFar.body.error).toMatch(/live one or the next/);
+    vi.unstubAllGlobals();
   });
 
   describe('vaults raised', () => {
@@ -334,6 +336,16 @@ describe('/api/tinman', () => {
       expect(get.body.date).toBe('2026-11-17');
       expect(get.body.isTinmanDay).toBe(true);
       expect((await send('get', '/api/tinman?date=2026-11-16', 'user1')).body.isTinmanDay).toBe(false);
+    });
+
+    it("saves targets for the calendar's next run, even further out than one cycle", async () => {
+      vi.setSystemTime(new Date('2026-11-10T12:00:00Z')); // game day Nov 9; the next Tinman day is Nov 13
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => SK_FEED })));
+      expect((await send('put', '/api/tinman/2026-11-13/targets', 'admin1', { text: 'G7 1.3M' })).status).toBe(200);
+      vi.setSystemTime(new Date('2026-11-05T12:00:00Z')); // game day Nov 4: nine days ahead
+      expect((await send('put', '/api/tinman/2026-11-13/targets', 'admin1', { text: 'G7 1.4M' })).status).toBe(200);
+      expect((await send('put', '/api/tinman/2026-11-12/targets', 'admin1', { text: 'G7 1.4M' })).status).toBe(400);
+      expect((await send('put', '/api/tinman/2026-11-17/targets', 'admin1', { text: 'G7 1.4M' })).status).toBe(400);
     });
 
     it('leaves a normal-kingdom clan on the 6-day cadence', async () => {
