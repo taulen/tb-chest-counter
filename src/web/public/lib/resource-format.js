@@ -8,8 +8,11 @@
 import { esc } from './ui.js';
 import { getCurrentUser } from './state.js';
 import { t, tGame } from './i18n.js';
-import { resourceIconUrl } from './game-art.js';
+import { resourceIconUrl, timeIconUrl } from './game-art.js';
 import { segLinksHtml } from './ui-kit.js';
+
+/** The one resource counted in time; its amounts are hours. */
+const CLAN_SPEEDUP = 'Clan Speedup';
 
 /**
  * Format a resource amount for display. Speedups are stored in hours and
@@ -60,21 +63,24 @@ export function formatResourceCompact(slug, amount) {
  * The game's own icon for a resource, by its (English) name, from the art the
  * server extracts out of the game's bundles — never an image of ours. Empty
  * when there is none yet (art not extracted, or a name the game lacks).
+ * `amount`, when the icon stands beside one, picks Clan Speedup's colour: it is
+ * stored in hours, and the game draws hours blue and days red.
  */
-function iconImg(name) {
-  const url = name ? resourceIconUrl(name) : null;
+function iconImg(name, amount = null) {
+  const timed = name === CLAN_SPEEDUP && amount !== null ? timeIconUrl(name, Math.abs(Number(amount) || 0) * 3600) : null;
+  const url = timed ?? (name ? resourceIconUrl(name) : null);
   return url ? `<img src="${esc(url)}" class="resource-icon-img" alt="">` : '';
 }
 
-/** Inline icon + name for a resource. `slug` may be null (Unknown). */
-export function resourceIconHtml(slug, name) {
+/** Inline icon + name for a resource. `slug` may be null (Unknown); `amount`: see iconImg. */
+export function resourceIconHtml(slug, name, amount = null) {
   const label = esc(name != null ? tGame(name) : t('Unknown'));
   if (!slug) return label;
   // The name lives in its own span so it can truncate with an ellipsis
   // inside the fixed-width Resource column (long event names like "Torch
   // of Olympus Clan Fragment" would otherwise wrap to two lines). The
   // title carries the full name for hover.
-  return `<span class="resource-type-cell">${iconImg(name)}<span class="resource-type-name" title="${label}">${label}</span></span>`;
+  return `<span class="resource-type-cell">${iconImg(name, amount)}<span class="resource-type-name" title="${label}">${label}</span></span>`;
 }
 
 /**
@@ -89,9 +95,9 @@ export function resourceCropHoverHtml(tx) {
     + ` title="${t('Hover to preview the screenshot row this came from — click to enlarge')}">🖼️</span>`;
 }
 
-/** Just the icon (no label) — for compact cells/cards. Takes the resource's name. */
-export function resourceIconOnly(name) {
-  return iconImg(name);
+/** Just the icon (no label) — for compact cells/cards. Takes the resource's name; `amount`: see iconImg. */
+export function resourceIconOnly(name, amount = null) {
+  return iconImg(name, amount);
 }
 
 /**

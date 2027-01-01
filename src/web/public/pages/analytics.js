@@ -1813,7 +1813,7 @@ export async function toggleChestCollectorRow(row) {
     <td class="history-date" title="${esc(formatDate(r.effectiveAt))}">${esc(formatDate(r.effectiveAt))}</td>
     <td><span class="chest-type ${esc(r.chestType)}">${esc(CHEST_TYPE_LABELS[r.chestType] ?? (r.chestType || '-'))}</span></td>
     <td>${isSource
-      ? (r.chestName ? chestLabelHtml(r.chestName, `<a class="member-link" href="${chestHash(r.chestName, period)}">${esc(tGame(r.chestName))}</a>`, { size: 20 }) : '-')
+      ? (r.chestName ? chestLabelHtml(r.chestName, `<a class="member-link" href="${chestHash(r.chestName, period)}">${esc(tGame(r.chestName))}</a>`, { size: 20, source: decodeURIComponent(drillNameEnc) }) : '-')
       : (r.chestSource ? sourceLink(r.chestSource, { period }) : '-')}</td>
     <td class="num">${(r.quantity || 0).toLocaleString()}</td>
     <td class="num">${(r.pointValue || 0).toLocaleString()}</td>

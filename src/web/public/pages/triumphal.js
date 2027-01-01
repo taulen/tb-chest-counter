@@ -197,8 +197,8 @@ export async function renderTriumphal(el) {
         <th>${t('Received')}</th>
       </tr></thead><tbody>
       ${recentPageRows.map((r) => `<tr${youRowAttr({ memberId: r.memberId })}>
-        <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.playerName)}</span><span class="mrow-sub">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)), { size: 16 })}</span></td>
-        <td data-label="${t('Chest')}">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)))}</td>
+        <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(r.memberId, r.playerName)}</span><span class="mrow-sub">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)), { size: 16, source: r.chestSource })}</span></td>
+        <td data-label="${t('Chest')}">${chestLabelHtml(r.chestName, esc(tGame(r.chestName)), { source: r.chestSource })}</td>
         <td data-label="${t('Source')}">${esc(tGame(r.chestSource || ''))}</td>
         <td data-label="${t('Received')}" data-role="metric">${formatDate(r.effectiveAt)}</td>
       </tr>`).join('')}

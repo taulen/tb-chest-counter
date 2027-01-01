@@ -140,7 +140,7 @@ function paint() {
       title: tGame(c.name),
       arrowHtml: '',
       labelHtml: `<span class="rtype-head">
-        ${resourceIconOnly(c.name)}
+        ${resourceIconOnly(c.name, all.reduce((n, row) => n + (row.sent.get(c.id) || 0), 0) || null)}
         <span class="rtype-head-name">${esc(tGame(c.name))}</span>
         <span class="rtype-head-arrow" aria-hidden="true">${arrowFor(`type-${c.id}`)}</span>
       </span>`,

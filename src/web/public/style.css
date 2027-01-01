@@ -13010,7 +13010,7 @@ a.ui-seg-btn {
 .ui-seg-btn:focus-visible,
 .ui-chip:focus-visible,
 .ui-arrow:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
-.ui-period { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.ui-period { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-width: 0; }
 .ui-step { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ui-arrow {
   flex: none;
@@ -13027,9 +13027,12 @@ a.ui-seg-btn {
 }
 .ui-arrow:hover:not(:disabled) { background: var(--bg-card-hover); }
 .ui-arrow:disabled { opacity: 0.4; cursor: default; }
-.ui-when { display: flex; flex-direction: column; min-width: 0; }
+.ui-when { display: flex; flex-direction: column; min-width: 0; text-align: center; }
 .ui-when-label { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ui-when-sub { font-size: 12px; color: var(--text-secondary); }
+.ui-when-sub { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* The longest text this stepper can show, as width only (whenFitHtml): the arrows never move. */
+.ui-when-fit { height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+.ui-when-fit::before { content: attr(data-fit); }
 .ui-notes {
   margin: 0;
   padding: 10px 14px;

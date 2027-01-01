@@ -254,7 +254,7 @@ export async function renderResourcesAdmin(el) {
             data-tx-amount="${tx.amount}"
             data-tx-date="${esc(tx.transactionDate)}">
           <td data-label="${t('Member')}" data-role="primary"><span class="mrow-name">${esc(playerName(tx.memberName ?? tx.rawPlayerName ?? '—'))}</span></td>
-          <td data-label="${t('Resource')}">${resourceIconHtml(tx.resourceTypeSlug, tx.resourceTypeName)}${tx.hasCrop ? ` ${resourceCropHoverHtml(tx)}` : ''}</td>
+          <td data-label="${t('Resource')}">${resourceIconHtml(tx.resourceTypeSlug, tx.resourceTypeName, tx.amount)}${tx.hasCrop ? ` ${resourceCropHoverHtml(tx)}` : ''}</td>
           <td data-label="${t('Direction')}">${directionPillHtml(tx.direction)}</td>
           <td data-label="${t('Amount')}" class="col-num" data-role="metric">${formatTxAmount(tx)}</td>
           <td data-label="${t('Date')}">${esc(formatGameDayShort(tx.transactionDate))}</td>

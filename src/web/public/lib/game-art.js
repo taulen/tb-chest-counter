@@ -117,9 +117,27 @@ export function ancientArtUrl(key) {
   return gameArtUrl(art?.mappings?.ancients?.[key]);
 }
 
-/** The game's icon for a chest by its name, or null. */
-export function chestIconUrl(chestName) {
-  return gameArtUrl(art?.mappings?.chests?.[chestName]);
+/**
+ * The game's icon for a chest by its name — and its source when the caller
+ * knows it: some chests share a name but not a picture (a Barbarian Chest from
+ * a crypt is not the one from an epic Crypt). Null when the art has none.
+ */
+export function chestIconUrl(chestName, source = '') {
+  const own = source ? gameArtUrl(art?.mappings?.chestSources?.[chestName]?.[source]) : null;
+  return own ?? gameArtUrl(art?.mappings?.chests?.[chestName]);
+}
+
+/**
+ * The picture of an item worth time (Speedup, Clan Speedup, VIP status; its
+ * English name) for THIS much of it, as the game colours its own: minutes
+ * green, hours blue, days red. To the minute, like the time printed beside it
+ * (reward-format.js formatSeconds). Null for any other item.
+ */
+export function timeIconUrl(name, seconds) {
+  const steps = art?.mappings?.timeIcons?.[name];
+  if (!steps?.length) return null;
+  const sec = Math.round((Number(seconds) || 0) / 60) * 60;
+  return gameArtUrl((steps.findLast((s) => s.from <= sec) ?? steps[0]).image);
 }
 
 // ─── Item tiles, reward chips, chest tiles ──────────────────────────────────
@@ -188,10 +206,10 @@ export function itemIconHtml(iconUrl, { size = 40, quality = 0, name = '', frame
  * the art maps; pass `name` for a translated placeholder letter.
  *
  * @param {string} chestName
- * @param {{ size?: number, url?: string|null, quality?: number, framed?: boolean, name?: string, badge?: string, cls?: string }} [opts]
+ * @param {{ size?: number, source?: string, url?: string|null, quality?: number, framed?: boolean, name?: string, badge?: string, cls?: string }} [opts]
  */
-export function chestIconHtml(chestName, { size = 40, url = null, quality = 0, framed = true, name = '', badge = '', cls = '' } = {}) {
-  return itemIconHtml(url || chestIconUrl(chestName), {
+export function chestIconHtml(chestName, { size = 40, source = '', url = null, quality = 0, framed = true, name = '', badge = '', cls = '' } = {}) {
+  return itemIconHtml(url || chestIconUrl(chestName, source), {
     size, quality, framed, badge, name: name || chestName, cls: ['game-chest', cls].filter(Boolean).join(' '),
   });
 }
@@ -216,13 +234,14 @@ export function hasChestArt() {
  *
  * @param {string} chestName  the English chest name the art maps
  * @param {string} labelHtml  the name as HTML, already escaped
- * @param {{ size?: number, name?: string, cls?: string }} [opts]
+ * @param {{ size?: number, source?: string, name?: string, cls?: string }} [opts]
+ *   source: where the chest came from, whenever the row knows it (chestIconUrl);
  *   size: px (22 in a table row, 28 beside a two-line name, 16 in a phone
  *   row's summary line); name: the translated name, for the placeholder letter
  */
-export function chestLabelHtml(chestName, labelHtml, { size = 22, name = '', cls = '' } = {}) {
+export function chestLabelHtml(chestName, labelHtml, { size = 22, source = '', name = '', cls = '' } = {}) {
   if (!chestArt) return labelHtml;
-  const icon = chestIconHtml(chestName, { size, framed: false, name });
+  const icon = chestIconHtml(chestName, { size, source, framed: false, name });
   return `<span class="chest-label${cls ? ` ${attr(cls)}` : ''}">${icon}<span class="chest-label-text">${labelHtml}</span></span>`;
 }
 

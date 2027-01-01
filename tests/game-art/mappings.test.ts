@@ -7,6 +7,8 @@ import {
   matchTroopIcons,
   matchTroopTiers,
   chestIcons,
+  chestSourceIcons,
+  timeIcons,
   resourceIcons,
   buildMappings,
   heroAvatarImageFrom,
@@ -88,6 +90,55 @@ describe('buildArtStatic', () => {
     expect(st.cityLooks).toEqual({
       '9': { name: 'VIP', icons: { '1': 'player_city_lv1_icon', '20': 'player_city_lv5_icon' } },
     });
+  });
+});
+
+describe('pictures that depend on more than the name', () => {
+  const have = () => true;
+  const item = (id: number, name: string, icon: string, more: object = {}) => ({ id, name, icon, ...more });
+
+  it('a chest whose source has its own picture is listed under that source, and only then', () => {
+    const items = [
+      item(1, 'Barbarian Chest', 'chest_barbarians_72', { source: 'Barbarian squad' }),
+      item(2, 'Barbarian Chest', 'chest_barbarians_72', { source: 'Barbarian fort' }),
+      item(5511, 'Barbarian Chest', 'chest_goblin_72', { source: 'Level 25 Crypt' }),
+      item(5759, 'Barbarian Chest', 'monster_cave_chest', { source: 'Level 25 epic Crypt' }),
+      item(9, 'Fire Chest', 'chest_fire_72', { source: 'Level 25 Crypt' }),
+    ];
+    expect(chestIcons(items, have)['Barbarian Chest']).toBe('chest_barbarians_72');
+    expect(chestSourceIcons(items, have)).toEqual({
+      'Barbarian Chest': { 'Level 25 Crypt': 'chest_goblin_72', 'Level 25 epic Crypt': 'monster_cave_chest' },
+    });
+    // A picture that was never extracted is not named.
+    expect(chestSourceIcons(items, (n) => n !== 'chest_goblin_72')).toEqual({ 'Barbarian Chest': { 'Level 25 epic Crypt': 'monster_cave_chest' } });
+  });
+
+  it('a speedup has a step for each colour, shortest first', () => {
+    const items = [
+      item(2010, 'Speedup', 'acceleration_red', { seconds: 259200 }),
+      item(2009, 'Speedup', 'acceleration_red', { seconds: 86400 }),
+      item(2003, 'Speedup', 'acceleration_green', { seconds: 900 }),
+      item(2005, 'Speedup', 'acceleration_blue', { seconds: 3600 }),
+      item(2008, 'Speedup', 'acceleration_blue', { seconds: 54000 }),
+      item(2102, 'March Speedup', 'acceleration_march_orange'),
+    ];
+    expect(timeIcons(items, have)).toEqual({
+      Speedup: [
+        { from: 900, image: 'acceleration_green' },
+        { from: 3600, image: 'acceleration_blue' },
+        { from: 86400, image: 'acceleration_red' },
+      ],
+    });
+  });
+
+  it("reads a chest's source with its level filled in, and a speedup's duration", () => {
+    const pool: Wire[] = ['n.chest', 'n.speed', 's.crypt', '%value%', '25', '{"icon":"chest_goblin_72"}', '{"icon":"acceleration_blue"}'];
+    const text = new Map([['n.chest', 'Barbarian Chest'], ['n.speed', 'Speedup'], ['s.crypt', 'Level %value% Crypt']]);
+    const t8 = { 5511: row({ 1: 10, 3: 0, 6: 5, 14: 2 }, 15), 2007: row({ 1: 3, 3: 1, 6: 6, 8: 28800, 14: 2 }, 15) };
+    expect(buildArtStatic('v', pool, [[0], [1], [2, 3, 4]], new Map([[8, t8]]), text).items).toEqual([
+      { id: 2007, name: 'Speedup', icon: 'acceleration_blue', seconds: 28800 },
+      { id: 5511, name: 'Barbarian Chest', icon: 'chest_goblin_72', source: 'Level 25 Crypt' },
+    ]);
   });
 });
 

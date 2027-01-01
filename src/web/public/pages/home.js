@@ -672,7 +672,7 @@ function clansTile(ctx) {
 function recentTile(ctx, span) {
   const body = ctx.recent.length
     ? `<ul class="ui-rows">${ctx.recent.map((c) => `<li class="ui-row is-chest${youRowClass({ memberId: c.memberId })}">
-        <span class="ui-row-main">${chestLabelHtml(c.chestName, `<span class="cell-stacked"><a class="member-link cell-stacked-primary" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a><span class="cell-stacked-sub">${t('from {source}', { source: sourceLink(c.chestSource) })}</span></span>`, { size: 28, cls: 'is-block' })}</span>
+        <span class="ui-row-main">${chestLabelHtml(c.chestName, `<span class="cell-stacked"><a class="member-link cell-stacked-primary" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a><span class="cell-stacked-sub">${t('from {source}', { source: sourceLink(c.chestSource) })}</span></span>`, { size: 28, source: c.chestSource, cls: 'is-block' })}</span>
         <span class="ui-row-who">${c.memberId ? `<a href="${memberHash(c.memberId)}">${esc(playerName(c.playerName))}</a>` : esc(playerName(c.playerName))}</span>
       </li>`).join('')}</ul>`
     : `<p class="ui-copy">${esc(t('No chests yet.'))}</p>`;

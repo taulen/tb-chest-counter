@@ -452,7 +452,7 @@ function resourceGridHtml(cardTypes) {
     return `
       <button class="resource-card ${isActive ? 'is-selected' : ''}" data-resource-id="${id}" type="button" aria-pressed="${isActive}">
         <div class="resource-card-head">
-          ${resourceIconOnly(type.name)}
+          ${resourceIconOnly(type.name, tot.sent)}
           <span class="resource-card-name">${esc(tGame(type.name))}</span>
         </div>
         ${resourceCardAmountHtml(type.slug, tot.sent)}
@@ -469,9 +469,10 @@ function resourceGridHtml(cardTypes) {
   return tileHtml('rs-cards', t('Donated by resource'), body, { span: 12 });
 }
 
-/** The selected resource's icon at the start of a tile title ('' without art). */
-function resourceHeadIcon(name) {
-  const icon = resourceIconOnly(name);
+/** The selected resource's icon at the start of a tile title ('' without art), as on its card. */
+function resourceHeadIcon(type) {
+  const sent = perTypeTotals(cache.summary, view.memberId).get(type.id)?.sent;
+  const icon = resourceIconOnly(type.name, sent || null);
   return icon ? `<span class="resource-head-icon">${icon}</span>` : '';
 }
 
@@ -486,7 +487,7 @@ function mainChartHtml(typeById, buckets) {
     : '';
   const body = `${seg ? `<div class="rs-chart-tools">${seg}</div>` : ''}
     <div class="resources-chart-wrap"><canvas id="rsvChart"></canvas></div>`;
-  return tileHtml('rs-chart', `${type ? resourceHeadIcon(type.name) : ''}${title}`, body, { span: 12 });
+  return tileHtml('rs-chart', `${type ? resourceHeadIcon(type) : ''}${title}`, body, { span: 12 });
 }
 
 /** A page of a list, with the site's pagination row when it has more than one. */
@@ -520,7 +521,7 @@ function topDonorsHtml(typeById) {
           <span class="ui-row-main"><span class="ui-row-name">${memberLink(r.memberId, r.memberName)}</span></span>
           <span class="ui-row-n">${esc(formatResourceAmount(type?.slug, r.sentAmount))}</span>
         </li>`).join('')}</ol>`;
-  const title = `${type ? resourceHeadIcon(type.name) : ''}${t('Top donors')}${type ? ` · ${esc(tGame(type.name))}` : ''}`;
+  const title = `${type ? resourceHeadIcon(type) : ''}${t('Top donors')}${type ? ` · ${esc(tGame(type.name))}` : ''}`;
   return tileHtml('rs-donors', title, `${body}${pagerHtml(view.donorsPage, total, 'donors-page', tn(total, '{n} donor', '{n} donors', { n: total }))}`, { span: 6 });
 }
 
@@ -549,7 +550,7 @@ function nonDonorsHtml(typeById) {
     ? emptyHtml(t('Everyone has donated {resource} in this period.', { resource: tGame(type.name) }))
     : `<p class="ui-sub">${tn(total, '{n} member', '{n} members', { n: total })} · ${t('this period')}</p>
        <ul class="ui-rows">${pageRows.map((m) => `<li class="ui-row${youRowClass({ memberId: m.id })}"><span class="ui-row-main"><span class="ui-row-name">${memberLink(m.id, m.name)}</span></span></li>`).join('')}</ul>`;
-  const title = `${resourceHeadIcon(type.name)}${t("Haven't donated")} · ${esc(tGame(type.name))}`;
+  const title = `${resourceHeadIcon(type)}${t("Haven't donated")} · ${esc(tGame(type.name))}`;
   return tileHtml('rs-nondonors', title, `${body}${pagerHtml(view.nonDonorsPage, total, 'nondonors-page', tn(total, '{n} member', '{n} members', { n: total }))}`, { span: 6 });
 }
 

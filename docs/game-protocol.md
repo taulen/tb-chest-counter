@@ -432,6 +432,17 @@ Image sprite references), which is where the geometry below comes from:
   `itemIconHtml` / `rewardChipHtml` / `chestIconHtml` in `lib/game-art.js`
   (geometry: style.css "Game item tiles"); a missing icon is a neutral
   letter tile, a missing frame the bare icon.
+- **Pictures that depend on more than the name** (selection 17, Jan 1 2027).
+  *Time:* the game draws a Speedup green for minutes, blue for hours, red for
+  days (T8 2000–2012; Clan Speedup 2050–2057 blue/red; VIP status blue/gold).
+  A total sums many sizes, so its tile takes the picture of the time PRINTED on
+  it (mapping `timeIcons`, lib/game-art.js `timeIconUrl`), never the most
+  common item's — Chest rewards, Scan History, and Clan Speedup in Resources.
+  *Chests:* some share a name but not a picture (Barbarian Chest: Crypt, epic
+  Crypt and the rest), so a row that knows the chest's source passes it
+  (`chestLabelHtml(name, html, { source })`, mapping `chestSources`). Without
+  a source, and where name AND source match too (the Arena's two Gladiator's Chests),
+  the most common picture stands.
 captain portraits from T75, artifact icons from T110's config (`artifacts`),
 equipment icons from T11 f2 (`equipment`) and gem / enchantment icons from T8
 (`inserts`), titles' round icons (`titles`, T29 smallIcon — sprites of the

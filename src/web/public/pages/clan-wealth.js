@@ -312,7 +312,7 @@ function takesHtml(g, sources, days) {
   const kinds = sources.filter((s) => s.value !== null && s.extraPerDay !== null).slice(0, KIND_CHIPS);
   const chips = kinds.map((s) => rewardChipHtml(
     // The chest's own icon on its quality grade's colour, as the game draws it.
-    { name: tGame(s.source), iconUrl: s.topChestIcon || chestIconUrl(s.topChest), quality: s.topChestQuality || 0 },
+    { name: tGame(s.source), iconUrl: s.topChestIcon || chestIconUrl(s.topChest, s.source), quality: s.topChestQuality || 0 },
     `+${fmt(Math.ceil(s.extraPerDay))}`,
     { size: 60, sub: t('{n} each', { n: fmt(s.value) }), label: `${tGame(s.source)}: +${fmt(Math.ceil(s.extraPerDay))}`, cls: 'wealth-kind' },
   )).join('');
@@ -477,7 +477,7 @@ function sourcesHtml(sources, g, r) {
     const kinds = s.measuredKinds < s.kinds ? t('{m} of its {k} chests measured', { m: s.measuredKinds, k: s.kinds }) : '';
     const name = tGame(s.source);
     return `<tr>
-      <td data-label="${esc(t('Source'))}" data-role="primary">${chestLabelHtml(s.topChest, `<span class="mrow-name">${esc(name)}</span>`, { size: 28, name })}</td>
+      <td data-label="${esc(t('Source'))}" data-role="primary">${chestLabelHtml(s.topChest, `<span class="mrow-name">${esc(name)}</span>`, { size: 28, source: s.source, name })}</td>
       <td data-label="${esc(t('Wealth per opening'))}" data-role="metric" class="num"${kinds ? ` title="${esc(kinds)}"` : ''}>${s.value === null
         ? `<span class="ui-sub" title="${esc(t('Measured the next time the scanner opens one'))}">${esc(t('measuring'))}</span>`
         : `${fmt(s.value)}${kinds ? '<span class="wealth-partial" aria-hidden="true">*</span>' : ''}`}</td>

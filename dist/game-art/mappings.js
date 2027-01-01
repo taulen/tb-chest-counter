@@ -12,6 +12,8 @@ exports.matchTroopTiers = matchTroopTiers;
 exports.heroAvatarIcons = heroAvatarIcons;
 exports.avatarFrameIcons = avatarFrameIcons;
 exports.chestIcons = chestIcons;
+exports.chestSourceIcons = chestSourceIcons;
+exports.timeIcons = timeIcons;
 exports.resourceIcons = resourceIcons;
 exports.techIcons = techIcons;
 exports.captainScaledArt = captainScaledArt;
@@ -45,6 +47,13 @@ exports.loadTroopList = loadTroopList;
  *                in (unit-frames.ts; extracted from the WebGL client).
  *   chests       English chest name → the icon most of the T8 items of that
  *                name use (one name can be several items, e.g. per source).
+ *   chestSources the chests whose picture depends on where they come from:
+ *                chest name → source → icon, only where it is not the one
+ *                `chests` gives (Barbarian Chest: a goblin chest from a Level
+ *                25 Crypt, a monster cave's from an epic Crypt).
+ *   timeIcons    an item worth time (Speedup, Clan Speedup, VIP status) → the
+ *                icon per duration, shortest first: the game draws minutes
+ *                green, hours blue and days red (VIP: gold).
  *   resources    English resource name → the icon of the lowest-id T8 item of
  *                that name (the base resource; later ids are boosters/packs).
  *   techs        T21 tech/talent id → icon.
@@ -76,7 +85,7 @@ const unit_frames_js_1 = require("./unit-frames.js");
 function emptyMappings() {
     return {
         heroAvatars: {}, avatarFrames: {}, levelPlates: [], troops: {}, troopTiers: {}, unitFrames: {},
-        chests: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
+        chests: {}, chestSources: {}, timeIcons: {}, resources: {}, techs: {}, captains: {}, captainArt: {}, ancients: {}, cityLooks: {}, status: {},
         artifacts: {}, equipment: {}, inserts: {}, titles: {}, titleArt: {}, itemFrames: { backs: {}, plainBack: null, frame: null }, epics: {},
     };
 }
@@ -200,6 +209,49 @@ function chestIcons(items, available) {
     }
     return out;
 }
+/**
+ * Chests sharing one name but not one picture, by source: only the sources
+ * whose icon is not the name's (chestIcons), so the index stays small. Two
+ * items of one name AND source with different icons (the Arena's Gladiator's
+ * Chest) can't be told apart here: the most common wins.
+ */
+function chestSourceIcons(items, available) {
+    const byName = chestIcons(items, available);
+    const groups = new Map();
+    for (const it of [...items].sort((a, b) => a.id - b.id)) {
+        if (!it.source || !(it.name in byName))
+            continue;
+        const icon = (0, selection_js_1.safeArtName)(it.icon);
+        if (!available(icon))
+            continue;
+        let sources = groups.get(it.name);
+        if (!sources)
+            groups.set(it.name, sources = new Map());
+        sources.set(it.source, [...(sources.get(it.source) ?? []), icon]);
+    }
+    const out = {};
+    for (const [name, sources] of groups) {
+        for (const [source, icons] of sources) {
+            const pick = mostCommon(icons);
+            if (pick && pick !== byName[name])
+                (out[name] ??= {})[source] = pick;
+        }
+    }
+    return out;
+}
+/** Items worth time → the icon from each duration up (a step only where the picture changes). */
+function timeIcons(items, available) {
+    const out = {};
+    const timed = items.filter((it) => it.seconds && available((0, selection_js_1.safeArtName)(it.icon)));
+    for (const it of timed.sort((a, b) => a.seconds - b.seconds || a.id - b.id)) {
+        const steps = (out[it.name] ??= []);
+        const last = steps[steps.length - 1];
+        const image = (0, selection_js_1.safeArtName)(it.icon);
+        if (last?.image !== image && last?.from !== it.seconds)
+            steps.push({ from: it.seconds, image });
+    }
+    return out;
+}
 function resourceIcons(items, resourceNames, available) {
     const out = {};
     for (const it of [...items].sort((a, b) => a.id - b.id)) {
@@ -292,6 +344,8 @@ function buildMappings(st, troops, resourceNames, available) {
         troopTiers: matchTroopTiers(troops, st.units),
         unitFrames: (0, unit_frames_js_1.unitFrameArt)(available),
         chests: chestIcons(st.items, available),
+        chestSources: chestSourceIcons(st.items, available),
+        timeIcons: timeIcons(st.items, available),
         resources: resourceIcons(st.items, resourceNames, available),
         techs: techIcons(st, available),
         captains: captainIcons(st, available),

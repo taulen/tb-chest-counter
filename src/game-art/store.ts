@@ -84,12 +84,13 @@ export interface GameArtImage {
  * troop list's tier 8/9 names follow the Dec 10 2026 patch — Corax VIII, not
  * Corax I — so their icons match again; 15: every Epic's and group raid's map
  * icon, for the epic watch — Dec 19 2026; 16: the level plate of each step of
- * a hero's or captain's level, shields 1–6 from the client — Dec 24 2026).
+ * a hero's or captain's level, shields 1–6 from the client — Dec 24 2026; 17:
+ * mappings `chestSources` and `timeIcons` — Jan 1 2027).
  * Bump this with every change to the selection or mappings: an index built with
  * an older one is re-extracted on the next run — reusing every image it already
  * has, so only the new bundles download — instead of waiting for a game patch.
  */
-export const ART_SELECTION_VERSION = 16;
+export const ART_SELECTION_VERSION = 17;
 
 export interface GameArtIndex {
   /** The catalogue hash; also the URL version segment. */

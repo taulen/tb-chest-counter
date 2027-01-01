@@ -7,7 +7,7 @@
 // a count is one item. `items` is the answer's id → { name, iconUrl,
 // quality, seconds } map (src/data/reward-items.ts).
 
-import { rewardChipHtml } from './game-art.js';
+import { rewardChipHtml, timeIconUrl } from './game-art.js';
 import { t, tGame } from './i18n.js';
 
 /** Grouped number in the viewer's locale: "1,250,000", "4.2". */
@@ -59,10 +59,16 @@ export function rewardItemName(items, id) {
   return name ? tGame(name) : t('Item {id}', { id });
 }
 
-/** The item a reward shows as, ready for rewardChipHtml / itemIconHtml. */
-export function rewardItemOf(items, id) {
+/**
+ * The item a reward shows as, ready for rewardChipHtml / itemIconHtml. Pass
+ * `seconds` — the time printed with it — for a 'time' reward: many speedups
+ * are summed into it, so the picture is the one the game gives that much time
+ * (blue hours, red days), not the one of whichever size was most common.
+ */
+export function rewardItemOf(items, id, { seconds = null } = {}) {
   const it = items?.[id] ?? {};
-  return { name: rewardItemName(items, id), iconUrl: it.iconUrl ?? null, quality: it.quality ?? 0 };
+  const timed = seconds === null ? null : timeIconUrl(it.name, seconds);
+  return { name: rewardItemName(items, id), iconUrl: timed ?? it.iconUrl ?? null, quality: it.quality ?? 0 };
 }
 
 /** What makes up a total, for its tooltip: "290,000 (250,000 from packs)", "15d 6h (41 × 8h, …)". */
@@ -88,7 +94,7 @@ export function rewardTotalDetail(tot, items) {
  * ('inline', a table cell). The exact total is its tooltip and its label.
  */
 export function rewardTotalChip(tot, items, { size = 64, layout = 'stack' } = {}) {
-  const item = rewardItemOf(items, tot.itemId);
+  const item = rewardItemOf(items, tot.itemId, { seconds: tot.unit === 'time' ? tot.total : null });
   return rewardChipHtml(item, formatRewardValue(tot.unit, tot.total, { short: true }), {
     size,
     layout,

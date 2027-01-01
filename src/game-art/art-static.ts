@@ -4,7 +4,9 @@
  * game-protocol/static-data.ts (which keeps its own small names.json) so that
  * module's exports and cache stay as they are; it reuses its parsers.
  *
- *   T8  items        f3 name vector, f6 visual JSON {"icon": "<72px icon>"}
+ *   T8  items        f3 name vector, f6 visual JSON {"icon": "<72px icon>"}, f14
+ *                    a chest's source ("Level 25 Crypt"); a speedup's or VIP
+ *                    status's duration (static-data.ts readItem)
  *   T9  units        f1 name vector, f2 tier (0–10: Archer I = 1, Corax II = 9;
  *                    picks the icon's frame colour, unit-frames.ts), f4 icon,
  *                    f10 strength, f12 health
@@ -31,12 +33,14 @@ import path from 'path';
 import { WireReader, type Wire } from '../game-protocol/codec.js';
 import {
   fetchStaticVersion,
+  readItem,
   readTables,
   parseTranslationsCsv,
   unzipFirst,
   type StaticVersion,
 } from '../game-protocol/static-data.js';
 import { TABLE_CLIENT_CONFIG, readBranchDefs } from '../game-protocol/client-config.js';
+import { isChestName } from './selection.js';
 
 const STATIC_BASE = 'https://assets-client-static.totalbattle.dev/';
 const TRANSLATIONS_BASE = 'https://assets-translations.totalbattle.dev//';
@@ -66,13 +70,17 @@ export interface ArtUnit {
   icon: string;
 }
 
-/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits). */
-export const ART_STATIC_FORMAT = 6;
+/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits; 7: items' sources and durations). */
+export const ART_STATIC_FORMAT = 7;
 
 export interface ArtItem {
   id: number;
   name: string;
   icon: string;
+  /** Where a chest comes from ("Level 25 Crypt"), spelled as names.json's gifts. Format 7+. */
+  source?: string;
+  /** What one of it is worth in seconds (Speedup, Clan Speedup, VIP status). Format 7+. */
+  seconds?: number;
 }
 
 export interface ArtStatic {
@@ -166,6 +174,16 @@ export function buildArtStatic(
     const text = key === undefined ? '' : (en.get(key) ?? '');
     return text.replace(/\s+/g, ' ').trim();
   };
+  /** A templated name ("Level %value% Crypt") with its values filled in, as static-data.ts vecText spells it. */
+  const filled = (vref: Wire): string => {
+    const v = typeof vref === 'number' ? vectors[vref] : undefined;
+    if (!Array.isArray(v) || !v.length) return '';
+    const key = str(v[0]);
+    let out = key === undefined ? '' : (en.get(key) ?? key);
+    for (let i = 1; i + 1 < v.length; i += 2) out = out.replace(str(v[i]) ?? '\u0000', str(v[i + 1]) ?? '');
+    out = out.replace(/\s+/g, ' ').trim();
+    return out.startsWith('{') || out.startsWith('[') ? '' : out;
+  };
   const rows = (t: number): Array<[number, Wire[]]> =>
     Object.entries(tables.get(t) ?? {})
       .filter((e): e is [string, Wire[]] => Array.isArray(e[1]))
@@ -200,7 +218,10 @@ export function buildArtStatic(
       continue;
     }
     const n = name(row[3]);
-    if (typeof icon === 'string' && icon && n) items.push({ id, name: n, icon });
+    if (typeof icon !== 'string' || !icon || !n) continue;
+    const source = isChestName(n) ? filled(row[14]) : '';
+    const seconds = readItem(row)?.seconds;
+    items.push({ id, name: n, icon, ...(source ? { source } : {}), ...(seconds ? { seconds } : {}) });
   }
   const captains: ArtStatic['captains'] = {};
   for (const [id, row] of rows(TABLE_CAPTAINS)) {

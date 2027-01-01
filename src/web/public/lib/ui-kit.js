@@ -86,13 +86,27 @@ export function segLinksHtml({ label, items, current }) {
     </nav>`;
 }
 
-/** "2026-11-15 → 2026-11-21" → "2026-11-15 → 21"; across a month "→ 12-05"; anything else as it is. */
+/** "2026-11-15 → 2026-11-21" → "2026-11-15 → 21"; across a month or into the next year "→ 01-02"; anything else as it is. */
 export function compactRange(label) {
   const m = String(label).match(/^(\d{4})-(\d{2})-(\d{2}) → (\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return label;
   const [, y1, m1, d1, y2, m2, d2] = m;
-  if (y1 !== y2) return label;
+  // A week over New Year: the end can only be the coming January, and with its year the line is too long for a phone.
+  const nextYear = Number(y2) === Number(y1) + 1 && m2 < m1;
+  if (y1 !== y2 && !nextYear) return label;
   return `${y1}-${m1}-${d1} → ${m1 === m2 ? d2 : `${m2}-${d2}`}`;
+}
+
+/**
+ * Room for the longest text a stepper can show between its arrows, so they
+ * stay put whatever it says now (style.css .ui-when-fit: zero height, never
+ * seen or read aloud). `labels` and `subs` are plain text, all the ones
+ * that can come up.
+ */
+export function whenFitHtml({ labels = [], subs = [] }) {
+  const longest = (list) => list.reduce((a, b) => (String(b).length > a.length ? String(b) : a), '');
+  const fit = (cls, text) => (text ? `<span class="ui-when-fit ${cls}" data-fit="${esc(text)}" aria-hidden="true"></span>` : '');
+  return fit('ui-when-label', longest(labels)) + fit('ui-when-sub', longest(subs));
 }
 
 /**
@@ -110,14 +124,16 @@ export function compactRange(label) {
 export function periodScrubberHtml({ periods, period, offset, rolloverHr, weekStart, win }) {
   const running = !!win && offset === 0;
   let where = '';
-  let resetText = '';
   let dayShort = '';
+  const reset = new Date(Date.UTC(2000, 0, 1, rolloverHr));
+  const local = reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const resets = t('resets {utc} UTC ({local} your time)', { utc: `${String(rolloverHr).padStart(2, '0')}:00`, local });
+  const resetText = running ? resets : '';
+  const days = goalDaysForPeriod('weekly', weekStart);
+  // The running week says the most: room for it in every window and period.
+  const longestWhere = periods.includes('weekly') ? `${t('Game day {day} of {days}', { day: days, days })} · ${resets}` : resets;
   if (running) {
-    const reset = new Date(Date.UTC(2000, 0, 1, rolloverHr));
-    const local = reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    resetText = t('resets {utc} UTC ({local} your time)', { utc: `${String(rolloverHr).padStart(2, '0')}:00`, local });
     if (period === 'weekly') {
-      const days = goalDaysForPeriod('weekly', weekStart);
       const day = Math.min(days, Math.floor((Date.now() - Date.parse(win.from)) / DAY_MS) + 1);
       where = `${t('Game day {day} of {days}', { day, days })} · ${resetText}`;
       dayShort = t('day {day} of {days}', { day, days });
@@ -139,6 +155,7 @@ export function periodScrubberHtml({ periods, period, offset, rolloverHr, weekSt
         <button type="button" class="ui-arrow" data-ui-step="1" aria-label="${esc(t('Earlier'))}">‹</button>
         <div class="ui-when"${resetText ? ` title="${esc(resetText)}"` : ''}>
           <span class="ui-when-label">${esc(label)}</span>${where ? `<span class="ui-when-sub">${esc(where)}</span>` : ''}
+          ${whenFitHtml({ labels: [label], subs: [longestWhere] })}
           <span class="ui-when-short">${esc(short)}${resetText ? `<span class="visually-hidden"> · ${esc(resetText)}</span>` : ''}</span>
         </div>
         <button type="button" class="ui-arrow" data-ui-step="-1" aria-label="${esc(t('Later'))}"${offset === 0 ? ' disabled' : ''}>›</button>

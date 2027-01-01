@@ -80,7 +80,9 @@ const pct = (share) => `${plain(share * 100, share < 0.1 ? 1 : 0)}%`;
 
 const itemName = (id) => rewardItemName(cache?.items, id);
 /** The item a reward shows as, ready for rewardChipHtml / itemIconHtml. */
-const itemOf = (id) => rewardItemOf(cache?.items, id);
+const itemOf = (id, opts) => rewardItemOf(cache?.items, id, opts);
+/** A chest's reward, pictured for what ONE chest gives (the figure beside it). */
+const perChestItem = (r) => itemOf(r.itemId, { seconds: r.unit === 'time' ? r.perChest : null });
 
 function chestOf(giftType) {
   const c = cache?.chestTypes?.[giftType] ?? {};
@@ -101,7 +103,7 @@ const totalChip = (tot) => rewardTotalChip(tot, cache?.items, { size: TILE_SIZE 
 
 /** What one chest gives on average, small and inline for a table cell. */
 function perChestChip(r) {
-  const item = itemOf(r.itemId);
+  const item = perChestItem(r);
   const avg = formatValue(r.unit, r.perChest, { exact: r.unit !== 'time' });
   const label = r.dropRate === null
     ? t('{name}: {amount} per chest', { name: item.name, amount: avg })
@@ -396,7 +398,7 @@ function openChest(giftType) {
   const chest = chestOf(giftType);
   const tab = stat.tab === 2 ? t('Triumphal Chests') : t('Gifts');
   const rows = stat.rewards.map((r) => {
-    const item = itemOf(r.itemId);
+    const item = perChestItem(r);
     return `<tr>
       <td data-label="${t('Reward')}" data-role="primary">
         <span class="reward-cell">${itemIconHtml(item.iconUrl, { size: 36, quality: item.quality, name: item.name })}

@@ -144,7 +144,7 @@ export async function viewSession(id, navigate) {
 function ledgerCardHtml(ledger) {
   if (!ledger?.rows || !Array.isArray(ledger.byResource)) return '';
   const rows = ledger.byResource.map((r) => `<tr>
-      <td data-label="${t('Resource')}" data-role="primary"><span class="mrow-name">${resourceIconHtml(r.slug, r.name)}</span><span class="mrow-sub">${directionPillHtml(r.direction)} · ${tn(r.rows, '{n} row', '{n} rows', { n: plainNumber(r.rows) })}</span></td>
+      <td data-label="${t('Resource')}" data-role="primary"><span class="mrow-name">${resourceIconHtml(r.slug, r.name, r.amount)}</span><span class="mrow-sub">${directionPillHtml(r.direction)} · ${tn(r.rows, '{n} row', '{n} rows', { n: plainNumber(r.rows) })}</span></td>
       <td data-label="${t('Direction')}" data-role="hidden">${directionPillHtml(r.direction)}</td>
       <td data-label="${t('Rows')}" class="num" data-role="hidden">${plainNumber(r.rows)}</td>
       <td data-label="${t('Amount')}" class="num" data-role="metric">${esc(formatResourceAmount(r.slug, r.amount))}</td>
@@ -205,8 +205,8 @@ function renderSessionDetail({ session, chests: chestList, triumphalChests, ledg
         <colgroup><col class="col-player"><col class="col-chest"><col class="col-type"><col class="col-source"><col class="col-points"><col class="col-received"></colgroup>
         <thead><tr><th>${t('Player')}</th><th>${t('Chest')}</th><th>${t('Type')}</th><th>${t('Source')}</th><th class="num">${t('Points')}</th><th>${t('Received')}</th></tr></thead><tbody>
         ${chests.map((c) => `<tr${youRowAttr({ memberId: c.memberId })}>
-          <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16 })}</span></td>
-          <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, `<a class="member-link" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a>`)}</td>
+          <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16, source: c.chestSource })}</span></td>
+          <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, `<a class="member-link" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a>`, { source: c.chestSource })}</td>
           <td data-label="${t('Type')}"><span class="chest-type ${c.chestType}">${CHEST_TYPE_LABELS[c.chestType] ?? c.chestType}</span></td>
           <td data-label="${t('Source')}">${sourceLink(c.chestSource)}</td>
           <td data-label="${t('Points')}" class="num" data-role="metric">${c.pointValue}</td>
@@ -220,8 +220,8 @@ function renderSessionDetail({ session, chests: chestList, triumphalChests, ledg
         <colgroup><col class="col-player"><col class="col-chest"><col class="col-source"><col class="col-received"></colgroup>
         <thead><tr><th>${t('Player')}</th><th>${t('Chest')}</th><th>${t('Source')}</th><th>${t('Received')}</th></tr></thead><tbody>
         ${triumphals.map((c) => `<tr${youRowAttr({ memberId: c.memberId })}>
-          <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16 })}</span></td>
-          <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)))}</td>
+          <td data-label="${t('Player')}" data-role="primary"><span class="mrow-name">${memberLink(c.memberId, c.playerName)}</span><span class="mrow-sub">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { size: 16, source: c.chestSource })}</span></td>
+          <td data-label="${t('Chest')}">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { source: c.chestSource })}</td>
           <td data-label="${t('Source')}">${esc(tGame(c.chestSource || ''))}</td>
           <td data-label="${t('Received')}" data-role="metric">${formatDate(c.effectiveAt)}</td>
         </tr>`).join('')}

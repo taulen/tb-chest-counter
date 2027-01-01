@@ -99,7 +99,7 @@ function renderChests(section) {
         <td>${chestLabelHtml(r.chest, `<span class="cell-stacked">
           <span class="cell-stacked-primary">${escapeHtml(tGame(r.chest))}</span>
           <span class="cell-stacked-sub">${escapeHtml(tGame(r.source))}</span>
-        </span>`, { size: 28, cls: 'is-block' })}</td>
+        </span>`, { size: 28, source: r.source, cls: 'is-block' })}</td>
         <td class="num">${fmt(r.points)}</td>
       </tr>`).join('')}</tbody>
     </table>

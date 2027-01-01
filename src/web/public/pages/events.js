@@ -48,7 +48,7 @@ import {
   fetchGameStandings, mountGameStandings, renderGameRankings, placeText, rankingCopy, runChangeHtml, runStatusHtml, showsRunChange,
 } from './game-standings.js';
 import {
-  subTabsHtml, segHtml, periodScrubberHtml, wirePeriodScrubber, setPageActions, tileHtml,
+  subTabsHtml, segHtml, periodScrubberHtml, wirePeriodScrubber, whenFitHtml, setPageActions, tileHtml,
   notesHtml, emptyHtml, errorStateHtml, refusalText, wireRetry, asList, centreCurrentSubTab,
 } from '../lib/ui-kit.js';
 import { getGameDayRolloverUtcHour, getWeekStart, youRowClass } from '../lib/state.js';
@@ -638,10 +638,16 @@ function occurrenceControlsHtml() {
   // runs older than the feed's ~1-month reach, whose dates are projected from
   // the event's cadence (only the window's edges are inferred, the totals are
   // the clan's own chests — a footnote, not a warning).
-  const facts = [];
-  if (isCurrent && !isCycle) facts.push(`● ${t('Live now')}`);
-  if (isCurrent && isCycle && occ.to) facts.push(t('Current cycle — resets in {time}', { time: timeLeftUntil(occ.to) }));
-  if (!isAll && occ && occ.estimated) facts.push(t('Estimated dates'));
+  const factsOf = (o) => [
+    o.isCurrent && !isCycle ? `● ${t('Live now')}` : '',
+    o.isCurrent && isCycle && o.to ? t('Current cycle — resets in {time}', { time: timeLeftUntil(o.to) }) : '',
+    o.estimated ? t('Estimated dates') : '',
+  ].filter(Boolean);
+  const facts = occ ? factsOf(occ) : [];
+  const fit = whenFitHtml({
+    labels: [t('All time'), ...occurrences.map((o) => o.label || '')],
+    subs: occurrences.map((o) => factsOf(o).join(' · ')),
+  });
   const estTitle = !isAll && occ && occ.estimated
     ? t("Dates projected from this event's schedule — the calendar feed only carries about a month of history")
     : '';
@@ -669,6 +675,7 @@ function occurrenceControlsHtml() {
         <button type="button" class="ui-arrow" data-occ-nav="prev" aria-label="${esc(prevTitle)}" title="${esc(prevTitle)}"${prevDisabled ? ' disabled' : ''}>‹</button>
         <div class="ui-when"${estTitle ? ` title="${esc(estTitle)}"` : ''}>
           <span class="ui-when-label">${esc(label)}</span>${facts.length ? `<span class="ui-when-sub${isCurrent && !isCycle ? ' ev-live' : ''}">${esc(facts.join(' · '))}</span>` : ''}
+          ${fit}
           <span class="ui-when-short">${esc(short)}</span>
         </div>
         <button type="button" class="ui-arrow" data-occ-nav="next" aria-label="${esc(nextTitle)}" title="${esc(nextTitle)}"${nextDisabled ? ' disabled' : ''}>›</button>
@@ -1548,7 +1555,7 @@ async function toggleParticipantRow(row) {
   }
   const bodyHtml = rows
     .map((r) => `<tr>
-      <td>${chestLabelHtml(r.chestName, `<a class="member-link" href="${chestHash(r.chestName, 'all')}">${esc(tGame(r.chestName))}</a>`, { size: 20 })}</td>
+      <td>${chestLabelHtml(r.chestName, `<a class="member-link" href="${chestHash(r.chestName, 'all')}">${esc(tGame(r.chestName))}</a>`, { size: 20, source: r.source })}</td>
       <td>${r.source ? sourceLink(r.source) : '—'}</td>
       <td class="num">${(r.chests || 0).toLocaleString()}</td>
       <td class="num">${(r.points || 0).toLocaleString()}</td>

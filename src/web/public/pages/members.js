@@ -776,7 +776,7 @@ async function buildMemberResourcesCard(memberId) {
     const cards = rows.map((r) => `
       <div class="resource-member-card">
         <div class="resource-card-head">
-          ${resourceIconOnly(r.type.name)}
+          ${resourceIconOnly(r.type.name, r.sent)}
           <span class="resource-card-name">${esc(tGame(r.type.name))}</span>
         </div>
         ${resourceCardAmountHtml(r.type.slug, r.sent)}
@@ -1445,7 +1445,7 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
             </colgroup>
             <thead><tr><th>${t('Chest')}</th><th>${t('Type')}</th><th>${t('Source')}</th><th class="num">${t('Points')}</th><th>${t('Received')}</th></tr></thead><tbody>
             ${chests.map((c) => `<tr>
-              <td data-label="${t('Chest')}" data-role="primary"><span class="mrow-name">${chestLabelHtml(c.chestName, `<a class="member-link" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a>`)}</span><span class="mrow-sub">${formatDate(c.effectiveAt)}</span></td>
+              <td data-label="${t('Chest')}" data-role="primary"><span class="mrow-name">${chestLabelHtml(c.chestName, `<a class="member-link" href="${chestHash(c.chestName, 'all')}">${esc(tGame(c.chestName))}</a>`, { source: c.chestSource })}</span><span class="mrow-sub">${formatDate(c.effectiveAt)}</span></td>
               <td data-label="${t('Type')}"><span class="chest-type ${c.chestType}">${CHEST_TYPE_LABEL[c.chestType] ?? c.chestType}</span></td>
               <td data-label="${t('Source')}">${sourceLink(c.chestSource)}</td>
               <td data-label="${t('Points')}" class="num" data-role="metric">${c.pointValue}</td>
@@ -1463,7 +1463,7 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
             </colgroup>
             <thead><tr><th>${t('Chest')}</th><th>${t('Source')}</th><th>${t('Received')}</th></tr></thead><tbody>
             ${triumphals.map((c) => `<tr>
-              <td data-label="${t('Chest')}" data-role="primary"><span class="mrow-name">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)))}</span><span class="mrow-sub">${esc(tGame(c.chestSource))}</span></td>
+              <td data-label="${t('Chest')}" data-role="primary"><span class="mrow-name">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { source: c.chestSource })}</span><span class="mrow-sub">${esc(tGame(c.chestSource))}</span></td>
               <td data-label="${t('Source')}" data-role="hidden">${esc(tGame(c.chestSource))}</td>
               <td data-label="${t('Received')}" data-role="metric">${formatDate(c.effectiveAt)}</td>
             </tr>`).join('')}
@@ -1484,7 +1484,7 @@ function renderMemberDetail(data, chestPage, triumphalPage = { chests: [], total
             </colgroup>
             <thead><tr><th>${t('Resource')}</th><th>${t('Direction')}</th><th class="num">${t('Amount')}</th><th>${t('Date')}</th></tr></thead><tbody>
             ${resourceRows.map((tx) => `<tr>
-              <td data-label="${t('Resource')}" data-role="primary"><span class="mrow-name">${resourceIconHtml(tx.resourceTypeSlug, tx.resourceTypeName)}</span><span class="mrow-sub">${esc(formatGameDayShort(tx.transactionDate))}</span></td>
+              <td data-label="${t('Resource')}" data-role="primary"><span class="mrow-name">${resourceIconHtml(tx.resourceTypeSlug, tx.resourceTypeName, tx.amount)}</span><span class="mrow-sub">${esc(formatGameDayShort(tx.transactionDate))}</span></td>
               <td data-label="${t('Direction')}">${directionPillHtml(tx.direction)}</td>
               <td data-label="${t('Amount')}" class="num" data-role="metric">${esc(formatResourceAmount(tx.resourceTypeSlug, tx.amount))}</td>
               <td data-label="${t('Date')}" data-role="hidden">${esc(formatGameDayShort(tx.transactionDate))}</td>

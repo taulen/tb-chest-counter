@@ -82,7 +82,10 @@ Old links (`#events/ancients`) keep working, because the href is the route.
 
 Day / Week / Month (/ Year) / All, the earlier and later arrows, and where in
 the window we are. The phone version is one line ("2026-11-15 → 21 · day 3 of
-7"). It is the one control for "which window"; never build another.
+7"). It is the one control for "which window"; never build another. The arrows
+keep their places whatever is between them: `whenFitHtml` reserves the width of
+the longest text (a stepper of your own, like Events' run by run, passes all of
+its labels to it).
 
 ```js
 el.innerHTML = periodScrubberHtml({ periods: ['daily', 'weekly', 'monthly', 'all'],

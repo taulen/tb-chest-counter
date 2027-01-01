@@ -301,7 +301,7 @@ export function sheetHtml(s) {
 
 function todayRowsHtml(chests, limit) {
   return chests.slice(0, limit).map((c) => `<li class="mp-chest">
-      <span class="mp-chest-name">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)))}</span>
+      <span class="mp-chest-name">${chestLabelHtml(c.chestName, esc(tGame(c.chestName)), { source: c.chestSource })}</span>
       <span class="mp-chest-source">${sourceLink(c.chestSource)}</span>
       <span class="mp-chest-pts">${Number(c.pointValue || 0).toLocaleString()}</span>
     </li>`).join('');

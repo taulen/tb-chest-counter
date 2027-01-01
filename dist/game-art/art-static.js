@@ -14,7 +14,9 @@ exports.cachedArtUnits = cachedArtUnits;
  * game-protocol/static-data.ts (which keeps its own small names.json) so that
  * module's exports and cache stay as they are; it reuses its parsers.
  *
- *   T8  items        f3 name vector, f6 visual JSON {"icon": "<72px icon>"}
+ *   T8  items        f3 name vector, f6 visual JSON {"icon": "<72px icon>"}, f14
+ *                    a chest's source ("Level 25 Crypt"); a speedup's or VIP
+ *                    status's duration (static-data.ts readItem)
  *   T9  units        f1 name vector, f2 tier (0–10: Archer I = 1, Corax II = 9;
  *                    picks the icon's frame colour, unit-frames.ts), f4 icon,
  *                    f10 strength, f12 health
@@ -41,6 +43,7 @@ const path_1 = __importDefault(require("path"));
 const codec_js_1 = require("../game-protocol/codec.js");
 const static_data_js_1 = require("../game-protocol/static-data.js");
 const client_config_js_1 = require("../game-protocol/client-config.js");
+const selection_js_1 = require("./selection.js");
 const STATIC_BASE = 'https://assets-client-static.totalbattle.dev/';
 const TRANSLATIONS_BASE = 'https://assets-translations.totalbattle.dev//';
 const ENGLISH = 'csv_en_US';
@@ -57,8 +60,8 @@ exports.TABLE_CUSTOMIZATIONS = 52;
 const CUSTOMIZATION_FRAME = 1;
 /** T52 kind of a city look; its visual JSON holds another JSON with {"icon": {minCityLevel: icon}}. */
 const CUSTOMIZATION_CITY = 2;
-/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits). */
-exports.ART_STATIC_FORMAT = 6;
+/** Bumped when ArtStatic gains a field: a cache file of an older format is rebuilt once (2: unit tiers, portrait frames; 4: titles; 5: tree pictures; 6: epics' portraits; 7: items' sources and durations). */
+exports.ART_STATIC_FORMAT = 7;
 /** Map objects: f1 kind (6 = an army), f3 name vector, f5 visual JSON, f18 class (5 Epic, 7 group raid). */
 exports.TABLE_MAP_OBJECTS = 7;
 const EPIC_CLASSES = new Set([5, 7]);
@@ -102,6 +105,18 @@ function buildArtStatic(version, strings, vectors, tables, en) {
         const text = key === undefined ? '' : (en.get(key) ?? '');
         return text.replace(/\s+/g, ' ').trim();
     };
+    /** A templated name ("Level %value% Crypt") with its values filled in, as static-data.ts vecText spells it. */
+    const filled = (vref) => {
+        const v = typeof vref === 'number' ? vectors[vref] : undefined;
+        if (!Array.isArray(v) || !v.length)
+            return '';
+        const key = str(v[0]);
+        let out = key === undefined ? '' : (en.get(key) ?? key);
+        for (let i = 1; i + 1 < v.length; i += 2)
+            out = out.replace(str(v[i]) ?? '\u0000', str(v[i + 1]) ?? '');
+        out = out.replace(/\s+/g, ' ').trim();
+        return out.startsWith('{') || out.startsWith('[') ? '' : out;
+    };
     const rows = (t) => Object.entries(tables.get(t) ?? {})
         .filter((e) => Array.isArray(e[1]))
         .map(([id, row]) => [Number(id), row])
@@ -139,8 +154,11 @@ function buildArtStatic(version, strings, vectors, tables, en) {
             continue;
         }
         const n = name(row[3]);
-        if (typeof icon === 'string' && icon && n)
-            items.push({ id, name: n, icon });
+        if (typeof icon !== 'string' || !icon || !n)
+            continue;
+        const source = (0, selection_js_1.isChestName)(n) ? filled(row[14]) : '';
+        const seconds = (0, static_data_js_1.readItem)(row)?.seconds;
+        items.push({ id, name: n, icon, ...(source ? { source } : {}), ...(seconds ? { seconds } : {}) });
     }
     const captains = {};
     for (const [id, row] of rows(exports.TABLE_CAPTAINS)) {

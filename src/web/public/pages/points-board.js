@@ -470,7 +470,7 @@ function sourceHtml(s) {
     chestCount(s.records),
     s.chests.length > 1
       ? tn(s.chests.length, '{n} kind', '{n} kinds', { n: fmt(s.chests.length) })
-      : (s.chests[0]?.name ? chestLabelHtml(s.chests[0].name, esc(tGame(s.chests[0].name)), { size: 16 }) : ''),
+      : (s.chests[0]?.name ? chestLabelHtml(s.chests[0].name, esc(tGame(s.chests[0].name)), { size: 16, source: s.source }) : ''),
   ].filter(Boolean);
   if (exceptions.length > 0) meta.push(`<span class="pb-meta-exc">${tn(exceptions.length, '{n} exception', '{n} exceptions', { n: fmt(exceptions.length) })}</span>`);
   if (s.staleRecords > 0) meta.push(`<span class="pb-flag">⟳ ${tn(s.staleRecords, '{n} out of date', '{n} out of date', { n: fmt(s.staleRecords) })}</span>`);
@@ -501,7 +501,7 @@ function detailHtml(s, exceptions, followers) {
     .map((c) => `
       <div class="pb-exc">
         <div class="pb-name">
-          ${chestLabelHtml(c.name, `<span class="pb-chest-name">${esc(tGame(c.name))}</span>`)}
+          ${chestLabelHtml(c.name, `<span class="pb-chest-name">${esc(tGame(c.name))}</span>`, { source: s.source })}
           ${c.unset ? `<span class="badge-warn">⚠ ${t('Needs a value')}</span>` : ''}
           <span class="pb-meta">${chestCount(c.records)}</span>
         </div>
@@ -510,7 +510,7 @@ function detailHtml(s, exceptions, followers) {
       </div>`).join('');
 
   // The chest's picture leads each chip (decorative; the name is the text).
-  const chipArt = (c) => (hasChestArt() ? chestIconHtml(c.name, { size: 16, framed: false }) : '');
+  const chipArt = (c) => (hasChestArt() ? chestIconHtml(c.name, { size: 16, source: s.source, framed: false }) : '');
   const chips = followers
     .slice()
     .sort((a, b) => b.records - a.records)
