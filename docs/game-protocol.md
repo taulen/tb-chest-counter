@@ -152,7 +152,10 @@ the last week's chests (each at its measured value; a kind not measured yet at
 its source's mean, a source with none at the overall mean) × the members, and
 uses the readings only for where the clan is and, away from a milestone, for
 climbing or sliding (the decay there is known). Climbing away from a milestone
-takes more than 24 hours of the decay above it a day (48M at 300M, 480M at 3B).
+takes more than 24 hours of the decay above it a day (48M at 300M, 480M at 3B);
+holding it takes 24 hours of the decay just below it (4.8M at 300M, 48M at 3B),
+which the page shows first (`gauge.hold`). The chests' pace is a week's
+average, so a clan whose pace covers it can still slip under on a slow day.
 T37 comes from names.json `clanWealth` (NAMES_FORMAT 32; its reward chests'
 item ids from 33, drawn on the page's ladder). The same figures answer the
 `wealth` chat command and fill the page's Copy box ([chat-commands.md](chat-commands.md)).

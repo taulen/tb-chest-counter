@@ -146,6 +146,19 @@ describe('wealthGauge', () => {
     expect(g.kinds[0].extraPerDay).toBeCloseTo(40.8e6 / (428 * 90), 3);
   });
 
+  it('holding the milestone takes the decay just below it, in wealth, chests and points', () => {
+    const g = wealthGauge({ ...base, readings: hourly(2, () => 299_300_000) })!;
+    // 200k an hour below 300M; 7.2M a day comes from 1,000 chests and 777.8 points per member a week.
+    expect(g.hold?.perDay).toBe(4.8e6);
+    expect(g.hold?.chestsPerDay).toBeCloseTo(4.8e6 / 7200, 3);
+    expect(g.hold?.pointsPerMemberWeek).toBeCloseTo((777.78 * 4.8) / 7.2, 1);
+    // Ten times as much at 3B, known without a pace.
+    expect(wealthGauge({ ...base, members: null, readings: hourly(2, () => 2_995_000_000) })!.hold)
+      .toEqual({ perDay: 48e6, chestsPerDay: null, pointsPerMemberWeek: null });
+    // Below the first milestone there is nothing to hold.
+    expect(wealthGauge({ ...base, readings: hourly(2, () => 100_000) })!.hold).toBeNull();
+  });
+
   it('at the milestone with chests that beat the decay above: climbing away', () => {
     // 4.2M an opening × 90 / 7 = 54M a day against 48M.
     const g = wealthGauge({ ...base, openingWealth: 4_200_000, readings: hourly(2, () => 300_005_000) })!;

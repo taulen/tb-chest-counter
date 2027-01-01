@@ -247,6 +247,16 @@ export interface WealthGauge {
   next: number | null;
   /** 24 hours of the decay above the milestone: the daily gain it takes to climb away. */
   needPerDay: number;
+  /**
+   * What staying at the milestone takes: 24 hours of the decay just below it
+   * (4.8M a day at 300M), in wealth, chests at the window's mix and points.
+   * Null below the first milestone, where there is nothing to hold.
+   */
+  hold: {
+    perDay: number;
+    chestsPerDay: number | null;
+    pointsPerMemberWeek: number | null;
+  } | null;
   /** What the window's chests add a day, every member opening each one. */
   gainPerDay: number | null;
   /** The wealth's own change a day over the last day (a held clan's is about 0). */
@@ -312,6 +322,7 @@ export function wealthGauge(input: WealthGaugeInput): WealthGauge | null {
   const pointsPerDay = input.points / days;
   const perPoint = gain !== null && pointsPerDay > 0 ? gain / pointsPerDay : null;
   const neededPointsPerDay = perPoint ? needPerDay / perPoint : null;
+  const holdPerDay = m > 0 ? levels[m - 1].decayPerHour * 24 : null;
   const perWeek = (perDay: number | null): number | null => (perDay !== null && members ? (perDay * 7) / members : null);
   return {
     wealth: last.wealth,
@@ -321,6 +332,11 @@ export function wealthGauge(input: WealthGaugeInput): WealthGauge | null {
     milestone,
     next,
     needPerDay,
+    hold: holdPerDay !== null ? {
+      perDay: holdPerDay,
+      chestsPerDay: perChestFound ? holdPerDay / perChestFound : null,
+      pointsPerMemberWeek: perWeek(perPoint ? holdPerDay / perPoint : null),
+    } : null,
     gainPerDay: gain,
     netPerDay: net,
     days,

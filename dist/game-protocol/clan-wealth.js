@@ -191,6 +191,7 @@ function wealthGauge(input) {
     const pointsPerDay = input.points / days;
     const perPoint = gain !== null && pointsPerDay > 0 ? gain / pointsPerDay : null;
     const neededPointsPerDay = perPoint ? needPerDay / perPoint : null;
+    const holdPerDay = m > 0 ? levels[m - 1].decayPerHour * 24 : null;
     const perWeek = (perDay) => (perDay !== null && members ? (perDay * 7) / members : null);
     return {
         wealth: last.wealth,
@@ -200,6 +201,11 @@ function wealthGauge(input) {
         milestone,
         next,
         needPerDay,
+        hold: holdPerDay !== null ? {
+            perDay: holdPerDay,
+            chestsPerDay: perChestFound ? holdPerDay / perChestFound : null,
+            pointsPerMemberWeek: perWeek(perPoint ? holdPerDay / perPoint : null),
+        } : null,
         gainPerDay: gain,
         netPerDay: net,
         days,

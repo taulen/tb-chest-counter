@@ -12049,7 +12049,8 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
 .wealth-state.is-climbing { border-color: var(--accent-green); background: var(--accent-green-bg); color: var(--accent-green); }
 .wealth-state.is-sliding { border-color: var(--accent-amber-border); background: var(--accent-amber-bg); color: var(--accent-amber-text); }
 .wealth-state-when { font-size: 13px; color: var(--text-secondary); }
-.wealth-pace { display: grid; gap: 8px; margin-top: 18px; }
+.wealth-pace { display: grid; gap: 16px; margin-top: 18px; }
+.wealth-pace-row { display: grid; gap: 8px; }
 .wealth-pace-head {
   display: flex;
   flex-wrap: wrap;
@@ -12058,9 +12059,7 @@ table.sp-table { table-layout: fixed; width: 100%; min-width: 0; }
   font-size: 14px;
   color: var(--text-secondary);
 }
-.wealth-pace-head strong,
-.wealth-pace-pct strong { color: var(--text-primary); font-size: 16px; }
-.wealth-pace-pct { font-size: 13px; color: var(--text-secondary); }
+.wealth-pace-head strong { color: var(--text-primary); font-size: 16px; }
 .wealth-bar { height: 14px; }
 .wealth-bar .ui-bar-fill {
   background: linear-gradient(90deg, var(--accent-gold-dim), var(--accent-gold));

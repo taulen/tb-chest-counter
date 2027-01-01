@@ -2,9 +2,11 @@
 // clan's wealth against the game's own levels (T37), read at a glance —
 //
 //   hero     the clan's level chest, its wealth, held / climbing / sliding,
-//            and the chests' pace against what pushing past its milestone takes (a bar);
+//            and the chests' pace against what holding its milestone takes and
+//            what pushing past it takes (a bar each);
 //   ladder   the game's levels as steps, each with its Chest of Wealth and
 //            decay, the clan's step marked (the milestone it is held at);
+//   holds    what staying at the milestone needs a day: wealth, chests, points;
 //   takes    what pushing past needs: more wealth, chests and points a day as
 //            three figures, and the chests of one source alone as chest chips;
 //   chart    the last month's wealth with the milestone drawn across it;
@@ -173,6 +175,7 @@ function wealthHtml(r) {
   return `<div class="clan-stack">
     ${heroHtml(g, levels, chests, r)}
     ${ladderHtml(g, levels, chests)}
+    ${holdsHtml(g, r.days)}
     ${takesHtml(g, asList(r.sources), r.days)}
     ${copyHtml(r)}
     ${chartTileHtml(asList(r.history), r.days)}
@@ -214,18 +217,32 @@ function stateBadgeHtml(g) {
   return '';
 }
 
+/** One target's bar: what it takes a day, and the chests' pace as a share of it. */
+function paceRowHtml(gain, need, label) {
+  const share = gain / need;
+  return `<div class="wealth-pace-row">
+      <div class="wealth-pace-head">
+        <span>${label}</span>
+        <span>${t('{pct} of what it takes', { pct: strong(pct(share)) })}</span>
+      </div>
+      ${barHtml({ points: gain, goal: need, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
+    </div>`;
+}
+
+/** A change with its sign: +1.2M / −700k. */
+const signed = (n) => `${n < 0 ? '−' : '+'}${short(Math.abs(n))}`;
+
 function heroHtml(g, levels, chests, r) {
   const chest = levelChest(levels, levelHere(levels, g), chests);
-  const share = g.gainPerDay !== null && g.needPerDay ? g.gainPerDay / g.needPerDay : null;
   const pace = g.gainPerDay === null
     ? `<p class="ui-sub">${esc(t('No pace yet: it needs the last week’s chests and at least one measured chest value.'))}</p>`
     : `<div class="wealth-pace">
         <div class="wealth-pace-head">
           <span>${t('Chests add {n} a day', { n: strong(short(g.gainPerDay)) })}</span>
-          <span>${t('Pushing past {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.needPerDay)) })}</span>
+          ${g.netPerDay !== null ? `<span>${t('Wealth over the last day: {n}', { n: strong(signed(g.netPerDay)) })}</span>` : ''}
         </div>
-        ${barHtml({ points: g.gainPerDay, goal: g.needPerDay, band: share >= 1 ? 'ok' : null, cls: 'wealth-bar' })}
-        <div class="wealth-pace-pct">${t('{pct} of what it takes', { pct: strong(pct(share)) })}</div>
+        ${g.hold ? paceRowHtml(g.gainPerDay, g.hold.perDay, t('Holding {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.hold.perDay)) })) : ''}
+        ${paceRowHtml(g.gainPerDay, g.needPerDay, t('Pushing past {m} takes {n} a day', { m: esc(short(g.milestone)), n: strong(short(g.needPerDay)) }))}
       </div>`;
   return `<section class="ui-tile span-12 wealth-hero" aria-labelledby="wealthHeroValue">
     <div class="wealth-hero-top">
@@ -252,6 +269,11 @@ function howHtml(g, levels, r) {
       })
       : t('The game takes {hour} an hour ({day} a day). The clan’s wealth grows only while it adds more than that.', { hour: short(lvl.decayPerHour), day: short(g.needPerDay) }),
   ];
+  if (g.hold) {
+    lines.push(t('Holding {m} takes as much as the game takes just below it: {day} a day. The chests’ pace is a week’s average, so on a slower day the wealth can still slip under {m}.', {
+      m: short(g.milestone), day: short(g.hold.perDay),
+    }));
+  }
   if (g.gainPerDay !== null && g.members) {
     lines.push(t('The chests’ pace: the last {n} days’ chests, each at its measured wealth, opened by all {members} members ({pct} of the chests measured so far).', {
       n: r.days, members: g.members, pct: pct(r.measuredShare ?? 0),
@@ -291,6 +313,28 @@ function figureHtml(value, label, sub = '') {
   </div>`;
 }
 
+/** What staying at the milestone takes a day, next to the last week's; left out once the chests beat the decay above it. */
+function holdsHtml(g, days) {
+  if (!g.hold || g.gainPerDay === null || !g.gapPerDay) return '';
+  const p = g.points;
+  const lastDays = (now) => tn(days, 'last {n} day: {now} a day', 'last {n} days: {now} a day', { n: days, now });
+  const figures = [
+    figureHtml(short(g.hold.perDay), t('wealth needed a day'), lastDays(short(g.gainPerDay))),
+    g.hold.chestsPerDay !== null ? figureHtml(fmt(g.hold.chestsPerDay), t('chests needed a day'), lastDays(fmt(g.chestsPerDay))) : '',
+    p && g.hold.pointsPerMemberWeek !== null
+      ? figureHtml(fmt(g.hold.pointsPerMemberWeek), t('points needed per member a week'), pointsSub(p, days))
+      : '',
+  ].join('');
+  return tileHtml('wealth-holds', esc(t('What holding {m} takes', { m: short(g.milestone) })), `<div class="wealth-figures">${figures}</div>`, { span: 12 });
+}
+
+/** The last week's points per member, with the clan's weekly goal when it has one. */
+function pointsSub(p, days) {
+  return p.weeklyGoal
+    ? tn(days, 'last {n} day: {now} · weekly goal {goal}', 'last {n} days: {now} · weekly goal {goal}', { n: days, now: fmt(p.perMemberWeek), goal: fmt(p.weeklyGoal) })
+    : tn(days, 'last {n} day: {now}', 'last {n} days: {now}', { n: days, now: fmt(p.perMemberWeek) });
+}
+
 function takesHtml(g, sources, days) {
   if (g.gainPerDay === null) return '';
   const title = esc(t('What pushing past {m} takes', { m: short(g.milestone) }));
@@ -304,9 +348,7 @@ function takesHtml(g, sources, days) {
       ? figureHtml(`+${fmt(g.extraChestsPerDay)}`, t('more chests a day'), tn(days, 'last {n} day: {now} a day', 'last {n} days: {now} a day', { n: days, now: fmt(g.chestsPerDay) }))
       : '',
     p && p.neededPerMemberWeek !== null
-      ? figureHtml(fmt(p.neededPerMemberWeek), t('points needed per member a week'), p.weeklyGoal
-        ? tn(days, 'last {n} day: {now} · weekly goal {goal}', 'last {n} days: {now} · weekly goal {goal}', { n: days, now: fmt(p.perMemberWeek), goal: fmt(p.weeklyGoal) })
-        : tn(days, 'last {n} day: {now}', 'last {n} days: {now}', { n: days, now: fmt(p.perMemberWeek) }))
+      ? figureHtml(fmt(p.neededPerMemberWeek), t('points needed per member a week'), pointsSub(p, days))
       : '',
   ].join('');
   const kinds = sources.filter((s) => s.value !== null && s.extraPerDay !== null).slice(0, KIND_CHIPS);
