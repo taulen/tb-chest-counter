@@ -5403,26 +5403,44 @@ details > table {
    reports, with the Tin Man's stacks; ✓/✗ against the clan's rule. */
 .events-hits-table { table-layout: fixed; width: 100%; }
 .events-hits-table th.num { text-align: right; }
+/* Widths hold the longest header of the five languages with its sort arrow. */
 .events-hits-table col.col-stacks { width: 130px; }
-.events-hits-table col.col-num { width: 110px; }
+.events-hits-table col.col-num { width: 190px; }
 .events-hits-table col.col-date { width: 160px; }
-.events-hits-table col.col-shared { width: 150px; }
+.events-hits-table col.col-shared { width: 190px; }
 .events-hits-table td.col-shared { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit-mark { font-weight: 800; }
 .hit-mark.is-ok { color: var(--accent-green); }
 .hit-mark.is-below { color: var(--accent-red); }
-.hit-mark.is-mixed { color: var(--accent-amber); }
-/* Members who shared a hit: at the rule / below it / fewest stacks / last hit / status. */
+/* Which Tin Man level: chips, one sideways strip on a phone; a list for All time's many. */
+.hits-levels { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+.hits-levels::-webkit-scrollbar { display: none; }
+.hits-levels .ui-chip { flex: none; }
+.hits-level-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; color: var(--text-secondary); }
+/* Members who shared a hit: a mark per level / hits at the rule / best hit / last hit. */
 .events-hits-members { table-layout: fixed; width: 100%; }
-.events-hits-members th.num { text-align: right; }
-.events-hits-members col.col-num { width: 110px; }
-.events-hits-members col.col-date { width: 160px; }
-/* "STATUS ▲" with its sort arrow needs more than 80px: the arrow sat 3px from the card's edge. */
-.events-hits-members col.col-mark { width: 104px; }
-.events-hits-members th.col-mark,
-.events-hits-members td.col-mark { text-align: center; }
-.events-hits-members td.col-mark .hit-mark { font-size: 16px; }
-.events-hits-members td.hits-below-count { color: var(--accent-red); font-weight: 700; }
+/* Russian «Атаки: 4 отряда» takes two lines rather than running into the next column. */
+.events-hits-members th.num { text-align: right; white-space: normal; }
+.events-hits-members col.col-level { width: 60px; }
+.events-hits-members col.col-num { width: 136px; }
+.events-hits-members col.col-stacks { width: 124px; }
+.events-hits-members col.col-date { width: 168px; }
+@media (max-width: 760px) {
+  .hits-levels { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+}
+@media (max-width: 640px) {
+  /* The level marks come before the count: an opened row keeps it beside the name. */
+  .events-hits-members td[data-role="primary"],
+  .events-hits-members td[data-role="metric"] { grid-row: 1; }
+}
+@media (min-width: 641px) {
+  .events-hits-members th.col-level,
+  .events-hits-members td.col-level { padding-left: 2px; padding-right: 2px; text-align: center; }
+  .events-hits-members td.col-level .hit-mark { font-size: 16px; }
+  .events-hits-table { min-width: 1040px; }
+  /* Eight levels on a narrow screen scroll inside the card; the names keep their room. */
+  .events-hits-members.has-levels { min-width: calc(596px + 60px * var(--levels)); }
+}
 .events-zero { color: var(--text-muted); }
 /* Header/cell markers on a column whose rule resolved to nothing. */
 .events-unresolved-mark {

@@ -43,7 +43,7 @@ import { formatResourceAmount, formatResourceCompact } from '../lib/resource-for
 import { formatCompact } from '../lib/ancient-planner.js';
 import { mountPlannedTargets, mountTinmanScores, prefetchTinmanScores } from './tinman-scores.js';
 import { fetchVaults, mountVaults, vaultsCount, resetVaultsPage } from './ancients-vaults.js';
-import { fetchHits, mountHits, hitsCount, resetHitsPage } from './ancients-hits.js';
+import { fetchHits, mountHits, hitPlayersCount, resetHitsPage } from './ancients-hits.js';
 import {
   fetchGameStandings, mountGameStandings, renderGameRankings, placeText, rankingCopy, runChangeHtml, runStatusHtml, showsRunChange,
 } from './game-standings.js';
@@ -1322,7 +1322,7 @@ function paint() {
       ? { value: 'scores', label: t('Scores') }
       : { value: 'participants', label: t('Participants ({count})', { count: participantCount }) },
     ...(hasVaults ? [{ value: 'vaults', label: t('Vaults ({count})', { count: vaultsCount(vaultsData) }) }] : []),
-    ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitsCount(hitsData) }) }] : []),
+    ...(hasVaults ? [{ value: 'hits', label: t('Hits ({count})', { count: hitPlayersCount(hitsData) }) }] : []),
   ];
   const viewsHtml = hasScores
     ? `${viewItems.length > 1 ? `<div class="ev-views">${segHtml({ label: t('Show'), items: viewItems, current: eventsView, attr: 'ev-view' })}</div>` : ''}
