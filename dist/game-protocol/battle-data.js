@@ -9,8 +9,8 @@ exports.templeRevival = templeRevival;
 exports.buildBattleData = buildBattleData;
 exports.battleUnitNames = battleUnitNames;
 exports.BATTLE_DATA_FILE = 'battle-data.json';
-/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards; 7: points for every epic — event rewards and own items too). */
-exports.BATTLE_DATA_FORMAT = 7;
+/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards; 7: points for every epic — event rewards and own items too; 8: the Tin Man's chests). */
+exports.BATTLE_DATA_FORMAT = 8;
 /** The building level line "Troop revival cost is decreased by" (the Temple's), in a level's props. */
 const REVIVAL_PROP = 'building_level.client_info.n0006';
 /** T12 (the game's buy table) item id of Silver in a price. */
@@ -51,7 +51,9 @@ function scoreItemIds(strings) {
  * (f19) — the rule in EpicReward's doc. `givers` counts how many epic kinds
  * give each item.
  */
-function epicReward(reward, input, givers, events = []) {
+function epicReward(reward, input, givers, events = [], 
+/** T7 f27: what the clan gets for the kill (the Tin Man). */
+killReward) {
     if (!reward || typeof reward !== 'object' || Array.isArray(reward))
         return undefined;
     const out = {};
@@ -74,6 +76,16 @@ function epicReward(reward, input, givers, events = []) {
         }
         else if (kindOf(k) === ITEM_KIND_PLAIN && (givers.reward.get(item) ?? 0) <= givers.kinds / 4) {
             own.push([item, amount]);
+        }
+    }
+    if (out.chestItem === undefined) {
+        for (const r of eventRewards(killReward)) {
+            for (const [k, v] of Object.entries(r)) {
+                if (out.chestItem !== undefined || kindOf(k) !== ITEM_KIND_CHEST || !(num(v) > 0))
+                    continue;
+                out.chestItem = Number(k);
+                out.chests = num(v);
+            }
         }
     }
     const byFewestGivers = (m) => (a, b) => (m.get(a[0]) ?? 0) - (m.get(b[0]) ?? 0) || a[0] - b[0];
@@ -294,7 +306,7 @@ function buildBattleData(t7, t9, look, version, t12, t14, epics) {
                     count(eventGivers, Number(k), name);
         }
         // Who may lead is part of a target's identity: one version can be the Hero's, another a captain's.
-        groups.get(g).push({ id, name, level, cls, hero, captains, army, reward, events, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
+        groups.get(g).push({ id, name, level, cls, hero, captains, army, reward, events, killReward: EPIC_CLASSES.has(cls) ? row[27] : undefined, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
     }
     const sizes = (m) => new Map([...m].map(([item, kinds]) => [item, kinds.size]));
     const givers = { reward: sizes(rewardGivers), events: sizes(eventGivers), kinds: epicKinds.size };
@@ -340,7 +352,7 @@ function buildBattleData(t7, t9, look, version, t12, t14, epics) {
             }
             // An epic's versions share their army and their amounts (Hellforge's
             // chest item differs between versions, never its count): the first one's.
-            const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers, c.events) : undefined;
+            const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers, c.events, c.killReward) : undefined;
             byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army, ...(reward ? { reward } : {}) });
         }
         for (const t of byArmy.values()) {

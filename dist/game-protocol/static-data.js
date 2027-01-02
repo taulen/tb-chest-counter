@@ -282,10 +282,11 @@ exports.BASE_RESOURCE_MAX_ID = 100;
  * a member's "Right now" and Tools → Costs' research in progress; 31:
  * buildingIcons — each building's picture by level, for "Right now"; 32:
  * clanWealth — clan wealth's levels and decay (T37), for My Clan → Wealth; 33:
- * their reward chests' item ids, drawn on the milestone ladder); a cached file
+ * their reward chests' item ids, drawn on the milestone ladder; 34:
+ * battle-data.json format 8 — the Tin Man's chests per level); a cached file
  * with an older format is rebuilt.
  */
-exports.NAMES_FORMAT = 33;
+exports.NAMES_FORMAT = 34;
 /** T62 f6 medal tier → the game's own tier label key (the clan_medals config's goblet tierName). */
 const MEDAL_TIER_KEYS = {
     1: 'client_config.value.goblet_bronze',

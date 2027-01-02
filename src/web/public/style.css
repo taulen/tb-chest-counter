@@ -10366,6 +10366,21 @@ button.wn-row-main:hover .ui-row-name { color: var(--accent-gold); }
 .tinman-game-strip { align-items: center; }
 .tinman-game-strip .tinman-chip-meta { font-size: 12.5px; }
 .tinman-chip.tinman-chip-plain { padding: 5px 12px; }
+/* The Tin Man standing now, and who scored when (pages/tinman-scores.js). */
+.tinman-boss { margin: 12px 20px 4px; padding: 14px 16px; border: 1px solid var(--border-light); border-radius: 12px; background: var(--bg-surface); }
+.tinman-boss-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tinman-boss-bar { height: 12px; margin: 10px 0; }
+.tinman-boss-bar .ui-bar-fill { background: var(--accent-gold); }
+.tinman-boss-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--text-secondary); }
+.tinman-timeline { padding: 10px 20px 6px; }
+.tinman-timeline .ui-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+.tinman-timeline .ui-seg > * { flex: 0 0 auto; white-space: nowrap; }
+.tinman-moments { list-style: none; margin: 10px 0 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.tinman-moment { display: flex; gap: 14px; padding: 8px 8px 8px 0; border-top: 1px solid var(--border-light); font-size: 13px; }
+.tinman-moment-at { flex: 0 0 104px; font-variant-numeric: tabular-nums; }
+.tinman-moment-at .tinman-col-sub { font-size: 11.5px; }
+.tinman-moment-list { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.tinman-moment-who .num { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 /* Olympus from the game (pages/tinman-scores.js): days still ahead, the
    clan-vs-clan matchup with the clan's own row marked, the measure toggle. */
 .tinman-chip.is-upcoming { opacity: 0.6; }

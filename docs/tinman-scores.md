@@ -5,6 +5,7 @@ An event's own scores, from the game: Rise of the Ancients per summon, and Trial
 | Event | Built by | Columns |
 |---|---|---|
 | Ancients | [ancients-game.ts](../src/data/ancients-game.ts) | Summons, split from the game's own "Summons left" ([game-protocol.md](game-protocol.md#rise-of-the-ancients-per-summon-v123)); back-to-back summons the reads can't split are one column ("S2–3"). |
+| Ancients, live | [ancients-game.ts](../src/data/ancients-game.ts) | The Tin Man standing now (level, health, stacks, time left, chests, points left) and **Who scored when**: per summon, each read's point gains with his health (a hit is known to within the ~30 s between reads). The card reads itself again every 30 s while he stands. |
 | Olympus | [olympus-game.ts](../src/data/olympus-game.ts) | The five days with their stages (below). |
 | Ragnarok, Dark Omens | [day-event-game.ts](../src/data/day-event-game.ts) | The run's game days. The ranking is cumulative: a day's points are the step at its 17:00 UTC end; the last day keeps every read until the run closes. A one-day run (Seasonal Kingdom Ragnarök, Nov 2026) is one column. |
 

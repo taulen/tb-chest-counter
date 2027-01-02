@@ -30,6 +30,18 @@ export const ANCIENTS_TREASURE_EVENT_TYPE = 1023;
  */
 export const SUMMON_ARTIFACT_IDS = [2, 4] as const;
 
+/** The Tome of Knowledge ("clan points bonus"): its level scales the points the Tin Man gives. */
+export const TOME_ARTIFACT_ID = 1;
+
+/**
+ * The Tin Man's level from his T7 id: three runs of 250, one id per level
+ * (6000–6249, 7000–7249, 8000–8249), the same army and rewards in each.
+ */
+export function tinmanLevel(bossId: number | null | undefined): number | null {
+  if (!bossId || bossId < 6000 || bossId >= 9000 || bossId % 1000 >= 250) return null;
+  return (bossId % 1000) + 1;
+}
+
 /** The run's summons in all according to the Figurine, or null when the header had none. */
 export function figurineSummons(progress: GameEventProgress | null): number | null {
   if (!progress) return null;

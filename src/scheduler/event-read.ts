@@ -4,6 +4,8 @@
  *
  *   - Rise of the Ancients first: its window header (38000) — summons left and
  *     the Enchanted Figurine's summons — so the read is tagged with its summon;
+ *   - with a Tin Man standing, his map object (601, as an epic is read): his
+ *     health and stacks left;
  *   - then the "Clan members" standings (38003);
  *   - a run ranked across its matchup (Sealed in Flame, olympus.ts): the
  *     Ranking tab (24003, rating proxy) too — each member's place and points
@@ -15,12 +17,14 @@
  * opens. Throws when the standings request fails; returns null when the reply
  * holds no standings (nothing stored).
  */
+import { loadBattleData } from '../data/battle-data.js';
+import { epicState, epicTarget, parseEpicRecord } from '../game-protocol/kingdom-epics.js';
 import type { GameClient } from '../game-protocol/client.js';
 import {
-  parseEventProgress, parseEventRanking, parseEventStandings, parseOlympusMembers, parseOmensDamage,
+  parseEventProgress, parseEventRanking, parseEventStandings, parseOlympusMembers, parseOmensDamage, splitCityReply,
   type GameEventEntry, type GameEventProgress, type GameEventStanding,
 } from '../game-protocol/messages.js';
-import { ANCIENTS_EVENT_TYPE, figurineSummons } from '../game-protocol/ancients.js';
+import { ANCIENTS_EVENT_TYPE, TOME_ARTIFACT_ID, figurineSummons } from '../game-protocol/ancients.js';
 import { OLYMPUS_EVENT_TYPE } from '../game-protocol/olympus.js';
 import { DARK_OMENS_EVENT_TYPE } from '../game-protocol/dark-omens.js';
 import { saveEventRead, saveEventRun, saveEventStandings, touchEventRun, type EventRunKey } from '../data/repositories/game-event-repo.js';
@@ -58,6 +62,8 @@ export async function readEventStandings(
 ): Promise<EventReadResult | null> {
   const ref = key.eventType * 1000 + key.run;
   let progress: GameEventProgress | null = null;
+  let standing: GameEventProgress['standing'] = null;
+  let boss: { health: number | null; stacks: number | null } = { health: null, stacks: null };
   if (key.eventType === ANCIENTS_EVENT_TYPE) {
     try {
       const head = await client.eventProgress(key.eventType, key.run);
@@ -68,6 +74,11 @@ export async function readEventStandings(
     }
     // A header from another occurrence (the run rolled over) says nothing about this one.
     if (progress?.occurrence !== null && progress?.occurrence !== undefined && progress.occurrence !== key.occurrence) progress = null;
+    if (progress?.standing && progress.standing.endsAt * 1000 > Date.parse(opts.now)) standing = progress.standing;
+    if (standing) {
+      await opts.pause?.();
+      boss = await readStandingBoss(client, standing.objectId);
+    }
     await opts.pause?.();
   }
 
@@ -108,11 +119,34 @@ export async function readEventStandings(
     summonsUsed: summonsLeft === null ? null : Math.max(figurine ?? 0, summonsLeft) - summonsLeft,
     bossId: progress?.bossId ?? null,
     // Read before the standings: once he is gone, these points are the summon's final ones.
-    bossObject: !progress ? null
-      : progress.standing && progress.standing.endsAt * 1000 > Date.parse(opts.now) ? progress.standing.objectId : 0,
+    bossObject: !progress ? null : standing?.objectId ?? 0,
+    bossHealth: boss.health,
+    bossStacks: boss.stacks,
+    bossEndsAt: standing?.endsAt ?? null,
+    tomeLevel: progress?.artifacts[TOME_ARTIFACT_ID]?.level ?? null,
   });
   saveRawSnapshot(clanId, 'event', ref, opts.gameDate, frame.body, opts.now);
   return { rows: standings.length, moved: saved.moved, changed: saved.changed, summonsLeft, summonsMax: figurine };
+}
+
+/**
+ * The standing Tin Man's health and stacks left, from his map object (601).
+ * Nulls when he can't be read (he died between the two requests, or the game's
+ * files aren't built yet): the standings count all the same.
+ */
+async function readStandingBoss(client: GameClient, objectId: number): Promise<{ health: number | null; stacks: number | null }> {
+  const none = { health: null, stacks: null };
+  try {
+    const found = splitCityReply(await client.cities([objectId])).find((b) => b.cityId === objectId);
+    const rec = found ? parseEpicRecord(found.body) : null;
+    if (!rec) return none;
+    const data = loadBattleData();
+    const target = data ? epicTarget(data, rec.type) : null;
+    const state = data && target ? epicState(rec.army, target, data.units) : null;
+    return { health: state?.health ?? null, stacks: state?.stacksAlive ?? rec.army.filter(([, n]) => n > 0).length };
+  } catch {
+    return none;
+  }
 }
 
 /**

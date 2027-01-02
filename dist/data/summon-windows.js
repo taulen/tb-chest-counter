@@ -9,7 +9,8 @@
  *   - it STARTS when "Summons left" drops between two reads (or, with no
  *     summons-left to go by, when points move after a flat read);
  *   - it ENDS when the Tin Man is gone from the event header (v168: dead, or
- *     his time is up). Reads that don't say (before Jan 2 2027, or a header
+ *     his time is up), or the header has moved on to the next level (each kill
+ *     takes him one up; every read since v123 has it). Reads that don't say (before Jan 2 2027, or a header
  *     the game left out): when points stop moving for FLAT_MS, at the
  *     latest 50 minutes after it started, or when the next summon starts;
  *   - its points per member = their points at its end − at its start (the read
@@ -48,10 +49,15 @@ function splitSummons(reads, opts) {
     // For each read, when points last moved (that read's time; the first read if never).
     const movedAt = [];
     r.forEach((x, i) => movedAt.push(i === 0 || x.changed > 0 ? x.at : movedAt[i - 1]));
-    // A group's points are final by read k: the newest read since its latest
+    // A group's points are final by read k: every summon of it ended in a kill
+    // (his level is up by as many since the read before it). Else the newest read since its latest
     // start that says so has no Tin Man standing. When none says: nothing moved
     // for FLAT_MS since that start, or the longest a summon runs has passed.
     const finalBy = (g, k) => {
+        const before = g.from === null ? null : r[g.from].bossId ?? null;
+        const nowId = r[k].bossId ?? null;
+        if (before !== null && nowId !== null && nowId - before >= g.last - g.first + 1)
+            return true;
         for (let i = k; i >= g.startIdx; i--) {
             const boss = r[i].boss ?? null;
             if (boss === 0)

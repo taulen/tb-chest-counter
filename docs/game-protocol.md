@@ -1761,10 +1761,16 @@ timestamp).
 - **The standing Tin Man** (recorded Jan 2 2027, SK7, summon ended by a kill): the 38000 head is `[occurrence, bossId, summonsLeft,
   endsAt, [objectId], [realm, x, y]]`; the last three are `0, [0], [0,0,0]` with
   none standing — from the second he dies. Each read stores it
-  (`game_event_reads.boss_object`, v168). His health isn't read yet: 601 on that object id gives the army as it stands (field 30,
+  (`game_event_reads.boss_object`, v168). Then 601 on that object id gives the army as it stands (field 30,
   as for an epic), created/ends times 15 min apart, and his type = `bossId`.
   The map stream pushes event 300019 `[[objectId], health %, endsAt, pos]` as
-  he is hit; 0 = dead.
+  he is hit; 0 = dead (not listened to: the 30-second 601 is enough). Each
+  read stores health, stacks, end time and the Tome's level (v169). What he
+  gives is fixed per level (T7): points (item 2083) × (1 + the Tome's bonus) —
+  level 112's 182M × 1.57 = the 285.74M SK7 gained — and, on a kill only, the
+  chests in T7 f27 (487; gifts of Jan 1–2 matched at levels 107–112). The
+  header moves to the next level's id with the kill, so a summon whose level
+  went up is over and splits from the next even with no read between them.
 - **Between scans** ([event-poller.ts](../src/scheduler/event-poller.ts)):
   while a clan's Rise of the Ancients runs, 38000 + 38003 again every ~2 min
   (~30 s while a summon scores, Jan 2 2027), on the game session the clan's last scan signed

@@ -107,6 +107,12 @@ export interface EventRead {
   bossId: number | null;
   /** The standing Tin Man's map object, 0 = none standing, null = not known (v168). */
   bossObject?: number | null;
+  /** Of the standing Tin Man (v169): health left 0–1, stacks left, when his time is up (unix s). */
+  bossHealth?: number | null;
+  bossStacks?: number | null;
+  bossEndsAt?: number | null;
+  /** The Tome of Knowledge's level at the read. */
+  tomeLevel?: number | null;
 }
 
 /** One read of a run's standings (v123), scan or poll. */
@@ -114,24 +120,28 @@ export function saveEventRead(clanId: number, key: EventRunKey, read: EventRead)
   getDb().prepare(
     `INSERT OR REPLACE INTO game_event_reads
        (clan_id, event_type, run, occurrence, read_at, source, members, total_points, changed,
-        summons_left, summons_max, summons_used, boss_id, boss_object)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        summons_left, summons_max, summons_used, boss_id, boss_object,
+        boss_health, boss_stacks, boss_ends_at, tome_level)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     clanId, key.eventType, key.run, key.occurrence, read.readAt, read.source, read.members, read.totalPoints, read.changed,
     read.summonsLeft, read.summonsMax, read.summonsUsed, read.bossId, read.bossObject ?? null,
+    read.bossHealth ?? null, read.bossStacks ?? null, read.bossEndsAt ?? null, read.tomeLevel ?? null,
   );
 }
 
 /** Every read of a run, oldest first. */
 export function listEventReads(clanId: number, key: EventRunKey): EventRead[] {
   return (getDb().prepare(
-    `SELECT read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id, boss_object
+    `SELECT read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id, boss_object,
+            boss_health, boss_stacks, boss_ends_at, tome_level
        FROM game_event_reads
       WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?
       ORDER BY read_at`,
   ).all(clanId, key.eventType, key.run, key.occurrence) as Array<{
     read_at: string; source: string; members: number; total_points: number; changed: number;
     summons_left: number | null; summons_max: number | null; summons_used: number | null; boss_id: number | null; boss_object: number | null;
+    boss_health: number | null; boss_stacks: number | null; boss_ends_at: number | null; tome_level: number | null;
   }>).map((r) => ({
     readAt: r.read_at,
     source: r.source === 'poll' ? 'poll' : 'scan',
@@ -143,6 +153,10 @@ export function listEventReads(clanId: number, key: EventRunKey): EventRead[] {
     summonsUsed: r.summons_used,
     bossId: r.boss_id,
     bossObject: r.boss_object,
+    bossHealth: r.boss_health,
+    bossStacks: r.boss_stacks,
+    bossEndsAt: r.boss_ends_at,
+    tomeLevel: r.tome_level,
   }));
 }
 

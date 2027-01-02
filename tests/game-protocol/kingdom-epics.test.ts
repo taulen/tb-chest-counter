@@ -196,6 +196,10 @@ describe('an epic\'s whole reward (T7 f7[0], f19)', () => {
   });
 
   it('a shared event rating (39 kinds give it) is never an epic\'s points', () => {
+    // The Tin Man (level 112): his points in the reward, his chests in what the kill gives (T7 f27).
+    expect(epicReward({ 8: 5930000000000, 2083: 182000000, 602001: 1780000000000 },
+      { t8: { 6701: [6701, 10], 2083: [2083, 1] }, scoreItems: new Set([2083]) }, givers({ 2083: 1 }), [], { 0: [{ 6701: 487 }, {}] }))
+      .toEqual({ chestItem: 6701, chests: 487, pointsItem: 2083, points: 182000000 });
     expect(epicReward({ 2079: 7 }, { t8, scoreItems }, givers({}, { 185: 39 }), [{ 185: 1050000000000 }]))
       .toEqual({ chestItem: 2079, chests: 7 });
   });

@@ -3621,6 +3621,19 @@ const MIGRATIONS: Migration[] = [
       if (!cols.some((c) => c.name === 'boss_object')) database.exec('ALTER TABLE game_event_reads ADD COLUMN boss_object INTEGER');
     },
   },
+  {
+    // What else each read saw of the standing Tin Man (Jan 2 2027): his health
+    // (0-1) and stacks left from his map object (601), when his time is up
+    // (unix s), and the Tome of Knowledge's level (its bonus scales the points
+    // he gives). NULL = not read. Guarded: runMigrations may replay this.
+    version: 169,
+    run: (database): void => {
+      const cols = new Set((database.prepare('PRAGMA table_info(game_event_reads)').all() as Array<{ name: string }>).map((c) => c.name));
+      for (const [col, type] of [['boss_health', 'REAL'], ['boss_stacks', 'INTEGER'], ['boss_ends_at', 'INTEGER'], ['tome_level', 'INTEGER']]) {
+        if (!cols.has(col)) database.exec(`ALTER TABLE game_event_reads ADD COLUMN ${col} ${type}`);
+      }
+    },
+  },
 ];
 
 /**

@@ -101,6 +101,14 @@ describe('summon windows', () => {
     });
   });
 
+  it('splits summons no read fell between when his level went up with each (SK7, Jan 2 2027)', () => {
+    const l = (m: number, left: number, changed: number, bossId: number): SummonRead => ({ ...at(m, left, changed), bossId });
+    const reads = [l(0, 4, 0, 7110), l(21, 3, 36, 7111), l(44, 2, 36, 7112), l(45, 2, 0, 7112)];
+    expect(shape(reads, T0 + 45 * MIN)).toEqual([[1, 1, 0, 1, false], [2, 2, 1, 3, false]]);
+    // Not killed yet: the second drop can't be told apart.
+    expect(shape([l(0, 4, 0, 7110), l(21, 3, 36, 7110), l(44, 2, 36, 7111)], T0 + 45 * MIN)).toEqual([[1, 2, 0, 2, true]]);
+  });
+
   it('counts summons used before the first read from the run\'s start', () => {
     // First read mid-run: 1 of 2 left and points already in.
     const reads = [at(0, 1, 50, 9000), at(10, 1, 0, 9000), at(20, 0, 30, 15000), at(30, 0, 0, 15000)];

@@ -31,8 +31,8 @@
 import type { Wire } from './codec.js';
 
 export const BATTLE_DATA_FILE = 'battle-data.json';
-/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards; 7: points for every epic — event rewards and own items too). */
-export const BATTLE_DATA_FORMAT = 7;
+/** Bump when the file's shape changes (2: who may lead a target; 3: revival gold; 4: training silver; 5: the Temple; 6: epics' rewards; 7: points for every epic — event rewards and own items too; 8: the Tin Man's chests). */
+export const BATTLE_DATA_FORMAT = 8;
 
 /** The building level line "Troop revival cost is decreased by" (the Temple's), in a level's props. */
 const REVIVAL_PROP = 'building_level.client_info.n0006';
@@ -115,6 +115,10 @@ export interface BattleTarget {
  *              most a quarter of the epic kinds): the Arcanomancer's Omen
  *              Sigils 800M.
  *           Absent only when none fits (one Summer Doom variant).
+ *
+ * The Tin Man's chests are in T7 f27 `{0: [{item: amount}]}` instead (only his
+ * 750 rows use it): given to the clan when he dies, none before. Checked on
+ * SK7's gifts, Jan 1-2 2027: levels 107-112 gave 400, 416, 433 + 450, 468, 487.
  */
 export interface EpicReward {
   chestItem?: number;
@@ -176,6 +180,8 @@ export function epicReward(
   input: EpicRewardInput,
   givers: EpicGivers,
   events: Array<Record<string, Wire>> = [],
+  /** T7 f27: what the clan gets for the kill (the Tin Man). */
+  killReward?: Wire,
 ): EpicReward | undefined {
   if (!reward || typeof reward !== 'object' || Array.isArray(reward)) return undefined;
   const out: EpicReward = {};
@@ -195,6 +201,15 @@ export function epicReward(
       scored.push([item, amount]);
     } else if (kindOf(k) === ITEM_KIND_PLAIN && (givers.reward.get(item) ?? 0) <= givers.kinds / 4) {
       own.push([item, amount]);
+    }
+  }
+  if (out.chestItem === undefined) {
+    for (const r of eventRewards(killReward)) {
+      for (const [k, v] of Object.entries(r)) {
+        if (out.chestItem !== undefined || kindOf(k) !== ITEM_KIND_CHEST || !(num(v) > 0)) continue;
+        out.chestItem = Number(k);
+        out.chests = num(v);
+      }
     }
   }
   const byFewestGivers = (m: ReadonlyMap<number, number>) => (a: [number, number], b: [number, number]) =>
@@ -394,7 +409,7 @@ export function buildBattleData(
   }
 
   // Monster targets: one per name, level and army, of the family's live class (below).
-  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string; reward?: Wire; events: Array<Record<string, Wire>> };
+  type Cand = { id: number; name: string; level: number; cls: number; hero: boolean; captains: number; army: Array<[number, number]>; key: string; reward?: Wire; events: Array<Record<string, Wire>>; killReward?: Wire };
   const groups = new Map<string, Cand[]>();
   const citadelNames = new Set<string>();
   // Per item, the epic kinds (names) that give it — in their reward and in
@@ -433,7 +448,7 @@ export function buildBattleData(
       for (const r of events) for (const k of Object.keys(r)) count(eventGivers, Number(k), name);
     }
     // Who may lead is part of a target's identity: one version can be the Hero's, another a captain's.
-    groups.get(g)!.push({ id, name, level, cls, hero, captains, army, reward, events, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
+    groups.get(g)!.push({ id, name, level, cls, hero, captains, army, reward, events, killReward: EPIC_CLASSES.has(cls) ? row[27] : undefined, key: JSON.stringify([hero, captains, [...army].sort((a, b) => a[0] - b[0])]) });
   }
   const sizes = (m: Map<number, Set<string>>) => new Map([...m].map(([item, kinds]) => [item, kinds.size]));
   const givers: EpicGivers = { reward: sizes(rewardGivers), events: sizes(eventGivers), kinds: epicKinds.size };
@@ -477,7 +492,7 @@ export function buildBattleData(
       }
       // An epic's versions share their army and their amounts (Hellforge's
       // chest item differs between versions, never its count): the first one's.
-      const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers, c.events) : undefined;
+      const reward = epics && c.reward !== undefined ? epicReward(c.reward, epics, givers, c.events, c.killReward) : undefined;
       byArmy.set(c.key, { ids: [c.id], name: c.name, level: c.level, cls: c.cls, hero: c.hero, captains: c.captains, army: c.army, ...(reward ? { reward } : {}) });
     }
     for (const t of byArmy.values()) {

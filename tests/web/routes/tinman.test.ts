@@ -227,7 +227,13 @@ describe('/api/tinman', () => {
         // The run is still on (it ends at 17:00); both summons are over.
         summonsLeft: 0, summonsMax: 2, summonsUsed: 2, reads: 5, live: true,
         columns: [{ first: 1, last: 1, live: false }, { first: 2, last: 2, live: false }],
+        boss: null,
       });
+      // Who scored when: each read's gains, best first.
+      expect(get.body.game.columns[0].timeline).toMatchObject([
+        { at: '2026-10-23T18:10:00.000Z', since: '2026-10-23T18:00:00.000Z', scored: [{ memberId: frost, name: 'Frostbite', points: 400 }, { memberId: null, points: 100 }] },
+      ]);
+      expect(get.body.game.columns[1].timeline).toMatchObject([{ at: '2026-10-23T19:00:00.000Z', scored: [{ memberId: frost, points: 600 }] }]);
       expect(get.body.players[0]).toMatchObject({ memberId: frost, name: 'Frostbite', perSummon: { 1: 400, 2: 600 }, total: 1000, played: 2, rank: 1 });
       expect(get.body.players[1]).toMatchObject({ memberId: null, perSummon: { 1: 100, 2: 0 }, total: 100, played: 1 });
     });
@@ -238,7 +244,7 @@ describe('/api/tinman', () => {
       read('2026-10-23T18:20:00.000Z', 0, { 100: 900 }); // summon 2 began while 1 was still scoring
       read('2026-10-23T18:30:00.000Z', 0, { 100: 900 });
       const get = await send('get', `/api/tinman?date=${DATE}`, 'user1');
-      expect(get.body.game.columns).toEqual([{ first: 1, last: 2, live: false }]);
+      expect(get.body.game.columns).toMatchObject([{ first: 1, last: 2, live: false }]);
       expect(get.body.players[0].perSummon).toEqual({ 1: 900 });
     });
 

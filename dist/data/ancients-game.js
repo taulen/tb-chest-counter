@@ -3,6 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.toSummonReads = toSummonReads;
 exports.tinmanDayOfRun = tinmanDayOfRun;
 exports.ancientsRunForDay = ancientsRunForDay;
+exports.summonOutcome = summonOutcome;
+exports.standingTinman = standingTinman;
 exports.buildGameTinman = buildGameTinman;
 /**
  * The Tin Man per-summon table built from the game (Events → Ancients): the
@@ -16,13 +18,15 @@ exports.buildGameTinman = buildGameTinman;
  */
 const game_day_js_1 = require("../utils/game-day.js");
 const ancients_js_1 = require("../game-protocol/ancients.js");
+const kingdom_epics_js_1 = require("../game-protocol/kingdom-epics.js");
+const battle_data_js_1 = require("./battle-data.js");
 const game_event_repo_js_1 = require("./repositories/game-event-repo.js");
 const summon_windows_js_1 = require("./summon-windows.js");
 const game_player_names_js_1 = require("./game-player-names.js");
 /** The read rows a split works on. */
 function toSummonReads(reads) {
     return reads.map((r) => ({
-        at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null,
+        at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null, bossId: r.bossId,
     }));
 }
 /** A game run's Tinman day: the game day holding its last moment, as the site keys its runs (api.ts `tinmanDate`). */
@@ -38,6 +42,44 @@ function ancientsRunForDay(clanId, date, rolloverUtcHour) {
     return (0, game_event_repo_js_1.listRunsOfType)(clanId, ancients_js_1.ANCIENTS_EVENT_TYPE).find((r) => tinmanDayOfRun(r, rolloverUtcHour) === date) ?? null;
 }
 const iso = (sec) => (sec === null ? null : new Date(sec * 1000).toISOString());
+/**
+ * What a summon was: the header names the Ancient next in line before it, and
+ * the next level's once he is dead — so the step between the read before the
+ * summon and its last read is its kills.
+ */
+function summonOutcome(g, reads, data) {
+    const start = g.from === null ? null : reads[g.from].bossId;
+    const level = (0, ancients_js_1.tinmanLevel)(start);
+    const end = reads[g.to].bossId;
+    if (start === null || level === null || end === null)
+        return { level, kills: null, chests: null };
+    const kills = end - start;
+    if (kills < 0 || kills > g.last - g.first + 1)
+        return { level, kills: null, chests: null };
+    let chests = 0;
+    for (let id = start; id < end && chests !== null; id++) {
+        const n = data ? (0, kingdom_epics_js_1.epicTarget)(data, id)?.reward?.chests : undefined;
+        chests = n === undefined ? null : chests + n;
+    }
+    return { level, kills, chests };
+}
+/** The Tin Man standing at the newest read, while his time lasts. */
+function standingTinman(reads, data, nowMs) {
+    const r = reads[reads.length - 1];
+    if (!r?.bossObject || !r.bossEndsAt || r.bossEndsAt * 1000 <= nowMs)
+        return null;
+    const target = data && r.bossId ? (0, kingdom_epics_js_1.epicTarget)(data, r.bossId) : null;
+    return {
+        level: (0, ancients_js_1.tinmanLevel)(r.bossId),
+        health: r.bossHealth ?? null,
+        stacks: r.bossStacks ?? null,
+        stacksTotal: target?.army.length ?? null,
+        endsAt: new Date(r.bossEndsAt * 1000).toISOString(),
+        chests: target?.reward?.chests ?? null,
+        points: target?.reward?.points ?? null,
+        tomeLevel: r.tomeLevel ?? null,
+    };
+}
 function buildGameTinman(clanId, run, nowMs = Date.now()) {
     const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
     const standings = (0, game_event_repo_js_1.getEventStandings)(clanId, key);
@@ -50,6 +92,8 @@ function buildGameTinman(clanId, run, nowMs = Date.now()) {
     const history = (0, game_event_repo_js_1.listStandingHistory)(clanId, key);
     const readTimes = reads.map((r) => r.readAt);
     const names = (0, game_player_names_js_1.gamePlayerNames)(clanId, standings.map((s) => s.playerId));
+    /** Points scored by read time: what each read found new. */
+    const scoredAt = new Map();
     const players = standings.map((s) => {
         const h = history.get(s.playerId) ?? [];
         const pointsAt = (i) => {
@@ -71,12 +115,36 @@ function buildGameTinman(clanId, run, nowMs = Date.now()) {
         });
         const n = names.get(s.playerId);
         const name = n?.name || `#${s.playerId}`;
+        let before = 0;
+        for (const x of h) {
+            if (x.points > before)
+                scoredAt.set(x.at, [...(scoredAt.get(x.at) ?? []), { memberId: n?.memberId ?? null, name, points: x.points - before }]);
+            before = x.points;
+        }
         return {
             memberId: n?.memberId ?? null, name, rawName: name, matchKind: 'game',
             cumulative: {}, perSummon, total: s.points, played, rank: s.rank,
         };
     });
     players.sort((a, b) => b.total - a.total || a.rank - b.rank || a.name.localeCompare(b.name));
+    const data = (0, battle_data_js_1.loadBattleData)();
+    const columns = split.groups.map((g) => {
+        const outcome = summonOutcome(g, reads, data);
+        const timeline = [];
+        let health = null;
+        for (let i = g.from === null ? 0 : g.from + 1; i <= g.to; i++) {
+            const r = reads[i];
+            const scored = (scoredAt.get(r.readAt) ?? []).sort((a, b) => b.points - a.points);
+            // Gone after a read that saw him: killed, when the level went up (his time may also have run out).
+            const now = r.bossObject === 0 && outcome.kills && r.bossId !== reads[i - 1]?.bossId ? 0 : r.bossHealth ?? null;
+            if (!scored.length && (now === null || now === health))
+                continue;
+            timeline.push({ at: r.readAt, since: reads[i - 1]?.readAt ?? null, health: now, stacks: now === 0 ? 0 : r.bossStacks ?? null, scored });
+            if (now !== null)
+                health = now;
+        }
+        return { first: g.first, last: g.last, live: g.live, ...outcome, timeline };
+    });
     const newest = reads.length ? reads[reads.length - 1].readAt
         : standings.reduce((m, s) => (s.updatedAt > m ? s.updatedAt : m), standings[0].updatedAt);
     return {
@@ -89,7 +157,8 @@ function buildGameTinman(clanId, run, nowMs = Date.now()) {
         summonsLeft: split.left,
         summonsMax: split.max,
         summonsUsed: split.used,
-        columns: split.groups.map((g) => ({ first: g.first, last: g.last, live: g.live })),
+        columns,
+        boss: live ? standingTinman(reads, data, nowMs) : null,
         players,
     };
 }

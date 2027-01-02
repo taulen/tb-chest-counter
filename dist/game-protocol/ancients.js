@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SUMMON_ARTIFACT_IDS = exports.ANCIENTS_TREASURE_EVENT_TYPE = exports.ANCIENTS_EVENT_TYPE = void 0;
+exports.TOME_ARTIFACT_ID = exports.SUMMON_ARTIFACT_IDS = exports.ANCIENTS_TREASURE_EVENT_TYPE = exports.ANCIENTS_EVENT_TYPE = void 0;
+exports.tinmanLevel = tinmanLevel;
 exports.figurineSummons = figurineSummons;
 exports.ANCIENTS_EVENT_TYPE = 1024;
 /**
@@ -23,6 +24,17 @@ exports.ANCIENTS_TREASURE_EVENT_TYPE = 1023;
  * planner's costs: a 3rd summon only from 10,200 points.
  */
 exports.SUMMON_ARTIFACT_IDS = [2, 4];
+/** The Tome of Knowledge ("clan points bonus"): its level scales the points the Tin Man gives. */
+exports.TOME_ARTIFACT_ID = 1;
+/**
+ * The Tin Man's level from his T7 id: three runs of 250, one id per level
+ * (6000–6249, 7000–7249, 8000–8249), the same army and rewards in each.
+ */
+function tinmanLevel(bossId) {
+    if (!bossId || bossId < 6000 || bossId >= 9000 || bossId % 1000 >= 250)
+        return null;
+    return (bossId % 1000) + 1;
+}
 /** The run's summons in all according to the Figurine, or null when the header had none. */
 function figurineSummons(progress) {
     if (!progress)

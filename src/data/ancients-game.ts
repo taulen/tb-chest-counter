@@ -9,18 +9,21 @@
  * row at or before that read. Total and rank are the game's own.
  */
 import { gameDateFor } from '../utils/game-day.js';
-import { ANCIENTS_EVENT_TYPE } from '../game-protocol/ancients.js';
+import { ANCIENTS_EVENT_TYPE, tinmanLevel } from '../game-protocol/ancients.js';
+import type { BattleData } from '../game-protocol/battle-data.js';
+import { epicTarget } from '../game-protocol/kingdom-epics.js';
+import { loadBattleData } from './battle-data.js';
 import {
   getEventStandings, listEventReads, listRunsOfType, listStandingHistory,
   type EventRead, type EventRunKey, type StoredEventRun,
 } from './repositories/game-event-repo.js';
-import { pointsPerGroup, splitSummons, type SummonRead } from './summon-windows.js';
+import { pointsPerGroup, splitSummons, type SummonGroup, type SummonRead } from './summon-windows.js';
 import { gamePlayerNames } from './game-player-names.js';
 
 /** The read rows a split works on. */
 export function toSummonReads(reads: readonly EventRead[]): SummonRead[] {
   return reads.map((r) => ({
-    at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null,
+    at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null, bossId: r.bossId,
   }));
 }
 
@@ -42,6 +45,40 @@ export interface GameSummonColumn {
   last: number;
   /** Still scoring (or about to): the newest read can't call it over yet. */
   live: boolean;
+  /** The Tin Man's level (the first summon's, for a group); null when no read before the summon says. */
+  level: number | null;
+  /** How many of its summons ended in a kill — he goes up a level with each; null when unknown. */
+  kills: number | null;
+  /** The chests those kills gave the clan, from the game's files. */
+  chests: number | null;
+  /** Who scored when: every read of the summon in which his health or anyone's points moved, oldest first. */
+  timeline: SummonMoment[];
+}
+
+/** What one read found new: each player's points since the read before. */
+export interface SummonMoment {
+  at: string;
+  /** The read before: the points were scored between the two. */
+  since: string | null;
+  /** 0–1 and stacks as read then; null when not read, 0 once he is gone by a kill. */
+  health: number | null;
+  stacks: number | null;
+  scored: Array<{ memberId: number | null; name: string; points: number }>;
+}
+
+/** The Tin Man standing now, as last read. */
+export interface StandingTinman {
+  level: number | null;
+  health: number | null;
+  stacks: number | null;
+  stacksTotal: number | null;
+  /** ISO. */
+  endsAt: string;
+  /** What the clan gets for killing him. */
+  chests: number | null;
+  /** His points at the Tome's first level, and the Tome's level (its bonus scales them). */
+  points: number | null;
+  tomeLevel: number | null;
 }
 
 export interface GameTinmanPlayer {
@@ -72,10 +109,51 @@ export interface GameTinman {
   summonsMax: number | null;
   summonsUsed: number;
   columns: GameSummonColumn[];
+  /** The Tin Man standing now, or null. */
+  boss: StandingTinman | null;
   players: GameTinmanPlayer[];
 }
 
 const iso = (sec: number | null): string | null => (sec === null ? null : new Date(sec * 1000).toISOString());
+
+/**
+ * What a summon was: the header names the Ancient next in line before it, and
+ * the next level's once he is dead — so the step between the read before the
+ * summon and its last read is its kills.
+ */
+export function summonOutcome(
+  g: Pick<SummonGroup, 'first' | 'last' | 'from' | 'to'>, reads: readonly EventRead[], data: BattleData | null,
+): Pick<GameSummonColumn, 'level' | 'kills' | 'chests'> {
+  const start = g.from === null ? null : reads[g.from].bossId;
+  const level = tinmanLevel(start);
+  const end = reads[g.to].bossId;
+  if (start === null || level === null || end === null) return { level, kills: null, chests: null };
+  const kills = end - start;
+  if (kills < 0 || kills > g.last - g.first + 1) return { level, kills: null, chests: null };
+  let chests: number | null = 0;
+  for (let id = start; id < end && chests !== null; id++) {
+    const n: number | undefined = data ? epicTarget(data, id)?.reward?.chests : undefined;
+    chests = n === undefined ? null : chests + n;
+  }
+  return { level, kills, chests };
+}
+
+/** The Tin Man standing at the newest read, while his time lasts. */
+export function standingTinman(reads: readonly EventRead[], data: BattleData | null, nowMs: number): StandingTinman | null {
+  const r = reads[reads.length - 1];
+  if (!r?.bossObject || !r.bossEndsAt || r.bossEndsAt * 1000 <= nowMs) return null;
+  const target = data && r.bossId ? epicTarget(data, r.bossId) : null;
+  return {
+    level: tinmanLevel(r.bossId),
+    health: r.bossHealth ?? null,
+    stacks: r.bossStacks ?? null,
+    stacksTotal: target?.army.length ?? null,
+    endsAt: new Date(r.bossEndsAt * 1000).toISOString(),
+    chests: target?.reward?.chests ?? null,
+    points: target?.reward?.points ?? null,
+    tomeLevel: r.tomeLevel ?? null,
+  };
+}
 
 export function buildGameTinman(clanId: number, run: StoredEventRun, nowMs = Date.now()): GameTinman | null {
   const key: EventRunKey = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
@@ -89,6 +167,8 @@ export function buildGameTinman(clanId: number, run: StoredEventRun, nowMs = Dat
   const readTimes = reads.map((r) => r.readAt);
   const names = gamePlayerNames(clanId, standings.map((s) => s.playerId));
 
+  /** Points scored by read time: what each read found new. */
+  const scoredAt = new Map<string, SummonMoment['scored']>();
   const players: GameTinmanPlayer[] = standings.map((s) => {
     const h = history.get(s.playerId) ?? [];
     const pointsAt = (i: number): number => {
@@ -108,12 +188,34 @@ export function buildGameTinman(clanId: number, run: StoredEventRun, nowMs = Dat
     });
     const n = names.get(s.playerId);
     const name = n?.name || `#${s.playerId}`;
+    let before = 0;
+    for (const x of h) {
+      if (x.points > before) scoredAt.set(x.at, [...(scoredAt.get(x.at) ?? []), { memberId: n?.memberId ?? null, name, points: x.points - before }]);
+      before = x.points;
+    }
     return {
       memberId: n?.memberId ?? null, name, rawName: name, matchKind: 'game' as const,
       cumulative: {}, perSummon, total: s.points, played, rank: s.rank,
     };
   });
   players.sort((a, b) => b.total - a.total || a.rank - b.rank || a.name.localeCompare(b.name));
+
+  const data = loadBattleData();
+  const columns = split.groups.map((g): GameSummonColumn => {
+    const outcome = summonOutcome(g, reads, data);
+    const timeline: SummonMoment[] = [];
+    let health: number | null = null;
+    for (let i = g.from === null ? 0 : g.from + 1; i <= g.to; i++) {
+      const r = reads[i];
+      const scored = (scoredAt.get(r.readAt) ?? []).sort((a, b) => b.points - a.points);
+      // Gone after a read that saw him: killed, when the level went up (his time may also have run out).
+      const now: number | null = r.bossObject === 0 && outcome.kills && r.bossId !== reads[i - 1]?.bossId ? 0 : r.bossHealth ?? null;
+      if (!scored.length && (now === null || now === health)) continue;
+      timeline.push({ at: r.readAt, since: reads[i - 1]?.readAt ?? null, health: now, stacks: now === 0 ? 0 : r.bossStacks ?? null, scored });
+      if (now !== null) health = now;
+    }
+    return { first: g.first, last: g.last, live: g.live, ...outcome, timeline };
+  });
 
   const newest = reads.length ? reads[reads.length - 1].readAt
     : standings.reduce((m, s) => (s.updatedAt > m ? s.updatedAt : m), standings[0].updatedAt);
@@ -127,7 +229,8 @@ export function buildGameTinman(clanId: number, run: StoredEventRun, nowMs = Dat
     summonsLeft: split.left,
     summonsMax: split.max,
     summonsUsed: split.used,
-    columns: split.groups.map((g) => ({ first: g.first, last: g.last, live: g.live })),
+    columns,
+    boss: live ? standingTinman(reads, data, nowMs) : null,
     players,
   };
 }

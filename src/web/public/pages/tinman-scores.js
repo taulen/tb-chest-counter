@@ -23,13 +23,13 @@
 
 import { api, apiPut, apiDelete } from '../lib/api.js';
 import { eventPersonHtml } from '../lib/event-people.js';
-import { esc, memberLink, notify, confirmDialog, formatDate, formatRelativeTime } from '../lib/ui.js';
+import { esc, memberLink, notify, confirmDialog, formatCountdown, formatDate, formatRelativeTime } from '../lib/ui.js';
 import { sortableThHtml } from '../lib/sort-headers.js';
 import { getCurrentUser, youRowClass } from '../lib/state.js';
-import { formatCompact } from '../lib/ancient-planner.js';
+import { formatCompact, TOME_BONUS_PCT } from '../lib/ancient-planner.js';
 import { t, tn, tGame, playerName } from '../lib/i18n.js';
 import { goalStatusClassFor, goalRowClassFor, goalCellContentHtml, goalCellTitle } from '../lib/leaderboard-render.js';
-import { segHtml } from '../lib/ui-kit.js';
+import { foldHtml, segHtml } from '../lib/ui-kit.js';
 
 const PAGE_SIZE = 25;
 
@@ -134,6 +134,13 @@ let idleEl = null;
 let idleOpen = false;
 /** Told the run's participants and points on every paint (the page's tiles). */
 let onSummary = null;
+/** The summon whose hits the "Who scored when" fold shows (its first number); null = the newest. */
+let timelineOf = null;
+let timelineOpen = false;
+/** While the run is on, the card reads itself again: soon with a Tin Man standing, else now and then. */
+const LIVE_REFRESH_MS = 30_000;
+const RUN_REFRESH_MS = 2 * 60_000;
+let refreshTimer = null;
 
 /** Olympus from the game with both measures: the one shown. */
 function stageMeasure() {
@@ -200,6 +207,7 @@ export async function mountTinmanScores(el, opts) {
   }
   if (opts.date !== requested) {
     requested = opts.date;
+    timelineOf = null;
     page = 1;
   }
   if (requested === 'all') {
@@ -246,6 +254,23 @@ export async function prefetchTinmanScores(event, date) {
   const mine = { event: ev, date, promise: fetchRun(ev, date) };
   prefetched = mine;
   return hasRounds(await mine.promise);
+}
+
+/** Read a running Ancients run again and repaint, unless the card is gone, hidden or being typed in. */
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (eventKey !== 'ancients' || !data?.game?.live) return;
+  refreshTimer = setTimeout(async () => {
+    const el = mountEl;
+    const want = requested;
+    if (!el?.isConnected) return;
+    if (document.hidden || targetsOpen) { scheduleRefresh(); return; }
+    const res = await fetchRun('ancients', want).catch(() => null);
+    if (el !== mountEl || !el.isConnected || want !== requested || eventKey !== 'ancients') return;
+    if (!res || targetsOpen) { scheduleRefresh(); return; } // keep what is shown
+    data = res;
+    paint();
+  }, data.game.boss ? LIVE_REFRESH_MS : RUN_REFRESH_MS);
 }
 
 async function load() {
@@ -404,6 +429,7 @@ function sortedPlayers(cols) {
 
 function paint() {
   if (!mountEl) return;
+  scheduleRefresh();
   if (!data) {
     mountEl.innerHTML = cardHtml(`<p class="muted-copy tinman-note">${L.loadError()}</p>`, '');
     return;
@@ -422,6 +448,8 @@ function paint() {
       : t('{date} isn\'t a Tinman day on the usual 6-day cadence.', { date: esc(data.date) })}</p>` : ''}
     ${targetsOpen && admin && L.hasTargets ? targetsPanelHtml({ id: 'tinmanTargets', targets: data.targets, text: targetsText, result: targetsResult }) : ''}
     ${data.game ? gameStripHtml() : summonsStripHtml()}
+    ${bossHtml(data.game?.boss)}
+    ${timelineHtml()}
     ${L.hasTargets ? targetsStripHtml(data.targets, admin, targetNote()) : ''}
     ${data.players.length || chestOnlyRows().length ? tableHtml(cols) : `<p class="muted-copy tinman-note">${L.empty()}</p>`}`;
   mountEl.innerHTML = cardHtml(body, actions);
@@ -604,6 +632,72 @@ function gameStripHtml() {
     ? t('This run was read before summons were tracked — totals only.')
     : !(g.columns || []).length ? t('No summons yet this run.') : '';
   return `<div class="tinman-chips tinman-game-strip">${parts.join('')}</div>${note ? `<p class="muted-copy tinman-note">${note}</p>` : ''}`;
+}
+
+/** A share of his health: whole percent, "<1%" for a sliver. */
+function healthPct(h) {
+  return h > 0 && h < 0.005 ? '<1%' : `${Math.round(h * 100)}%`;
+}
+
+/** The Tin Man standing now: level, health, stacks, time left and what killing him gives. */
+function bossHtml(b) {
+  if (!b) return '';
+  const tome = b.tomeLevel ? TOME_BONUS_PCT[b.tomeLevel - 1] ?? 0 : 0;
+  const pool = b.points ? b.points * (1 + tome / 100) : null;
+  const left = Date.parse(b.endsAt) - Date.now();
+  const facts = [
+    b.stacks !== null && b.stacksTotal ? t('{left} of {total} stacks left', { left: b.stacks, total: b.stacksTotal }) : '',
+    left > 0 ? t('Leaves in {time}', { time: formatCountdown(left) }) : '',
+    b.chests !== null ? tn(b.chests, '{n} chest for the clan when he dies', '{n} chests for the clan when he dies', { n: b.chests.toLocaleString() }) : '',
+    pool && b.health !== null ? t('{left} of {total} points left to score', { left: formatCompact(pool * b.health), total: formatCompact(pool) }) : '',
+  ].filter(Boolean);
+  const bar = b.health === null ? '' : `<div class="ui-bar tinman-boss-bar" role="img" aria-label="${esc(t('{pct} of its health left', { pct: healthPct(b.health) }))}"><div class="ui-bar-fill" style="--w:${(b.health * 100).toFixed(2)}%"></div></div>`;
+  return `<div class="tinman-boss">
+      <div class="tinman-boss-top"><strong>${esc(tGame('Tin Man'))}${b.level ? ` · ${esc(t('Level {level}', { level: b.level }))}` : ''}</strong><strong>${b.health === null ? esc(t('Health not read yet')) : esc(healthPct(b.health))}</strong></div>
+      ${bar}
+      <div class="tinman-boss-facts">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</div>
+    </div>`;
+}
+
+function clock(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+
+/** "Who scored when": one summon's reads, newest first — his health and who gained points since the read before. */
+function timelineHtml() {
+  const cols = (data?.game?.columns || []).filter((c) => (c.timeline || []).length);
+  if (!cols.length) return '';
+  const col = cols.find((c) => c.first === timelineOf) || cols[cols.length - 1];
+  const label = (c) => (c.last > c.first ? t('S{first}–{last}', { first: c.first, last: c.last }) : L.short(c.first));
+  const pick = cols.length > 1
+    ? segHtml({ label: t('Summon'), items: cols.map((c) => ({ value: String(c.first), label: label(c) })), current: String(col.first), attr: 'tinman-timeline' })
+    : '';
+  const outcome = col.live ? t('Summon in progress')
+    : col.kills === null ? ''
+    : col.kills === 0 ? t('Not killed — no chests')
+    : col.kills > 1 ? tn(col.kills, '{n} kill', '{n} kills', { n: col.kills }) : t('Killed');
+  const head = [
+    col.level ? t('Level {level}', { level: col.level }) : '',
+    outcome,
+    col.kills && col.chests ? tn(col.chests, '{n} chest', '{n} chests', { n: col.chests.toLocaleString() }) : '',
+  ].filter(Boolean).join(' · ');
+  const rows = [...col.timeline].reverse().map((m) => {
+    const who = m.scored.map((p) => `<span class="tinman-moment-who">${p.memberId ? memberLink(p.memberId, p.name) : esc(playerName(p.name))} <span class="num">+${formatCompact(p.points)}</span></span>`).join('');
+    const state = m.health === 0 ? t('Killed')
+      : m.health === null ? ''
+      : m.stacks ? `${healthPct(m.health)} · ${tn(m.stacks, '{n} stack', '{n} stacks', { n: m.stacks })}` : healthPct(m.health);
+    const title = m.since ? t('Scored between {from} and {to}', { from: clock(m.since), to: clock(m.at) }) : '';
+    return `<li class="tinman-moment"><span class="tinman-moment-at" title="${esc(title)}">${esc(clock(m.at))}<span class="tinman-col-sub">${esc(state)}</span></span><span class="tinman-moment-list">${who || `<span class="events-zero">—</span>`}</span></li>`;
+  }).join('');
+  return `<div class="tinman-timeline">${foldHtml({
+    key: 'tinman-timeline',
+    title: esc(t('Who scored when')),
+    open: timelineOpen,
+    inset: true,
+    body: `${pick}${head ? `<p class="muted-copy">${esc(head)}</p>` : ''}
+      <p class="muted-copy">${esc(t('Read about every 30 seconds while he stands: each line is who gained points since the read before it. Your local time.'))}</p>
+      <ul class="tinman-moments">${rows}</ul>`,
+  })}</div>`;
 }
 
 /**
@@ -870,6 +964,13 @@ function wire() {
     btn.addEventListener('click', () => {
       page += btn.dataset.tinmanPage === 'next' ? 1 : -1;
       if (page < 1) page = 1;
+      paint();
+    });
+  });
+  el.querySelector('.tinman-timeline details')?.addEventListener('toggle', (e) => { timelineOpen = e.target.open; });
+  el.querySelectorAll('[data-tinman-timeline]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      timelineOf = Number(btn.dataset.tinmanTimeline);
       paint();
     });
   });

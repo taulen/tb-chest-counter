@@ -787,7 +787,7 @@
   {
     "type": "table",
     "name": "game_event_reads",
-    "sql": "CREATE TABLE game_event_reads ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, read_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'scan', members INTEGER NOT NULL, total_points INTEGER NOT NULL, changed INTEGER NOT NULL, summons_left INTEGER, summons_max INTEGER, summons_used INTEGER, boss_id INTEGER, boss_object INTEGER, PRIMARY KEY (clan_id, event_type, run, occurrence, read_at) )"
+    "sql": "CREATE TABLE game_event_reads ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, read_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'scan', members INTEGER NOT NULL, total_points INTEGER NOT NULL, changed INTEGER NOT NULL, summons_left INTEGER, summons_max INTEGER, summons_used INTEGER, boss_id INTEGER, boss_object INTEGER, boss_health REAL, boss_stacks INTEGER, boss_ends_at INTEGER, tome_level INTEGER, PRIMARY KEY (clan_id, event_type, run, occurrence, read_at) )"
   },
   {
     "type": "table",
