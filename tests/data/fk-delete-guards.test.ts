@@ -114,6 +114,7 @@ const EXPECTED_CHILDREN: Record<string, string[]> = {
     'dragon_coin_return_settings.clan_id',
     'dragon_coin_returns.clan_id',
     // Game protocol capture (v102, v103).
+    'game_boss_reads.clan_id',
     'game_capture_runs.clan_id',
     'game_city_snapshots.clan_id',
     'game_city_status_history.clan_id',
@@ -516,6 +517,9 @@ function seedEverything(): { clanId: number; userId: number; memberId: number } 
   ).run(clanId, now);
   db.prepare(
     `INSERT INTO game_event_reads (clan_id, event_type, run, occurrence, read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id) VALUES (?, 1024, 1, 242, ?, 'poll', 99, 52586600, 1, 1, 2, 1, 6130)`,
+  ).run(clanId, now);
+  db.prepare(
+    `INSERT INTO game_boss_reads (clan_id, event_type, run, occurrence, read_at, boss_id, object_id, health, stacks, ends_at) VALUES (?, 1024, 1, 242, ?, 6130, 77, 0.5, 4, 1797699660)`,
   ).run(clanId, now);
   db.prepare(
     `INSERT INTO game_event_result_reads (clan_id, event_type, run, occurrence, entry_id, entry_at, players, read_at) VALUES (?, 1007, 19, 99, 'a2b64e53-b2f1-4ee9-8011-2a8efcf665ee', 1797699660, 1, ?)`,

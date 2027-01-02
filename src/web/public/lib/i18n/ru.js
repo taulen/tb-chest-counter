@@ -3488,6 +3488,7 @@ export const ui = {
   "{left} of {total} points left to score": "осталось очков: {left} из {total}",
   "Level {level}": "Уровень {level}",
   "Health not read yet": "Здоровье ещё не прочитано",
+  "Health is read on the map. Points come with the next scan: the scanner account is signed in somewhere else.": "Здоровье считывается с карты. Очки появятся при следующем сканировании: в аккаунт сканера вошли в другом месте.",
   "S{first}–{last}": "П{first}–{last}",
   "Summon": "Призыв",
   "Not killed — no chests": "Не убит — без сундуков",

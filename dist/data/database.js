@@ -3616,6 +3616,29 @@ const MIGRATIONS = [
             }
         },
     },
+    {
+        // The Tin Man read on the map alone (Jan 2 2027), while a sign-in elsewhere
+        // has ended the session's event reads (scheduler/tinman-map.ts). Apart from
+        // game_event_reads on purpose: these carry no points, so they must never
+        // split a run into summons. boss_id and object_id as the event header has
+        // them: the Ancient standing or next in line; 0 = none standing.
+        version: 170,
+        sql: `
+      CREATE TABLE IF NOT EXISTS game_boss_reads (
+        clan_id INTEGER NOT NULL REFERENCES clans(id),
+        event_type INTEGER NOT NULL,
+        run INTEGER NOT NULL,
+        occurrence INTEGER NOT NULL,
+        read_at TEXT NOT NULL,
+        boss_id INTEGER NOT NULL,
+        object_id INTEGER NOT NULL,
+        health REAL,
+        stacks INTEGER,
+        ends_at INTEGER,
+        PRIMARY KEY (clan_id, event_type, run, occurrence, read_at)
+      );
+    `,
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

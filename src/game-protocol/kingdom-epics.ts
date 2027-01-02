@@ -84,6 +84,8 @@ export interface EpicRecord {
   /** Unix seconds. */
   createdAt: number | null;
   expiresAt: number | null;
+  /** The clan it was summoned by (a Tin Man's; field 28), null for the kingdom's own. */
+  clanId: number | null;
   /** [unitId, count] as it stands. */
   army: Array<[number, number]>;
 }
@@ -121,6 +123,7 @@ export function parseEpicRecord(body: Wire): EpicRecord | null {
     objectId, type, realm, x, y,
     createdAt: num(head[3]) || null,
     expiresAt: num(head[4]) || null,
+    clanId: num(arr(rec[28])[0]) || null,
     army: stacks,
   };
 }

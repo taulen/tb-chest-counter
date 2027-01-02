@@ -39,6 +39,21 @@ describe('summonOutcome', () => {
   });
 });
 
+describe('a kill only the map has seen', () => {
+  const one = { first: 6, last: 6, from: 0, to: 1 };
+  it('counts for its own summon, and a later summon\'s kill does not', () => {
+    expect(summonOutcome(one, [read(7111), read(7111)], DATA, 7112)).toEqual({ level: 112, kills: 1, chests: 487 });
+    expect(summonOutcome(one, [read(7111), read(7111)], DATA, 7113)).toEqual({ level: 112, kills: 1, chests: 487 });
+    expect(summonOutcome(one, [read(7111), read(7111)], DATA, 7111)).toEqual({ level: 112, kills: 0, chests: 0 });
+  });
+  it('the map\'s newer look is what stands', () => {
+    const ends = Date.parse('2027-01-02T03:01:29Z') / 1000;
+    const m = { readAt: '2027-01-02T02:55:00.000Z', bossId: 7111, objectId: 5, health: 0.2, stacks: 3, endsAt: ends };
+    expect(standingTinman([read(7111, { bossObject: 0, tomeLevel: 23 })], DATA, (ends - 60) * 1000, m)).toMatchObject({ level: 112, health: 0.2, stacks: 3, tomeLevel: 23 });
+    expect(standingTinman([read(7111, { bossObject: 5, bossEndsAt: ends })], DATA, (ends - 60) * 1000, { ...m, objectId: 0 })).toBeNull();
+  });
+});
+
 describe('standingTinman', () => {
   const ends = Date.parse('2027-01-02T03:01:29Z') / 1000;
   const up = read(7111, { bossObject: 4599941581572, bossEndsAt: ends, bossHealth: 0.51, bossStacks: 4, tomeLevel: 23 });

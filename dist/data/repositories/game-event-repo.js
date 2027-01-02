@@ -6,6 +6,9 @@ exports.touchEventRun = touchEventRun;
 exports.saveEventStandings = saveEventStandings;
 exports.saveEventRead = saveEventRead;
 exports.listEventReads = listEventReads;
+exports.lastEventRead = lastEventRead;
+exports.saveBossRead = saveBossRead;
+exports.listBossReads = listBossReads;
 exports.listStandingHistory = listStandingHistory;
 exports.liveEventRun = liveEventRun;
 exports.liveEventRunByTitle = liveEventRunByTitle;
@@ -112,6 +115,22 @@ function listEventReads(clanId, key) {
         bossEndsAt: r.boss_ends_at,
         tomeLevel: r.tome_level,
     }));
+}
+/** The run's newest read, or null. */
+function lastEventRead(clanId, key) {
+    const reads = listEventReads(clanId, key);
+    return reads[reads.length - 1] ?? null;
+}
+function saveBossRead(clanId, key, r) {
+    (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_boss_reads (clan_id, event_type, run, occurrence, read_at, boss_id, object_id, health, stacks, ends_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, key.eventType, key.run, key.occurrence, r.readAt, r.bossId, r.objectId, r.health, r.stacks, r.endsAt);
+}
+/** Every map look of a run, oldest first. */
+function listBossReads(clanId, key) {
+    return (0, database_js_1.getDb)().prepare(`SELECT read_at AS readAt, boss_id AS bossId, object_id AS objectId, health, stacks, ends_at AS endsAt
+       FROM game_boss_reads
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?
+      ORDER BY read_at`).all(clanId, key.eventType, key.run, key.occurrence);
 }
 /** Every points change of a run, per player in time order — a player's points at a read are their newest row at or before it. */
 function listStandingHistory(clanId, key) {

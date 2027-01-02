@@ -449,6 +449,7 @@ function paint() {
     ${targetsOpen && admin && L.hasTargets ? targetsPanelHtml({ id: 'tinmanTargets', targets: data.targets, text: targetsText, result: targetsResult }) : ''}
     ${data.game ? gameStripHtml() : summonsStripHtml()}
     ${bossHtml(data.game?.boss)}
+    ${data.game?.pointsWait ? `<p class="muted-copy tinman-note">${t('Health is read on the map. Points come with the next scan: the scanner account is signed in somewhere else.')}</p>` : ''}
     ${timelineHtml()}
     ${L.hasTargets ? targetsStripHtml(data.targets, admin, targetNote()) : ''}
     ${data.players.length || chestOnlyRows().length ? tableHtml(cols) : `<p class="muted-copy tinman-note">${L.empty()}</p>`}`;

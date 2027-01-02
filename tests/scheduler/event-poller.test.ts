@@ -31,7 +31,8 @@ import {
   pollDue, pollTick, setPollGateForTest, withKeptGameSession, type PollGate,
 } from '../../src/scheduler/event-poller.js';
 import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
-import { listEventReads, saveEventRun } from '../../src/data/repositories/game-event-repo.js';
+import { getDb } from '../../src/data/database.js';
+import { listBossReads, listEventReads, saveEventRun } from '../../src/data/repositories/game-event-repo.js';
 import { makeTestDb } from '../helpers/test-db.js';
 
 describe('poll scheduling', () => {
@@ -238,6 +239,43 @@ describe('pollTick', () => {
     keepGameSession(CLAN, fresh.client);
     expect(await pollTick(t0 + 7 * POLL_IDLE_MS)).toBe(1);
     expect(fresh.calls).toEqual([38000, 38003]);
+  });
+
+  // Every account of a competitive clan is played, so the sign-in that ends
+  // the event reads is ordinary: the map still shows the Tin Man.
+  it('follows the Tin Man on the map once the event reads expired, and never counts that as a points read', async () => {
+    liveRun();
+    const state = { left: 2, points: [700], boss: 77, expired: false };
+    const c = fakeClient(state);
+    const map = { up: [[7540, 10], [7541, 5]] as Array<[number, number]> | null, clan: 9001, asked: 0 };
+    Object.assign(c.client, {
+      clanId: 9001,
+      async cities(ids: number[]): Promise<Frame> {
+        map.asked++;
+        if (!map.up) throw new Error('no 601 reply');
+        const rec: Wire[] = Array.from({ length: 31 }, () => null);
+        rec[0] = [ids[0]];
+        rec[1] = [[1], [0], 6053, 1, nowSec() + 800, 0, 0, 0, 0, 0, 0, 0, 0, [1071, 573, 505]];
+        rec[28] = [map.clan];
+        rec[30] = map.up.map(([u, n]) => [u, n, 0]);
+        return frame(601, [[[rec], []]]);
+      },
+      async mapTiles(): Promise<Frame> { return frame(312, []); },
+    });
+    getDb().prepare(`INSERT INTO game_clan_info (clan_id, game_clan_id, tag, name, capital_x, capital_y, realm, updated_at) VALUES (?, 9001, 'T', 'T', 554, 526, 1071, 'x')`).run(CLAN);
+    keepGameSession(CLAN, c.client);
+    const t0 = Date.now();
+    await pollTick(t0);
+    expect(listBossReads(CLAN, RUN)).toEqual([]); // the event reads still answer
+    state.expired = true;
+    await pollTick(t0 + POLL_TICK_MS);
+    await pollTick(t0 + 2 * POLL_TICK_MS);
+    expect(listBossReads(CLAN, RUN).map((r) => [r.objectId, r.bossId, r.stacks])).toEqual([[77, 6053, 2], [77, 6053, 2]]);
+    map.up = null; // gone from his tile before his time: killed
+    await pollTick(t0 + 3 * POLL_TICK_MS);
+    expect(listBossReads(CLAN, RUN).at(-1)).toMatchObject({ objectId: 0, bossId: 6054 });
+    expect(listEventReads(CLAN, RUN)).toHaveLength(1);
+    expect(c.calls.filter((x) => x === 38003)).toHaveLength(2); // never asked again on it
   });
 
   it('a job that fails on the session (the epic watch, a chat token) still drops it', async () => {

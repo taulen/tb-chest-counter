@@ -29,7 +29,9 @@
  * when nobody else signed in, so it is neither an idle timeout nor an age
  * limit. Nothing more is asked of the event service on such a session (the
  * clan's next scan signs in again), and each season run that ends meanwhile
- * is named once as ending without its closing read.
+ * is named once as ending without its closing read. The Tin Man himself is
+ * still followed on the map meanwhile (Jan 2 2027, pollTinmanOnMap): his
+ * health every tick, the next summon looked for every ~2 minutes.
  *
  * It respects the scan lanes: a clan is never read while its lane (its game
  * account) has a scan queued or running, and the read itself is queued on the
@@ -56,6 +58,7 @@ import { OLYMPUS_CODE } from '../game-protocol/olympus.js';
 import { splitSummons } from '../data/summon-windows.js';
 import { toSummonReads } from '../data/ancients-game.js';
 import { readEventStandings } from './event-read.js';
+import { bossTrackOf, readTinmanOnMap } from './tinman-map.js';
 import { gameDateFor } from '../utils/game-day.js';
 import { READ_GAP, requestGap } from '../utils/request-gap.js';
 import { childLogger } from '../utils/logger.js';
@@ -104,6 +107,8 @@ interface Kept {
   expiredAt?: number;
   /** The season runs named as ending without their closing read on it (run keys). */
   missed?: Set<string>;
+  /** With the event reads expired: when the map was last searched for the next summon (epoch ms). */
+  searchedAt?: number;
 }
 const kept = new Map<number, Kept>();
 let gate: PollGate | null = null;
@@ -129,7 +134,7 @@ function sessionNote(k: Kept, type: number): string {
 function markExpired(clanId: number, k: Kept, nowMs: number): void {
   if (k.expiredAt !== undefined) return;
   k.expiredAt = nowMs;
-  warner.warn(`expired:${clanId}`, `Clan #${clanId}: the game ended this session's event reads ("Session is expired"; ${sessionNote(k, 38003)}) — the scanner account was signed in somewhere else since the scan, e.g. someone playing it; Tin Man, Trial of Tartaros and closing reads wait for the clan's next scan, the epic watch keeps the session`);
+  warner.warn(`expired:${clanId}`, `Clan #${clanId}: the game ended this session's event reads ("Session is expired"; ${sessionNote(k, 38003)}) — the scanner account was signed in somewhere else since the scan, e.g. someone playing it; Tin Man points, Trial of Tartaros and closing reads wait for the clan's next scan; the Tin Man's health and the epics are still read on the map`);
 }
 
 /**
@@ -251,6 +256,7 @@ export async function pollTick(nowMs = Date.now()): Promise<number> {
     for (const [clanId, k] of [...kept]) {
       // A session whose event reads expired (signed in elsewhere) is asked nothing more of the event service.
       if (k.expiredAt === undefined && await pollAncients(g, clanId, k, nowMs)) done++;
+      if (k.expiredAt !== undefined && await pollTinmanOnMap(g, clanId, k, nowMs)) done++;
       // A scan, the bridge or another reader dropped or replaced the session meanwhile: nothing more for this clan.
       if (kept.get(clanId)?.client !== k.client) continue;
       if (k.expiredAt === undefined && await pollTartaros(g, clanId, k, nowMs)) done++;
@@ -302,6 +308,33 @@ async function pollAncients(g: PollGate, clanId: number, k: Kept, nowMs: number)
     }
     k.unanswered.set('ancients', nowMs);
     warner.warn(`fail:${clanId}`, `Clan #${clanId}: Tin Man standings not read between scans (${String(err)}; ${sessionNote(k, 38003)}) — asked again after the read interval; the session stays for the epic watch`);
+    return false;
+  }
+}
+
+/**
+ * The Tin Man on the map, on a session whose event reads expired: his health
+ * on every tick while he stands, a search for the next summon every
+ * POLL_IDLE_MS otherwise (tinman-map.ts). True when something was stored.
+ */
+async function pollTinmanOnMap(g: PollGate, clanId: number, k: Kept, nowMs: number): Promise<boolean> {
+  try {
+    const run = liveEventRun(clanId, ANCIENTS_EVENT_TYPE, Math.floor(nowMs / 1000));
+    if (!run || g.laneBusy(clanId)) return false;
+    const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
+    const track = bossTrackOf(clanId, key, nowMs);
+    if (!track) return false;
+    if (!track.objectId) {
+      if (track.left === 0 || !pollDue(nowMs, k.searchedAt ?? null, POLL_IDLE_MS)) return false;
+      k.searchedAt = nowMs;
+    }
+    const got = await g.runOnLane(clanId, async () => {
+      if (g.paused() || kept.get(clanId)?.client !== k.client) return null;
+      return readTinmanOnMap(clanId, k.client, key, track, { nowMs, pause: () => requestGap(READ_GAP[0], READ_GAP[1]) });
+    });
+    return got !== null;
+  } catch (err) {
+    warner.warn(`fail-map:${clanId}`, `Clan #${clanId}: the Tin Man could not be read on the map (${String(err)}) — tried again on the next ticks`);
     return false;
   }
 }

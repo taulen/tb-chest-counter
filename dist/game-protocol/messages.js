@@ -21,6 +21,7 @@ exports.parseMapObjects = parseMapObjects;
 exports.parseMapCities = parseMapCities;
 exports.tileOf = tileOf;
 exports.tilesWithin = tilesWithin;
+exports.tilesInBox = tilesInBox;
 exports.parseCityTechs = parseCityTechs;
 exports.parseEventList = parseEventList;
 exports.isEventRunning = isEventRunning;
@@ -505,6 +506,16 @@ function tilesWithin(x, y, radius) {
             out.add(tileOf(cx, cy));
     }
     return [...out];
+}
+/** Every map tile touching the box `radius` squares around (x, y), kept on the 1000×1000 map. */
+function tilesInBox(x, y, radius) {
+    const at = (v) => Math.floor(Math.min(999, Math.max(0, v)) / 20);
+    const out = [];
+    for (let ty = at(y - radius); ty <= at(y + radius); ty++) {
+        for (let tx = at(x - radius); tx <= at(x + radius); tx++)
+            out.push(tileOf(tx * 20, ty * 20));
+    }
+    return out;
 }
 /**
  * Message 601: a city's tech levels (research + hero talents) — the city

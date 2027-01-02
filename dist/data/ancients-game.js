@@ -47,10 +47,14 @@ const iso = (sec) => (sec === null ? null : new Date(sec * 1000).toISOString());
  * the next level's once he is dead — so the step between the read before the
  * summon and its last read is its kills.
  */
-function summonOutcome(g, reads, data) {
+function summonOutcome(g, reads, data, 
+/** The Ancient next in line by a later map read: a kill the event reads haven't seen yet. */
+laterBossId = null) {
     const start = g.from === null ? null : reads[g.from].bossId;
     const level = (0, ancients_js_1.tinmanLevel)(start);
-    const end = reads[g.to].bossId;
+    const read = reads[g.to].bossId;
+    // A later read may be of a later summon: this one's kills stop at its own count.
+    const end = start !== null && laterBossId !== null ? Math.max(read ?? 0, Math.min(laterBossId, start + g.last - g.first + 1)) : read;
     if (start === null || level === null || end === null)
         return { level, kills: null, chests: null };
     const kills = end - start;
@@ -63,9 +67,12 @@ function summonOutcome(g, reads, data) {
     }
     return { level, kills, chests };
 }
-/** The Tin Man standing at the newest read, while his time lasts. */
-function standingTinman(reads, data, nowMs) {
-    const r = reads[reads.length - 1];
+/** The Tin Man standing at the newest read — `map`, when a map read came after it — while his time lasts. */
+function standingTinman(reads, data, nowMs, map = null) {
+    const last = reads[reads.length - 1];
+    const r = last && map
+        ? { ...last, bossId: map.bossId, bossObject: map.objectId, bossHealth: map.health, bossStacks: map.stacks, bossEndsAt: map.endsAt }
+        : last;
     if (!r?.bossObject || !r.bossEndsAt || r.bossEndsAt * 1000 <= nowMs)
         return null;
     const target = data && r.bossId ? (0, kingdom_epics_js_1.epicTarget)(data, r.bossId) : null;
@@ -128,22 +135,46 @@ function buildGameTinman(clanId, run, nowMs = Date.now()) {
     });
     players.sort((a, b) => b.total - a.total || a.rank - b.rank || a.name.localeCompare(b.name));
     const data = (0, battle_data_js_1.loadBattleData)();
-    const columns = split.groups.map((g) => {
-        const outcome = summonOutcome(g, reads, data);
+    const mapReads = (0, game_event_repo_js_1.listBossReads)(clanId, key);
+    const lastReadAt = reads[reads.length - 1]?.readAt ?? '';
+    const newestMap = mapReads[mapReads.length - 1];
+    const map = newestMap && newestMap.readAt > lastReadAt ? newestMap : null;
+    const columns = split.groups.map((g, gi) => {
+        const later = gi === split.groups.length - 1 ? map : null;
+        const outcome = summonOutcome(g, reads, data, later?.bossId ?? null);
         const timeline = [];
         let health = null;
+        // What the map showed of this summon's Ancients, between the points reads.
+        const firstId = g.from === null ? null : reads[g.from].bossId;
+        const seen = firstId === null ? [] : mapReads.filter((m) => m.readAt > reads[g.from].readAt
+            && (m.objectId ? m.bossId >= firstId && m.bossId <= firstId + g.last - g.first
+                : m.bossId > firstId && m.bossId <= firstId + g.last - g.first + 1));
+        const addSeen = (before) => {
+            while (seen.length && (before === null || seen[0].readAt < before)) {
+                const m = seen.shift();
+                const h = m.objectId ? m.health : 0;
+                if (h === null || h === health)
+                    continue;
+                timeline.push({ at: m.readAt, since: null, health: h, stacks: m.objectId ? m.stacks : 0, scored: [] });
+                health = h;
+            }
+        };
         for (let i = g.from === null ? 0 : g.from + 1; i <= g.to; i++) {
             const r = reads[i];
+            addSeen(r.readAt);
             const scored = (scoredAt.get(r.readAt) ?? []).sort((a, b) => b.points - a.points);
             // Gone after a read that saw him: killed, when the level went up (his time may also have run out).
-            const now = r.bossObject === 0 && outcome.kills && r.bossId !== reads[i - 1]?.bossId ? 0 : r.bossHealth ?? null;
+            const killed = r.bossObject === 0 && outcome.kills && r.bossId !== reads[i - 1]?.bossId;
+            const now = !killed ? r.bossHealth ?? null : health === 0 ? null : 0; // the map may have shown the kill already
             if (!scored.length && (now === null || now === health))
                 continue;
             timeline.push({ at: r.readAt, since: reads[i - 1]?.readAt ?? null, health: now, stacks: now === 0 ? 0 : r.bossStacks ?? null, scored });
             if (now !== null)
                 health = now;
         }
-        return { first: g.first, last: g.last, live: g.live, ...outcome, timeline };
+        addSeen(null);
+        const over = later !== null && (later.objectId === 0 || (firstId !== null && later.bossId > firstId + g.last - g.first));
+        return { first: g.first, last: g.last, live: g.live && !over, ...outcome, timeline };
     });
     const newest = reads.length ? reads[reads.length - 1].readAt
         : standings.reduce((m, s) => (s.updatedAt > m ? s.updatedAt : m), standings[0].updatedAt);
@@ -158,7 +189,8 @@ function buildGameTinman(clanId, run, nowMs = Date.now()) {
         summonsMax: split.max,
         summonsUsed: split.used,
         columns,
-        boss: live ? standingTinman(reads, data, nowMs) : null,
+        boss: live ? standingTinman(reads, data, nowMs, map) : null,
+        pointsWait: live && map !== null,
         players,
     };
 }

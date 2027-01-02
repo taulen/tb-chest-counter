@@ -3488,6 +3488,7 @@ export const ui = {
   "{left} of {total} points left to score": "noch {left} von {total} Punkten zu holen",
   "Level {level}": "Stufe {level}",
   "Health not read yet": "Gesundheit noch nicht gelesen",
+  "Health is read on the map. Points come with the next scan: the scanner account is signed in somewhere else.": "Die Gesundheit wird von der Karte gelesen. Punkte kommen mit dem nächsten Scan: Das Scanner-Konto ist anderswo angemeldet.",
   "S{first}–{last}": "B{first}–{last}",
   "Summon": "Beschwörung",
   "Not killed — no chests": "Nicht besiegt – keine Truhen",

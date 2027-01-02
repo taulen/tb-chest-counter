@@ -701,6 +701,11 @@
   },
   {
     "type": "table",
+    "name": "game_boss_reads",
+    "sql": "CREATE TABLE game_boss_reads ( clan_id INTEGER NOT NULL REFERENCES clans(id), event_type INTEGER NOT NULL, run INTEGER NOT NULL, occurrence INTEGER NOT NULL, read_at TEXT NOT NULL, boss_id INTEGER NOT NULL, object_id INTEGER NOT NULL, health REAL, stacks INTEGER, ends_at INTEGER, PRIMARY KEY (clan_id, event_type, run, occurrence, read_at) )"
+  },
+  {
+    "type": "table",
     "name": "game_capture_runs",
     "sql": "CREATE TABLE game_capture_runs ( id INTEGER PRIMARY KEY AUTOINCREMENT, clan_id INTEGER NOT NULL REFERENCES clans(id), started_at TEXT NOT NULL, finished_at TEXT, ok INTEGER NOT NULL DEFAULT 0, error TEXT, game_clan_id INTEGER, members INTEGER, gift_entries INTEGER, new_gifts INTEGER, ledger_new INTEGER, names_version TEXT, duration_ms INTEGER )"
   },

@@ -111,6 +111,9 @@ let nextRun = null;
 let eventSeries = null;   // this event, run over run
 let occSel = 0;
 let page = 1;
+/** A points total for a tile: whole up to 9,999,999, then "1.56B" — ten digits broke in the middle of the number. */
+const bigPoints = (n) => (n >= 1e7 ? formatCompact(n) : n.toLocaleString());
+
 let sort = { key: 'points', dir: 'desc' };
 // The sort the table on screen was drawn with: `sort`, unless that column isn't
 // in this table (see paint). A header click toggles what is on screen.
@@ -989,6 +992,7 @@ function paint() {
       })}`;
   }
 
+  const totalPoints = merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0);
   const statCards = `
     ${configWarnHtml}
     <div class="ev-stats">
@@ -998,7 +1002,7 @@ function paint() {
       ${forestCards}
       ${hasChests ? stat(t('Total Chests'), (cache.totalChests || 0).toLocaleString()) : ''}
       ${stat(t('Participants'), scoresMerged ? '—' : (merged ? merged.length : participantCount).toLocaleString(), { key: 'participants' })}
-      ${scoresMerged || merged || chestPointsShown ? stat(t('Total Points'), scoresMerged ? '—' : (merged ? gameRows.reduce((sum, r) => sum + (r.points || 0), 0) : (cache.totalPoints || 0)).toLocaleString(), { key: 'points' }) : ''}
+      ${scoresMerged || merged || chestPointsShown ? stat(t('Total Points'), scoresMerged ? '—' : bigPoints(totalPoints), { key: 'points', title: scoresMerged ? '' : totalPoints.toLocaleString() }) : ''}
       ${hasChests ? stat(t('Avg / Participant'), avgPer.toLocaleString()) : ''}
     </div>`;
 
@@ -1357,8 +1361,11 @@ function paint() {
   if (scoresMerged) {
     // The tiles take the run's participants and points from the scores.
     const setStat = (key, value) => {
-      const big = el.querySelector(`[data-ev-stat="${key}"] .ui-big`);
-      if (big) big.textContent = value.toLocaleString();
+      const tile = el.querySelector(`[data-ev-stat="${key}"]`);
+      const big = tile?.querySelector('.ui-big');
+      if (!big) return;
+      big.textContent = key === 'points' ? bigPoints(value) : value.toLocaleString();
+      tile.title = key === 'points' ? value.toLocaleString() : '';
     };
     mountTinmanScores(el.querySelector('.tinman-mount'), {
       event: currentEventKey,

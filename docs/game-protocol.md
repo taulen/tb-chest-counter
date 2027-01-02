@@ -1800,6 +1800,19 @@ timestamp).
   answered up to 84 min after a scan's login when nobody else signed in, and the
   Dec 22 "unanswered" reads were most likely the same thing before the error
   said why.
+  **Refused after a sign-in elsewhere: 38000, 38003, 314, 15100. Still
+  answered: 601, 312, 318** (Jan 2 2027: SK7's first read after one stored no
+  header, and its last answer stayed the 601 before it).
+- **The Tin Man on the map alone** (Jan 2 2027, [tinman-map.ts](../src/scheduler/tinman-map.ts)):
+  so on such a session he is followed by 601 every tick, and between summons
+  looked for every ~2 min in the tiles within 50 squares of the Capital (312;
+  4 asks). None of SK7's summons of Nov 17 – Jan 2 stood more than 38 off
+  either way (the tile is in every shared report). He is ours when his type is
+  the header's next Ancient and his record's field 28 is our clan (a tile
+  object's owner, field 9, is not the clan). Gone before his time =
+  killed, so the next level up. Kept in `game_boss_reads` (v170), apart from
+  `game_event_reads`: no points, so never part of the summon split; the card
+  says points come with the next scan.
 - **Closing reads** (Dec 19 2026, `pollClosingReads`): a Seasonal Kingdom's
   own events ([config/season-events.ts](../src/config/season-events.ts): the
   forest hunts and tournaments, 2-hour runs) write no result to the journal

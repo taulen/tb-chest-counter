@@ -1005,6 +1005,7 @@ export function deleteClan(id: number): { ok: true } | { ok: false; reason: stri
     db.prepare('DELETE FROM game_event_matchup_clans WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_event_matchups WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_event_reads WHERE clan_id = ?').run(id);
+    db.prepare('DELETE FROM game_boss_reads WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_event_standing_history WHERE clan_id = ?').run(id);
     db.prepare('DELETE FROM game_event_standings WHERE clan_id = ?').run(id);
     // Tournament results from the journal (v160).

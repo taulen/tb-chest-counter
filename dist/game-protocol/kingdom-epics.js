@@ -79,6 +79,7 @@ function parseEpicRecord(body) {
         objectId, type, realm, x, y,
         createdAt: num(head[3]) || null,
         expiresAt: num(head[4]) || null,
+        clanId: num(arr(rec[28])[0]) || null,
         army: stacks,
     };
 }

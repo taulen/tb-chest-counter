@@ -72,7 +72,7 @@ describe('an epic\'s record (message 601)', () => {
     const r = parseEpicRecord(bodies['8890000']);
     expect(r).toEqual({
       objectId: 4599935275338, type: 8890000, realm: 1071, x: 629, y: 633,
-      createdAt: 1797676919, expiresAt: 1797770539,
+      createdAt: 1797676919, expiresAt: 1797770539, clanId: null,
       army: [[7513, 10389194], [7514, 2162579], [7515, 1671776], [8890000, 1370208]],
     });
     // The creation is the chat post's second.

@@ -160,6 +160,42 @@ export function listEventReads(clanId: number, key: EventRunKey): EventRead[] {
   }));
 }
 
+/** The run's newest read, or null. */
+export function lastEventRead(clanId: number, key: EventRunKey): EventRead | null {
+  const reads = listEventReads(clanId, key);
+  return reads[reads.length - 1] ?? null;
+}
+
+/** One look at the Tin Man on the map, made while the event reads are refused (v170, scheduler/tinman-map.ts). */
+export interface BossRead {
+  readAt: string;
+  /** As in the event header: the Ancient standing or next in line, one up with each kill. */
+  bossId: number;
+  /** His map object, 0 = none standing. */
+  objectId: number;
+  health: number | null;
+  stacks: number | null;
+  /** When his time is up (unix s). */
+  endsAt: number | null;
+}
+
+export function saveBossRead(clanId: number, key: EventRunKey, r: BossRead): void {
+  getDb().prepare(
+    `INSERT OR REPLACE INTO game_boss_reads (clan_id, event_type, run, occurrence, read_at, boss_id, object_id, health, stacks, ends_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(clanId, key.eventType, key.run, key.occurrence, r.readAt, r.bossId, r.objectId, r.health, r.stacks, r.endsAt);
+}
+
+/** Every map look of a run, oldest first. */
+export function listBossReads(clanId: number, key: EventRunKey): BossRead[] {
+  return getDb().prepare(
+    `SELECT read_at AS readAt, boss_id AS bossId, object_id AS objectId, health, stacks, ends_at AS endsAt
+       FROM game_boss_reads
+      WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?
+      ORDER BY read_at`,
+  ).all(clanId, key.eventType, key.run, key.occurrence) as BossRead[];
+}
+
 /** Every points change of a run, per player in time order — a player's points at a read are their newest row at or before it. */
 export function listStandingHistory(clanId: number, key: EventRunKey): Map<number, Array<{ points: number; at: string }>> {
   const rows = getDb().prepare(
