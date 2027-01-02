@@ -51,10 +51,10 @@ exports.pollTick = pollTick;
  * It respects the scan lanes: a clan is never read while its lane (its game
  * account) has a scan queued or running, and the read itself is queued on the
  * lane, so a scan that starts meanwhile waits for it (two requests). While the
- * login bridge has scanning paused, only its own clan is read, on the session
- * the bridge's page plays on (Jan 2 2027, loop.ts shareBridgeSession); the pause drops the
- * sessions on the bridge clan's account (its login supersedes them), the
- * others are read again after the resume.
+ * login bridge is open, its own clan is read on the session the bridge's page
+ * plays on (Jan 2 2027, loop.ts shareBridgeSession); the pause drops the
+ * sessions on the bridge clan's account (its login supersedes them), and the
+ * clans on other accounts are read as always.
  *
  * The same tick makes the closing reads (Dec 19 2026): a Seasonal Kingdom's
  * own events — 2-hour runs with no result in the journal — are read once

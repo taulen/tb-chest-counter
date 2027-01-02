@@ -275,11 +275,9 @@ function createApiRouter(scanLoop) {
             catch { }
             scanLoop?.resume();
         }
-        if (scanLoop?.isScanInProgress()) {
-            return res.status(409).json({
-                error: 'A scan is currently running. Wait for it to finish, then try again.',
-            });
-        }
+        // Another one is still launching: pausing for this one would lift that one's hold.
+        if (login_bridge_js_1.loginBridge.isOpen())
+            return res.status(409).json({ error: 'Login session already active.' });
         // Resolve target clan: superadmin can target any (body.clanId);
         // anyone else is pinned to their own clan and the body is ignored.
         let clanId;
@@ -290,10 +288,11 @@ function createApiRouter(scanLoop) {
         else {
             clanId = req.user.clanId ?? 1;
         }
-        // The pause drops only the game sessions kept on this clan's account.
+        // Only the clans that may be on this clan's account wait (loop.ts pause);
+        // it refuses while one of those is scanning.
         if (scanLoop && !scanLoop.pause(clanId)) {
             return res.status(409).json({
-                error: 'Scanner could not be paused; it is still running a scan.',
+                error: 'A scan is currently running. Wait for it to finish, then try again.',
             });
         }
         try {
@@ -1044,6 +1043,10 @@ function createApiRouter(scanLoop) {
         // soon as that lane is free. "Scan All Clans" is refused while a cycle runs.
         if (allClans ? scanLoop.isCycleRunning() : (targetClanId !== undefined && scanLoop.isClanScanQueuedOrRunning(targetClanId))) {
             return res.status(409).json({ error: 'A scan is already in progress', alreadyRunning: true });
+        }
+        // Its scan would sign in to the account someone is playing on in the login bridge.
+        if (allClans ? scanLoop.allHeldByBridge() : (targetClanId !== undefined && scanLoop.heldByBridge(targetClanId))) {
+            return res.status(409).json({ error: 'The login bridge is open on this clan\'s account — its scans wait until it closes', bridgeOpen: true });
         }
         // A clan known to be logged out can only fail (its scans are off until
         // the login is refreshed; the buttons are disabled, this is the backstop).

@@ -19,4 +19,6 @@ export interface ScanResult {
   alreadyRunning?: boolean;
   /** Refused: the clan's saved Total Battle login is logged out. */
   needsReauth?: boolean;
+  /** Refused: the login bridge is open on the clan's account. */
+  bridgeOpen?: boolean;
 }

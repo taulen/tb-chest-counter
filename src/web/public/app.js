@@ -1059,6 +1059,10 @@ async function triggerScan(scope, btn) {
       await notify(t('A scan is already in progress. Please wait for it to finish.'), t('Scan in progress'));
       return;
     }
+    if (result.bridgeOpen) {
+      await notify(t('The login bridge is open on this account. Scanning now would sign it out — scans continue when it closes.'), t('Scan failed to start'));
+      return;
+    }
     if (result.needsReauth) {
       await notify(t('Scans paused — the Total Battle login has expired'), t('Scan failed to start'));
       return;

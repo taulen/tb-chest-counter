@@ -238,14 +238,20 @@ file that is definitely there. Use `unlink()` on the link itself.
 | Renderer probe timeout | 8s | See the GPU stall above. |
 | Idle teardown | 3 min after socket close | An abandoned session is a bandwidth + RAM leak. |
 | Unused session | 30 min after the last input | A forgotten connected tab must not stream the live game indefinitely. |
-| Max session | 2 h | Every clan's scan waits while the bridge is open. |
+| Max session | 2 h | The scans of its clan (and any on the same account) wait while the bridge is open. |
 | Frame backpressure | skip above 512 KB queued | Newest frame wins; queueing adds latency. |
 | Liveness probe | 10s | Gate before a session is declared active — see below. |
 | Teardown step | 5s screencast/CDP, 15s browser close | Nothing on the exit path may hang. |
 | Storage-state read | 20s | A wedged browser must not hang the save request. |
 
-The bridge **pauses the scan loop** while open (a scan's direct game login
-would take over the session being driven) and resumes it from a teardown hook,
+The bridge **holds the scans on its account** while open (a scan's direct game
+login would take over the session being driven): its clan's, every clan's on the
+same account, and any clan's whose account is not known. Clans on other accounts
+scan on (`heldByBridge` in loop.ts, Jan 2 2027; until then every clan waited).
+Every clan waits while the bridge clan's own account is unknown, or once the page
+turns out to play a player who is not on that clan's roster. Scan This Clan is
+refused for a held clan, and the bridge only refuses to open over a running scan
+it would hold. A teardown hook lifts the hold,
 so every exit path — save, cancel, idle, max-session, browser death — resumes
 the scanner.
 
@@ -259,7 +265,7 @@ Playwright's `route()` turns the HTTP cache off) and the between-scans reads
 run on it: the Tin Man every 30 s, epics, closing reads
 (`shareBridgeSession` in loop.ts). Only for a player on that clan's roster, so a
 login on another account never writes its clan's standings here. It is offered
-again every 30 s of play, so a dropped one comes back. Scans still wait.
+again every 30 s of play, so a dropped one comes back. That clan's own scans still wait.
 
 The pause also drops the kept game sessions the bridge's login supersedes:
 its clan's, every clan's on the same account, and any clan's whose account is

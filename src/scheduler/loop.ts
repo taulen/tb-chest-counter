@@ -339,7 +339,7 @@ export class ScanLoop {
    */
   pollGate(): import('./event-poller.js').PollGate {
     return {
-      paused: (clanId) => !this.running && clanId !== this.bridgeSharedClan,
+      paused: (clanId) => (!this.running || this.heldByBridge(clanId)) && clanId !== this.bridgeSharedClan,
       laneBusy: (clanId) => {
         const lane = this.laneOf(clanId);
         return this.isClanScanQueuedOrRunning(clanId)
@@ -406,7 +406,7 @@ export class ScanLoop {
       this.pauseWatchdog = null;
       // Only self-heal a genuinely stuck pause: if we've since resumed or a
       // scan is somehow running, there's nothing to recover.
-      if (this.running || this.runs.size > 0) return;
+      if (this.bridgeClanId === null && (this.running || this.runs.size > 0)) return;
       log.warn(
         'Scanner has been paused longer than the safety window — auto-resuming. ' +
         'A login session likely ended without resuming the scanner.',
@@ -417,7 +417,26 @@ export class ScanLoop {
 
   /** The login bridge is still open: its pause isn't a stranded one. */
   bridgeStillOpen(): void {
-    if (!this.running && this.bridgeClanId !== null) this.armPauseWatchdog();
+    if (this.bridgeClanId !== null) this.armPauseWatchdog();
+  }
+
+  /** The open bridge's page is signed in as nobody of its clan: whose account it holds is not known. */
+  private bridgeAccountUnsure = false;
+
+  /**
+   * Whether the open login bridge keeps this clan from signing in: a scan on
+   * the bridge's account would take over the very session being played on. The
+   * bridge's clan, every clan on its account, and every clan whose account is
+   * not known — all of them while the bridge's own isn't (or it turned out to
+   * be signed in as someone else). Other accounts scan on (Jan 2 2027; until
+   * then one clan's bridge stopped every clan).
+   */
+  heldByBridge(clanId: number): boolean {
+    if (this.bridgeClanId === null) return false;
+    if (clanId === this.bridgeClanId || this.bridgeAccountUnsure) return true;
+    const bridge = this.laneOf(this.bridgeClanId);
+    const lane = this.laneOf(clanId);
+    return bridge === EXCLUSIVE || lane === EXCLUSIVE || lane === bridge;
   }
 
   /** The bridge clan, while its between-scans reads run on the bridge's own session. */
@@ -432,11 +451,20 @@ export class ScanLoop {
    */
   async shareBridgeSession(s: PageGameSession): Promise<boolean> {
     const clanId = this.bridgeClanId;
-    if (this.running || clanId === null) return false;
+    if (clanId === null) return false;
     const { keepGameSession, keptGameSession } = await import('./event-poller.js');
-    if (this.running || this.bridgeClanId !== clanId) return false; // closed meanwhile
+    if (this.bridgeClanId !== clanId) return false; // closed meanwhile
     const gameClanId = getClanInfo(clanId)?.gameClanId;
-    if (!gameClanId || !isPlayerInClan(clanId, s.playerId)) return false;
+    if (!gameClanId || !isPlayerInClan(clanId, s.playerId)) {
+      if (!this.bridgeAccountUnsure) log.info(`Clan #${clanId}: the login bridge is signed in as a player not on its roster — every clan's scan waits until it closes`);
+      this.bridgeAccountUnsure = true;
+      this.bridgeSharedClan = null;
+      return false;
+    }
+    if (this.bridgeAccountUnsure) {
+      this.bridgeAccountUnsure = false;
+      this.rearmIfIdle(); // the clans on other accounts scan again
+    }
     if (!keptGameSession(clanId)?.isOnSession(s.session, s.accessToken)) {
       keepGameSession(clanId, GameClient.onSharedSession({ ...s, clanId: gameClanId }));
       if (this.bridgeSharedClan !== clanId) log.info(`Clan #${clanId}: read on the login bridge's own game session while it is open`);
@@ -456,14 +484,23 @@ export class ScanLoop {
    * Pauses scheduled scans without tearing down the scanner state. Used while
    * the admin login bridge is open: a scan signs in to the game directly,
    * which takes over the account's game session — the very session the admin
-   * is signing in on. Global on purpose (any lane might be that account).
-   * resume() re-arms the next cycle. Clans a running cycle has queued but not
-   * started are skipped. `clanId` is the clan the bridge is for: only the
-   * game sessions on its account are dropped (dropBridgeSessions).
-   * Returns false if a scan is already mid-flight (caller should refuse).
+   * is signing in on. `clanId` is the clan the bridge is for: only the clans
+   * that might be on its account wait (heldByBridge), and only their kept game
+   * sessions are dropped (dropBridgeSessions); the others scan on. Without one
+   * everything waits. resume() re-arms the next cycle. Held clans a running
+   * cycle has queued but not started are skipped.
+   * Returns false if a scan that would have to wait is already mid-flight
+   * (caller should refuse).
    */
   pause(clanId?: number): boolean {
-    if (this.runs.size > 0) return false;
+    const before = { clan: this.bridgeClanId, unsure: this.bridgeAccountUnsure };
+    this.bridgeAccountUnsure = false;
+    this.bridgeClanId = clanId ?? null;
+    if ([...this.runs.keys()].some((id) => clanId === undefined || this.heldByBridge(id))) {
+      this.bridgeClanId = before.clan;
+      this.bridgeAccountUnsure = before.unsure;
+      return false;
+    }
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -473,15 +510,16 @@ export class ScanLoop {
     // elapse during a login refresh. resume() reads it back to schedule
     // a delay relative to the original anchor instead of restarting the
     // interval from scratch.
-    this.running = false;
+    if (clanId === undefined) this.running = false;
     // Belt-and-suspenders: even with the login bridge's teardown hook
     // resuming us, arm a watchdog so no future pause path can strand the
     // scanner the way an abandoned login session used to.
     this.armPauseWatchdog();
-    this.bridgeClanId = clanId ?? null;
     this.bridgeSharedClan = null;
     this.dropBridgeSessions(this.bridgeClanId);
-    log.info('Scan loop paused');
+    const on = clanId === undefined ? [] : this.schedule().map((c) => c.id).filter((id) => !this.heldByBridge(id));
+    log.info(on.length ? `Scans paused for the login bridge of clan #${clanId}; on other accounts, still scanning: ${on.map((id) => `#${id}`).join(', ')}` : 'Scan loop paused');
+    this.rearmIfIdle();
     return true;
   }
 
@@ -502,7 +540,7 @@ export class ScanLoop {
         this.sessionsDroppedByPause.add(id);
       }
       // Resumed before the drop landed (a pause of a moment, or resume's own check): they still come back.
-      if (this.running && this.rescanDroppedSessions(Date.now())) this.rearmIfIdle();
+      if (this.running && this.bridgeClanId === null && this.rescanDroppedSessions(Date.now())) this.rearmIfIdle();
     }).catch(() => {});
   }
 
@@ -511,17 +549,23 @@ export class ScanLoop {
     // any source (route, bridge teardown hook, or the watchdog itself)
     // means the pause is over and the watchdog has nothing left to recover.
     this.clearPauseWatchdog();
-    if (this.running) return;
+    if (this.running && this.bridgeClanId === null) return;
     this.running = true;
     this.bridgeSharedClan = null;
+    this.bridgeAccountUnsure = false;
+    const bridgeClan = this.bridgeClanId;
+    this.bridgeClanId = null;
     // Clans skipped by the pause were never marked scanned, so they are due.
     const now = Date.now();
     this.rescanDroppedSessions(now);
     // A saved login records the account the bridge signed in on (api.ts):
     // when it is another clan's (or could not be told), the sessions on it
     // are superseded too.
-    if (this.bridgeClanId !== null) this.dropBridgeSessions(this.bridgeClanId);
-    this.bridgeClanId = null;
+    if (bridgeClan !== null) this.dropBridgeSessions(bridgeClan);
+    if (this.cycle) {
+      log.info('Scan loop resumed'); // other accounts' clans are scanning: the end of their cycle re-arms
+      return;
+    }
     const soonest = soonestDue(this.schedule(), now);
     if (soonest === null) {
       log.info('Scan loop resumed');
@@ -571,8 +615,9 @@ export class ScanLoop {
     return soon.length > 0;
   }
 
+  /** Scans held for the login bridge (some clans' or all), or the loop stopped. */
   isPaused(): boolean {
-    return !this.running;
+    return !this.running || this.bridgeClanId !== null;
   }
 
   /** Any clan scanning right now. */
@@ -655,6 +700,12 @@ export class ScanLoop {
   /** "Scan all clans" has something to scan: false when every active clan's login is logged out. */
   canScanAnyClan(): boolean {
     return this.schedule().length > 0;
+  }
+
+  /** Every clan that could scan waits for the open login bridge. */
+  allHeldByBridge(): boolean {
+    const ids = this.schedule().map((c) => c.id);
+    return ids.length > 0 && ids.every((id) => this.heldByBridge(id));
   }
 
   /**
@@ -756,8 +807,10 @@ export class ScanLoop {
    */
   private armNext(): void {
     const now = Date.now();
-    const waiting = this.schedule().filter((c) => !this.isClanScanQueuedOrRunning(c.id));
+    const waiting = this.schedule().filter((c) => !this.isClanScanQueuedOrRunning(c.id) && !this.heldByBridge(c.id));
     const soonest = soonestDue(waiting, now);
+    // Every clan waits for the bridge: no timer, and the countdowns stay (pause).
+    if (soonest === null && this.bridgeClanId !== null) return;
     if (soonest === null) {
       this.disarm();
       return;
@@ -812,7 +865,7 @@ export class ScanLoop {
    * scanning or queued.
    */
   scanForChatReply(clanId: number): void {
-    if (!this.running || this.isClanScanQueuedOrRunning(clanId)) return;
+    if (!this.running || this.heldByBridge(clanId) || this.isClanScanQueuedOrRunning(clanId)) return;
     // Its saved login is logged out: the scan could only fail.
     if (getClanById(clanId)?.needsReauth) return;
     const lane = this.laneOf(clanId);
@@ -835,6 +888,10 @@ export class ScanLoop {
     if (getClanById(clanId)?.needsReauth) {
       log.info(`Manual scan of clan #${clanId} refused - its saved Total Battle login is logged out`);
       return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], needsReauth: true };
+    }
+    if (this.heldByBridge(clanId)) {
+      log.info(`Manual scan of clan #${clanId} refused - it would sign out the open login bridge`);
+      return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], bridgeOpen: true };
     }
     if (this.isClanScanQueuedOrRunning(clanId)) {
       log.info(`Manual scan of clan #${clanId} requested but it is already scanning or queued - rejecting`);
@@ -939,7 +996,7 @@ export class ScanLoop {
     const now = Date.now();
     const schedule = this.schedule();
     const order = (scope === 'all' ? schedule.map((c) => c.id) : dueClanIds(schedule, now))
-      .filter((id) => !this.isClanScanQueuedOrRunning(id));
+      .filter((id) => !this.isClanScanQueuedOrRunning(id) && !this.heldByBridge(id));
     if (order.length === 0) {
       // Nothing due after all (an interval was raised, a clan deactivated,
       // or its manual scan is running): wait for the soonest clan.
@@ -996,7 +1053,7 @@ export class ScanLoop {
     this.queued.delete(clanId);
     try {
       // Paused (the login bridge) or stopped meanwhile: the rest of the cycle is skipped.
-      if (!this.running) return;
+      if (!this.running || this.heldByBridge(clanId)) return;
       cycle.attempted.add(clanId);
       // A clan that has never been signed in has no session to scan with;
       // it enters the rotation once the login bridge has saved one.
@@ -1021,6 +1078,11 @@ export class ScanLoop {
   private async scanClan(clanId: number, triggerSource: ScanTriggerSource, lane: string): Promise<ScanResult> {
     if (this.runs.has(clanId)) {
       return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], alreadyRunning: true };
+    }
+    // The bridge opened while this scan was queued: signing in now would end the session being played on.
+    if (this.heldByBridge(clanId)) {
+      log.info(`Clan #${clanId}: scan skipped - the login bridge is open on its account`);
+      return { success: false, chestsFound: 0, newChests: 0, errors: 0, giftsData: [], triumphalData: [], bridgeOpen: true };
     }
     const run: ClanRun = { clanId, lane, startedAt: Date.now(), liveChestCount: 0, progressMessage: '' };
     this.runs.set(clanId, run);

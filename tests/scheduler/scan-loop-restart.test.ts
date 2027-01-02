@@ -267,13 +267,16 @@ describe('after the login bridge', () => {
     l.pause(5);
     await tick();
     const gate = l.pollGate();
-    expect([gate.paused(5), gate.paused(2)]).toEqual([true, true]);
+    expect([gate.paused(5), gate.paused(2)]).toEqual([true, false]); // clan 2 is on another account
     expect(await l.shareBridgeSession({ ...page, playerId: 78 })).toBe(false); // another clan's player
+    expect([gate.paused(5), gate.paused(2)]).toEqual([true, true]); // whose account is it? nobody signs in
+    expect(l.allHeldByBridge()).toBe(true);
     expect(keptGameSession(5)).toBeUndefined();
     expect(await l.shareBridgeSession(page)).toBe(true);
     const client = keptGameSession(5);
     expect(client).toMatchObject({ clanId: 9005, playerId: 77, realmId: 1071 });
-    expect([gate.paused(5), gate.paused(2)]).toEqual([false, true]);
+    expect([gate.paused(5), gate.paused(2)]).toEqual([false, false]);
+    expect(l.heldByBridge(5)).toBe(true); // read, not scanned
     await l.shareBridgeSession(page);
     expect(keptGameSession(5)).toBe(client); // the same session keeps its client
     await l.shareBridgeSession({ ...page, session: 'b' });
@@ -282,6 +285,51 @@ describe('after the login bridge', () => {
     await tick();
     expect(keptSessionClans()).toEqual([2]);
     expect(gate.paused(2)).toBe(false);
+  });
+
+  // Jan 2 2027: one clan's bridge used to stop every clan's scans.
+  it('keeps scanning the clans on other accounts while the bridge is open, and never signs in on the bridge\'s', async () => {
+    const { l, started, open, fire } = await scannedOnce({ 2: 60, 5: 60, 6: 60, 7: 60 }, [2, 5]);
+    setClanScanAccount(6, 'tb:5', null, 'scan'); // on the bridge's account
+    clearClanScanAccount(7); // it may be
+    at(T0 + 30 * MIN);
+    expect(l.pause(5)).toBe(true);
+    await tick();
+    expect([2, 5, 6, 7].filter((id) => l.heldByBridge(id))).toEqual([5, 6, 7]);
+    expect(l.allHeldByBridge()).toBe(false);
+    for (const id of [5, 6, 7]) expect(await l.triggerManualScan(id)).toMatchObject({ success: false, bridgeOpen: true });
+    l.scanForChatReply(6);
+    await tick();
+    expect(started).toEqual([]);
+
+    at(T0 + 90_000 + 60 * MIN); // every clan is due
+    const { done } = await fire();
+    expect(started).toEqual([2]);
+    // The bridge closes while clan 2 scans: nothing starts over the running cycle, which re-arms at its end.
+    l.resume();
+    await tick();
+    expect(started).toEqual([2]);
+    await open(2);
+    await done;
+    expect(l.getNextScanAt()).not.toBeNull();
+    expect(l.getNextScanAt()!).toBeLessThanOrEqual(Date.now() + RESTART_SCAN_DELAY_MS);
+    const next = await fire();
+    await open(5); await open(6); await open(7); // one account after another, the unknown one alone
+    await next.done;
+    expect(started).toEqual([2, 5, 6, 7]);
+  });
+
+  it('opens beside a running scan on another account, and is refused by one on its own — keeping an earlier hold', async () => {
+    const { l, started, open } = await scannedOnce({ 2: 60, 5: 60 }, []);
+    at(T0 + 30 * MIN);
+    const scan = l.triggerManualScan(2);
+    await tick();
+    expect(started).toEqual([2]);
+    expect(l.pause(5)).toBe(true);
+    expect(l.pause(2)).toBe(false);
+    expect([l.heldByBridge(5), l.heldByBridge(2)]).toEqual([true, false]);
+    await open(2);
+    expect((await scan).success).toBe(true);
   });
 
   // Dec 25 2026: a bridge for clan 2 dropped clan 5's session too (another

@@ -27,6 +27,7 @@ export const ui = {
   "Starting scan...": "Scan wird gestartet...",
   "A scan is already in progress. Please wait for it to finish.": "Es läuft bereits ein Scan. Bitte warte, bis er fertig ist.",
   "Scan in progress": "Scan läuft",
+  "The login bridge is open on this account. Scanning now would sign it out — scans continue when it closes.": "Die Fernanmeldung ist auf diesem Konto offen. Ein Scan würde sie jetzt abmelden – die Scans laufen weiter, sobald sie geschlossen ist.",
   "Scans paused — the Total Battle login has expired": "Scans pausiert — die Total-Battle-Anmeldung ist abgelaufen",
   "Scan failed to start": "Scan konnte nicht starten",
   "Scan started for all active clans. The scanner card in the menu shows its progress.": "Scan für alle aktiven Clans gestartet. Die Scanner-Karte im Menü zeigt den Fortschritt.",
