@@ -53,7 +53,7 @@
 import { SessionExpiredError, type GameClient } from '../game-protocol/client.js';
 import { ANCIENTS_EVENT_TYPE } from '../game-protocol/ancients.js';
 import { endingEventRuns, lastEventReadMs, listEventReads, liveEventRun, liveEventRunByTitle } from '../data/repositories/game-event-repo.js';
-import { CLOSING_READ_LEAD_S, SEASON_EVENT_CODES } from '../config/season-events.js';
+import { CLOSING_READ_LEAD_S, FINAL_CLOSING_LEAD_S, SEASON_EVENT_CODES } from '../config/season-events.js';
 import { TARTAROS_STAGE_TITLE } from '../config/tartaros-goals.js';
 import { OLYMPUS_CODE } from '../game-protocol/olympus.js';
 import { splitSummons } from '../data/summon-windows.js';
@@ -254,14 +254,18 @@ export function setPollGateForTest(g: PollGate | null): void {
 
 /**
  * Whether a run ending at `endsAtSec` needs its closing read now: it ends
- * within CLOSING_READ_LEAD_S and wasn't read since that window opened. With
- * ticks every POLL_TICK_MS the read lands 2–3 minutes before the end (later
- * when the lane was busy at the first tick).
+ * in its last minutes and wasn't read since the current window opened: once
+ * when CLOSING_READ_LEAD_S opens (2–3 min out), then again in the final
+ * FINAL_CLOSING_LEAD_S (~30 s out), so points scored after the first read
+ * aren't lost. With ticks every POLL_TICK_MS a tick lands in each window.
  */
 export function closingReadDue(nowMs: number, endsAtSec: number, lastReadMs: number | null): boolean {
   const endMs = endsAtSec * 1000;
-  const opens = endMs - CLOSING_READ_LEAD_S * 1000;
-  if (nowMs < opens || nowMs >= endMs) return false;
+  if (nowMs >= endMs) return false;
+  // The final window reopens the read so the last minutes aren't lost.
+  const finalOpens = endMs - FINAL_CLOSING_LEAD_S * 1000;
+  const opens = nowMs >= finalOpens ? finalOpens : endMs - CLOSING_READ_LEAD_S * 1000;
+  if (nowMs < opens) return false;
   return lastReadMs === null || lastReadMs < opens;
 }
 
@@ -409,10 +413,11 @@ async function pollTartaros(g: PollGate, clanId: number, k: Kept, nowMs: number)
 /**
  * A Seasonal Kingdom's own events (config/season-events.ts) never write their
  * result anywhere: a run's points are its Clan members tab as last read, and
- * a scan catches a 2-hour run partway. So each running one is read once more
- * in its last minutes — one request (38003) on the kept session. A run the
- * game leaves unanswered is asked again on the next tick, still inside its
- * window (CLOSING_READ_LEAD_S). Returns how many were read.
+ * a scan catches a 2-hour run partway. So each running one is read twice in
+ * its last minutes (closingReadDue): ~3 min out and again ~30 s out, each one
+ * request (38003) on the kept session, so points scored after the first read
+ * aren't lost. A run the game leaves unanswered is asked again on the next
+ * tick, still inside its window. Returns how many were read.
  */
 async function pollClosingReads(g: PollGate, clanId: number, k: Kept, nowMs: number): Promise<number> {
   let done = 0;

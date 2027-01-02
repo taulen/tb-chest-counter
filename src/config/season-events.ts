@@ -34,6 +34,15 @@ export const SEASON_EVENT_CODES: readonly string[] = [
 export const CLOSING_READ_LEAD_S = 3 * 60;
 
 /**
+ * And once more in its final seconds. The first closing read lands 2–3 minutes
+ * out, so points scored after it were lost (Jan 2 2027: Vineweaver's Wrath read
+ * 373.3M at 03:57, 3 min before its 04:00 end, and the last minutes went
+ * unseen). A second read this close to the end catches them. Wider than
+ * POLL_TICK_MS (30 s), so a tick always lands inside [end − this, end).
+ */
+export const FINAL_CLOSING_LEAD_S = 45;
+
+/**
  * A run's standings are its final points when read this close to its end (or
  * after it). Longer than the closing read's lead, so a scan's read just
  * before the closing window counts too.

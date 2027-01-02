@@ -240,14 +240,19 @@ function setPollGateForTest(g) {
 }
 /**
  * Whether a run ending at `endsAtSec` needs its closing read now: it ends
- * within CLOSING_READ_LEAD_S and wasn't read since that window opened. With
- * ticks every POLL_TICK_MS the read lands 2–3 minutes before the end (later
- * when the lane was busy at the first tick).
+ * in its last minutes and wasn't read since the current window opened: once
+ * when CLOSING_READ_LEAD_S opens (2–3 min out), then again in the final
+ * FINAL_CLOSING_LEAD_S (~30 s out), so points scored after the first read
+ * aren't lost. With ticks every POLL_TICK_MS a tick lands in each window.
  */
 function closingReadDue(nowMs, endsAtSec, lastReadMs) {
     const endMs = endsAtSec * 1000;
-    const opens = endMs - season_events_js_1.CLOSING_READ_LEAD_S * 1000;
-    if (nowMs < opens || nowMs >= endMs)
+    if (nowMs >= endMs)
+        return false;
+    // The final window reopens the read so the last minutes aren't lost.
+    const finalOpens = endMs - season_events_js_1.FINAL_CLOSING_LEAD_S * 1000;
+    const opens = nowMs >= finalOpens ? finalOpens : endMs - season_events_js_1.CLOSING_READ_LEAD_S * 1000;
+    if (nowMs < opens)
         return false;
     return lastReadMs === null || lastReadMs < opens;
 }
@@ -415,10 +420,11 @@ async function pollTartaros(g, clanId, k, nowMs) {
 /**
  * A Seasonal Kingdom's own events (config/season-events.ts) never write their
  * result anywhere: a run's points are its Clan members tab as last read, and
- * a scan catches a 2-hour run partway. So each running one is read once more
- * in its last minutes — one request (38003) on the kept session. A run the
- * game leaves unanswered is asked again on the next tick, still inside its
- * window (CLOSING_READ_LEAD_S). Returns how many were read.
+ * a scan catches a 2-hour run partway. So each running one is read twice in
+ * its last minutes (closingReadDue): ~3 min out and again ~30 s out, each one
+ * request (38003) on the kept session, so points scored after the first read
+ * aren't lost. A run the game leaves unanswered is asked again on the next
+ * tick, still inside its window. Returns how many were read.
  */
 async function pollClosingReads(g, clanId, k, nowMs) {
     let done = 0;

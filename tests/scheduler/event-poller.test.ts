@@ -30,7 +30,7 @@ import {
   POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TARTAROS_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
   pollDue, pollTick, setPollGateForTest, withKeptGameSession, type PollGate,
 } from '../../src/scheduler/event-poller.js';
-import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
+import { CLOSING_READ_LEAD_S, FINAL_CLOSING_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
 import { getDb } from '../../src/data/database.js';
 import { listBossReads, listEventReads, saveEventRun } from '../../src/data/repositories/game-event-repo.js';
 import { makeTestDb } from '../helpers/test-db.js';
@@ -435,7 +435,27 @@ describe('closingReadDue', () => {
     expect(closingReadDue(at(CLOSING_READ_LEAD_S / 60 + 1), END, null)).toBe(false);
     expect(closingReadDue(at(CLOSING_READ_LEAD_S / 60), END, null)).toBe(true);
     expect(closingReadDue(at(1), END, at(40))).toBe(true); // a scan's read 40 minutes out doesn't do
-    expect(closingReadDue(at(1), END, at(2))).toBe(false);
+    expect(closingReadDue(at(3), END, at(3))).toBe(false); // just read as the window opened
+  });
+
+  it('is due again in the final seconds, to catch points scored after the first read', () => {
+    // Read 2.5 min out (the first closing read), then the end nears.
+    const firstRead = at(2.5);
+    expect(closingReadDue(at(1), END, firstRead)).toBe(false); // still before the final window
+    expect(closingReadDue(at(FINAL_CLOSING_LEAD_S / 60), END, firstRead)).toBe(true); // final window opens
+    expect(closingReadDue(at(0.2), END, at(0.3))).toBe(false); // already read inside the final window
+  });
+
+  it('reads twice over a run of 30 s ticks: ~3 min out and within the final window', () => {
+    for (let offset = 0; offset < 30; offset += 7) {
+      const reads: number[] = [];
+      let last: number | null = at(40); // a scan 40 min before
+      for (let t = END * 1000 - CLOSING_READ_LEAD_S * 1000 - offset * 1000; t < END * 1000; t += 30_000) {
+        if (closingReadDue(t, END, last)) { reads.push(t); last = t; }
+      }
+      expect(reads.length).toBe(2);
+      expect(END * 1000 - reads[reads.length - 1]).toBeLessThanOrEqual(FINAL_CLOSING_LEAD_S * 1000);
+    }
   });
 
   it('is never due at or after the end', () => {
