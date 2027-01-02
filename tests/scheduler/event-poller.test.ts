@@ -27,7 +27,7 @@ vi.mock('../../src/utils/logger.js', async (importOriginal) => {
   };
 });
 import {
-  POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
+  POLL_ACTIVE_MS, POLL_IDLE_MS, POLL_TARTAROS_MS, POLL_TICK_MS, closingReadDue, dropAllGameSessions, keepGameSession, keptSessionClans,
   pollDue, pollTick, setPollGateForTest, withKeptGameSession, type PollGate,
 } from '../../src/scheduler/event-poller.js';
 import { CLOSING_READ_LEAD_S, FINAL_READ_WITHIN_S } from '../../src/config/season-events.js';
@@ -37,15 +37,15 @@ import { makeTestDb } from '../helpers/test-db.js';
 describe('poll scheduling', () => {
   it('is due at once with no read, then at the interval (shorter while a summon scores)', () => {
     const t = Date.parse('2026-11-22T18:00:00Z');
-    expect(pollDue(t, null, false)).toBe(true);
-    expect(pollDue(t, t - 8 * 60_000, false)).toBe(false);
-    expect(pollDue(t, t - 9.5 * 60_000, false)).toBe(true); // the last tick before 10 min
-    expect(pollDue(t, t - 3 * 60_000, true)).toBe(false);
-    expect(pollDue(t, t - 4.5 * 60_000, true)).toBe(true);
+    expect(pollDue(t, null, POLL_IDLE_MS)).toBe(true);
+    expect(pollDue(t, t - 60_000, POLL_IDLE_MS)).toBe(false);
+    expect(pollDue(t, t - 100_000, POLL_IDLE_MS)).toBe(true); // the last tick before 2 min
+    expect(pollDue(t, t - 8 * 60_000, POLL_TARTAROS_MS)).toBe(false);
+    expect(pollDue(t, t - POLL_TICK_MS, POLL_ACTIVE_MS)).toBe(true);
   });
 
-  it('never leaves more than 10 minutes between reads while the event runs, 5 while a summon scores', () => {
-    // A day of ticks once a minute; summons score 60–110 and 300–312 minutes in.
+  it('never leaves more than 2 minutes between reads while the event runs, 30 seconds while a summon scores', () => {
+    // A day of ticks; summons score 60–110 and 300–312 minutes in.
     const start = Date.parse('2026-11-22T17:00:00Z');
     const live = (t: number) => {
       const m = (t - start) / 60_000;
@@ -54,15 +54,15 @@ describe('poll scheduling', () => {
     let last: number | null = null;
     const gaps: Array<{ gap: number; live: boolean }> = [];
     for (let t = start; t <= start + 24 * 60 * 60_000; t += POLL_TICK_MS) {
-      if (pollDue(t, last, live(t))) {
+      if (pollDue(t, last, live(t) ? POLL_ACTIVE_MS : POLL_IDLE_MS)) {
         if (last !== null) gaps.push({ gap: t - last, live: live(t) && live(last) });
         last = t;
       }
     }
     expect(Math.max(...gaps.map((g) => g.gap))).toBeLessThanOrEqual(POLL_IDLE_MS);
     expect(Math.max(...gaps.filter((g) => g.live).map((g) => g.gap))).toBeLessThanOrEqual(POLL_ACTIVE_MS);
-    // Cheap: about six reads an hour outside summons.
-    expect(gaps.length).toBeLessThan(24 * 7 + 20);
+    // About 30 reads an hour outside summons, 120 inside (62 minutes of them).
+    expect(gaps.length).toBeLessThan(24 * 41 + 130);
   });
 });
 
@@ -131,8 +131,10 @@ describe('pollTick', () => {
     expect(reads.map((r) => [r.source, r.summonsLeft, r.summonsMax, r.summonsUsed, r.members, r.totalPoints])).toEqual([
       ['poll', 1, 2, 1, 2, 8000],
     ]);
-    // Not due again a minute later; due once the interval has passed.
-    expect(await pollTick(Date.now() + 60_000)).toBe(0);
+    // A summon is scoring: not due again within the same tick, due by the next one.
+    expect(await pollTick(Date.now() - 1_000)).toBe(0);
+    expect(await pollTick(Date.now() + POLL_TICK_MS)).toBe(1);
+    calls.splice(2);
     expect(calls).toHaveLength(2);
     expect(await pollTick(Date.now() + POLL_IDLE_MS)).toBe(1);
     expect(calls).toHaveLength(4);
@@ -181,7 +183,7 @@ describe('pollTick', () => {
     expect(await withKeptGameSession(CLAN, async () => 'read')).toBe('read');
     // Not asked again on every tick: the interval counts from the unanswered ask.
     expect(await pollTick(t0 + POLL_TICK_MS)).toBe(0);
-    expect(await pollTick(t0 + 5 * POLL_TICK_MS)).toBe(0);
+    expect(await pollTick(t0 + 2 * POLL_TICK_MS)).toBe(0);
     expect(failing.calls).toEqual([38000, 38003]);
     // Answered again: read, on the same session.
     state.fail = false;
@@ -256,7 +258,7 @@ describe('pollTick', () => {
       expect(calls).toEqual([38003]);
       expect(listEventReads(CLAN, TARTAROS).map((r) => [r.source, r.members, r.totalPoints])).toEqual([['poll', 2, 352_004]]);
       expect(await pollTick(Date.now() + 60_000)).toBe(0);
-      expect(await pollTick(Date.now() + POLL_IDLE_MS)).toBe(1);
+      expect(await pollTick(Date.now() + POLL_TARTAROS_MS)).toBe(1);
       expect(calls).toEqual([38003, 38003]);
     });
 
@@ -287,12 +289,12 @@ describe('pollTick', () => {
       expect(c.calls).toEqual([38003]);
       state.empty = false;
       state.fail = true;
-      expect(await pollTick(t0 + POLL_IDLE_MS)).toBe(0);
+      expect(await pollTick(t0 + POLL_TARTAROS_MS)).toBe(0);
       expect(c.calls).toEqual([38003, 38003]);
       expect(keptSessionClans()).toEqual([CLAN]);
       expect(listEventReads(CLAN, TARTAROS)).toEqual([]);
       state.fail = false;
-      expect(await pollTick(t0 + 2 * POLL_IDLE_MS)).toBe(1);
+      expect(await pollTick(t0 + 2 * POLL_TARTAROS_MS)).toBe(1);
     });
   });
 

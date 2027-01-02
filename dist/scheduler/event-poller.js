@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.POLL_ACTIVE_MS = exports.POLL_IDLE_MS = exports.POLL_TICK_MS = void 0;
+exports.POLL_TARTAROS_MS = exports.POLL_ACTIVE_MS = exports.POLL_IDLE_MS = exports.POLL_TICK_MS = void 0;
 exports.pollDue = pollDue;
 exports.keepGameSession = keepGameSession;
 exports.dropGameSession = dropGameSession;
@@ -14,9 +14,9 @@ exports.closingReadDue = closingReadDue;
 exports.pollTick = pollTick;
 /**
  * Rise of the Ancients between scans: while the event runs, each clan's Tin Man
- * standings are read again every ~10 minutes (every ~5 while a summon is
- * scoring), so the summons a run is split into (data/summon-windows.ts) are
- * not blurred by the scan interval. Two requests per clan per read: the window
+ * standings are read again every ~2 minutes (every ~30 seconds while a summon
+ * is scoring, Jan 2 2027: who hits when), so the summons a run is split into
+ * (data/summon-windows.ts) are not blurred by the scan interval. Two requests per clan per read: the window
  * header (38000, summons left) and the standings (38003) — event-read.ts.
  *
  * It never signs in. It reuses the game session the clan's last scan signed in
@@ -77,21 +77,22 @@ const log_throttle_js_1 = require("../utils/log-throttle.js");
 const log = (0, logger_js_1.childLogger)('event-poll');
 const warner = (0, log_throttle_js_1.createCoalescedWarner)((m) => log.warn({ noAlert: true }, m), 60 * 60_000);
 /** How often the poller looks (it reads only when a clan is due). */
-exports.POLL_TICK_MS = 60_000;
-/** Reads at most this far apart while the event runs. */
-exports.POLL_IDLE_MS = 10 * 60_000;
+exports.POLL_TICK_MS = 30_000;
+/** Rise of the Ancients: reads at most this far apart while the event runs, so a summon's start is seen soon. */
+exports.POLL_IDLE_MS = 2 * 60_000;
 /** … and this far apart while a summon is scoring. */
-exports.POLL_ACTIVE_MS = 5 * 60_000;
+exports.POLL_ACTIVE_MS = 30_000;
+/** A running Trial of Tartaros: reads at most this far apart. */
+exports.POLL_TARTAROS_MS = 10 * 60_000;
 /**
  * Whether a clan's next read is due, checked once per tick: a read is made on
  * the last tick before the gap would pass the interval, so with ticks every
  * POLL_TICK_MS two reads are never more than the interval apart. A clan with
  * no read yet is due at once.
  */
-function pollDue(nowMs, lastReadMs, summonLive) {
+function pollDue(nowMs, lastReadMs, interval) {
     if (lastReadMs === null)
         return true;
-    const interval = summonLive ? exports.POLL_ACTIVE_MS : exports.POLL_IDLE_MS;
     return nowMs - lastReadMs + exports.POLL_TICK_MS > interval;
 }
 const kept = new Map();
@@ -269,7 +270,7 @@ async function pollAncients(g, clanId, k, nowMs) {
         const reads = (0, ancients_game_js_1.toSummonReads)((0, game_event_repo_js_1.listEventReads)(clanId, key));
         const split = (0, summon_windows_js_1.splitSummons)(reads, { now: nowMs, running: true });
         const live = split.groups[split.groups.length - 1]?.live ?? false;
-        if (!pollDue(nowMs, lastAsked(k, 'ancients', reads.length ? reads[reads.length - 1].at : null), live))
+        if (!pollDue(nowMs, lastAsked(k, 'ancients', reads.length ? reads[reads.length - 1].at : null), live ? exports.POLL_ACTIVE_MS : exports.POLL_IDLE_MS))
             return false;
         const got = await g.runOnLane(clanId, async () => {
             // Re-checked on the lane: the bridge may have opened, or a scan kept a newer session.
@@ -305,7 +306,7 @@ async function pollAncients(g, clanId, k, nowMs) {
     }
 }
 /**
- * One clan's running Trial of Tartaros, when due (POLL_IDLE_MS since its last
+ * One clan's running Trial of Tartaros, when due (POLL_TARTAROS_MS since its last
  * read, the scan's included): one request (38003). Its points are the
  * Olympian Sigils each member has collected, which the Sigil planner counts
  * their personal goal down from. True when it was read.
@@ -315,7 +316,7 @@ async function pollTartaros(g, clanId, k, nowMs) {
         const run = (0, game_event_repo_js_1.liveEventRunByTitle)(clanId, olympus_js_1.OLYMPUS_CODE, tartaros_goals_js_1.TARTAROS_STAGE_TITLE, Math.floor(nowMs / 1000));
         if (!run || g.laneBusy(clanId))
             return false;
-        if (!pollDue(nowMs, lastAsked(k, 'tartaros', (0, game_event_repo_js_1.lastEventReadMs)(clanId, run)), false))
+        if (!pollDue(nowMs, lastAsked(k, 'tartaros', (0, game_event_repo_js_1.lastEventReadMs)(clanId, run)), exports.POLL_TARTAROS_MS))
             return false;
         const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
         const got = await g.runOnLane(clanId, async () => {
@@ -355,7 +356,7 @@ async function pollTartaros(g, clanId, k, nowMs) {
  * a scan catches a 2-hour run partway. So each running one is read once more
  * in its last minutes — one request (38003) on the kept session. A run the
  * game leaves unanswered is asked again on the next tick, still inside its
- * window (CLOSING_READ_LEAD_S: three asks at most). Returns how many were read.
+ * window (CLOSING_READ_LEAD_S). Returns how many were read.
  */
 async function pollClosingReads(g, clanId, k, nowMs) {
     let done = 0;

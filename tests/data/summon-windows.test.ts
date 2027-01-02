@@ -68,6 +68,14 @@ describe('summon windows', () => {
     expect(shape(reads, T0 + 21 * MIN)).toEqual([[1, 1, 0, 3, true]]);
   });
 
+  it('reads every 30 seconds: a short lull is not the end, three quiet minutes are', () => {
+    const reads = [at(0, 2, 0), at(2, 1, 5), at(2.5, 1, 0), at(3, 1, 0), at(3.5, 1, 4), at(4, 1, 0), at(6, 1, 0)];
+    expect(shape(reads, T0 + 6 * MIN)).toEqual([[1, 1, 0, 6, true]]);
+    expect(shape([...reads, at(6.5, 1, 0)], T0 + 6.5 * MIN)).toEqual([[1, 1, 0, 7, false]]);
+    // A second drop inside a lull is still one column: nothing shows the first was over.
+    expect(shape([...reads, at(6.4, 0, 3)], T0 + 7 * MIN)).toEqual([[1, 2, 0, 7, true]]);
+  });
+
   it('counts summons used before the first read from the run\'s start', () => {
     // First read mid-run: 1 of 2 left and points already in.
     const reads = [at(0, 1, 50, 9000), at(10, 1, 0, 9000), at(20, 0, 30, 15000), at(30, 0, 0, 15000)];

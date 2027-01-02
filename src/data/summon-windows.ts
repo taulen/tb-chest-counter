@@ -7,13 +7,14 @@
  *
  *   - it STARTS when "Summons left" drops between two reads (or, with no
  *     summons-left to go by, when points move after a flat read);
- *   - it ENDS when points stop moving (a flat read after its start), at the
+ *   - it ENDS when points stop moving (no change for FLAT_MS after its start �
+ *     reads come every ~30 s during a summon, so one flat read is only a lull), at the
  *     latest 50 minutes after it started, or when the next summon starts;
  *   - its points per member = their points at its end − at its start (the read
  *     before the drop).
  *
  * Back-to-back summons are only split when the reads clearly separate them: a
- * flat read (or 50 minutes) between the first one's start and the read before
+ * flat stretch (or 50 minutes) between the first one's start and the read before
  * the second one's drop. Otherwise they are ONE group ("Summons 2–3"), the
  * total of both, which is what the leaders did by hand. Two drops between the
  * same two reads are always one group. Never invent a split. Pure; tested in
@@ -22,6 +23,9 @@
 
 /** The longest a summon runs (user, Nov 2026: "each summon lasts 1 to 50 minutes"). */
 export const MAX_SUMMON_MS = 50 * 60_000;
+
+/** Points unmoved for this long: the summon is over. */
+export const FLAT_MS = 3 * 60_000;
 
 export interface SummonRead {
   /** Epoch ms of the read. */
@@ -77,10 +81,14 @@ export function splitSummons(
   if (used === 0 && r0.total > 0) used = 1;
   if (used > 0) groups.push({ first: 1, last: used, from: null, to: 0, live: false, startedAfter: null, startedBy: r0.at, startIdx: 0 });
 
-  // A group's points are final by read k: a flat read after its latest start,
-  // or the longest a summon runs has passed since that start.
+  // For each read, when points last moved (that read's time; the first read if never).
+  const movedAt: number[] = [];
+  r.forEach((x, i) => movedAt.push(i === 0 || x.changed > 0 ? x.at : movedAt[i - 1]));
+
+  // A group's points are final by read k: nothing moved for FLAT_MS since its
+  // latest start, or the longest a summon runs has passed since that start.
   const finalBy = (g: { startIdx: number; startedBy: number }, k: number): boolean =>
-    (k > g.startIdx && r[k].changed === 0) || r[k].at >= g.startedBy + cap;
+    (k > g.startIdx && r[k].changed === 0 && r[k].at - Math.max(movedAt[k], r[g.startIdx].at) >= FLAT_MS) || r[k].at >= g.startedBy + cap;
 
   let lastLeft = r0.left;
   /** Summons inferred from movement while summons-left was unknown, since `lastLeft`. */
