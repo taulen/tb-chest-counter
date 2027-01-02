@@ -1092,26 +1092,6 @@ function createApiRouter(scanLoop) {
         }
         res.json({ ok: true, cleared: prev !== null });
     });
-    // GET /api/admin/map-probe?clanId=5 — a one-off proof (Jan 2 2027): one 312
-    // with no session (refused), then a whole-kingdom tile sweep on the clan's
-    // already-open game session. Read-only on the game; full result to
-    // data/exports/, census to the System log. Superadmin; needs a live session
-    // (a recent scan or an open login bridge). Defaults to SK7 (clan 5, k1071).
-    router.get('/admin/map-probe', auth_js_1.requireSuperAdmin, async (req, res) => {
-        const clanId = Number.parseInt(String(req.query.clanId ?? '5'), 10) || 5;
-        const { keptGameSession } = await import('../../scheduler/event-poller.js');
-        const live = keptGameSession(clanId);
-        if (!live) {
-            return res.status(409).json({ error: `No live game session for clan #${clanId}. Open its login bridge or wait for its next scan, then retry.` });
-        }
-        (0, user_repo_js_1.logAction)(req.user.id, 'map_probe', { clanId, kingdom: live.realmId });
-        const { startMapProbe } = await import('../../scheduler/map-probe.js');
-        const anonymousAttempt = await startMapProbe(clanId, live);
-        res.json({
-            started: true, clanId, kingdom: live.realmId, anonymousAttempt,
-            note: 'The kingdom sweep runs in the background — watch the System log, and data/exports/ for the full file.',
-        });
-    });
     // GET /api/export/catalog - chest names, source keys, and admin corrections
     // as a single JSON file intended to be committed into the repo so new
     // deployments can seed SOURCE_POINTS / SOURCE_CHEST_POINTS from it.

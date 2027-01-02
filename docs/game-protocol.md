@@ -1563,6 +1563,47 @@ login into another's file.
 - Only our own clan's record carries members and gifts; records of other clans
   (fetched when browsing rankings) come with empty lists.
 
+### Most reads need NO session at all (Jan 2 2027)
+
+The realm server enforces a session only on *some* requests. Fired with an
+**empty session and empty access token** (no login, no cookies, plain `fetch`
+from node), realm 1071 answered these with full, real data:
+
+| Read | Session-less reply |
+|---|---|
+| 15000 clan record | 99 members + 701 gifts (our own clan) |
+| 15031 clan ledger | 281 KB — the whole resource/donation ledger |
+| 601 city interior | 13.9 KB — buildings, troops, owner, coords |
+| 402 player records | full |
+| 312 map tiles | full (objects + cities) |
+| 25 clan stats, 23 ranking, 28001 medals, 15200 summaries | full |
+
+Refused with **"Session is expired"** (these need a real session): **38000 /
+38003** (event header & standings — the points data), **14003** (capital
+border / help points), **414** (chat token). And **15013 claim** is a *write*,
+never fired in the probe — collecting chests always needs the session.
+
+Two quirks that decide whether a session-less read works:
+- **The owner-id trap.** A read carrying the object's **real owner** player id
+  but no session is refused ("session expired" — you can't *act as* that player
+  unauthenticated), yet the **same read with any other / bogus id returns the
+  full object**. 601 proved it: owner id → refused; a bogus id → 13.9 KB of the
+  same city. So session-less reads use a throwaway id.
+- **15000 still wants a valid player id** (a bogus one is NACK'd, type
+  `4294967295`); any real player id in the head does.
+- The `realm_id → logic_url` map is on the **logged-out** public page (no
+  `suid`), so even the server address needs no account.
+
+**Why this matters.** Only the **login (203)** supersedes an account's session,
+so a session-less read presents no session and can **never log anyone out**
+(unlike a scan's sign-in). Members, the gift/chest list, the ledger, cities,
+stats and the map — of *any* clan in *any* kingdom — are readable with no
+account. Only **event points (38xxx), capital border, chat, and claiming
+(15013)** still need a real logged-in session; that is the real reason the
+scanner holds one. To reproduce: `requestHead(type, seq, playerId, '', '')`
+(empty session + token), `logic_url` from the public `/en/` page, a real
+player/clan id as target.
+
 ## Login chain
 
 1. `GET https://totalbattle.com/en/` with the clan's stored cookies
