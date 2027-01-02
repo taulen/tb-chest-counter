@@ -1,7 +1,7 @@
 /**
- * The map probe (Jan 2 2027): a session-less 312 is refused, and the sweep
- * reads every tile of the kingdom on a live session. Proof that map reads need
- * a logged-in session — there is no anonymous tile endpoint.
+ * The map probe (Jan 2 2027): the session-less test reads tiles KNOWN to be
+ * populated (an empty corner answering "0 objects" proves nothing), and the
+ * sweep reads every tile of the kingdom on a live session.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameClient } from '../../src/game-protocol/client.js';
@@ -10,34 +10,41 @@ import { census, probeWithoutSession, sweepKingdom } from '../../src/scheduler/m
 
 afterEach(() => vi.restoreAllMocks());
 
-function live(mapTiles: (ids: number[]) => Promise<unknown>) {
+function stub(mapTiles: (ids: number[]) => Promise<unknown>) {
   return { url: 'https://g/rubens-realm1071', realmId: 1071, playerId: 77, mapTiles: vi.fn(mapTiles) } as unknown as GameClient;
 }
+const objects = (n: number) => Array.from({ length: n }, (_, i) => ({ objectId: i }) as never);
 
 describe('probeWithoutSession', () => {
-  it('reports refused when the session-less 312 throws', async () => {
-    const shared = live(async () => { throw new Error('Session is expired'); });
+  it('verdict answered-with-data when the session-less read returns objects', async () => {
+    const shared = stub(async () => ({}));
     vi.spyOn(GameClient, 'onSharedSession').mockReturnValue(shared);
-    const r = await probeWithoutSession(live(async () => ({})));
-    expect(r.refused).toBe(true);
-    expect(r.detail).toContain('Session is expired');
-    // Built with an empty session and token — no identity presented.
+    vi.spyOn(messages, 'parseMapObjects').mockReturnValue(objects(7));
+    const r = await probeWithoutSession(stub(async () => ({})), [1275], 12);
+    expect(r).toMatchObject({ refused: false, verdict: 'answered-with-data', anonymousObjects: 7, liveObjects: 12 });
+    // An empty session and token — no identity presented.
     expect(GameClient.onSharedSession).toHaveBeenCalledWith(expect.objectContaining({ session: '', accessToken: '' }));
   });
 
-  it('reports answered if the game ever returns tiles without a session', async () => {
-    vi.spyOn(GameClient, 'onSharedSession').mockReturnValue(live(async () => ({ body: [] })));
-    vi.spyOn(messages, 'parseMapObjects').mockReturnValue([{ objectId: 1 } as never]);
-    const r = await probeWithoutSession(live(async () => ({})));
-    expect(r.refused).toBe(false);
-    expect(r.detail).toContain('ANSWERED');
+  it('verdict answered-empty when it answers but returns nothing where the live session has objects', async () => {
+    vi.spyOn(GameClient, 'onSharedSession').mockReturnValue(stub(async () => ({})));
+    vi.spyOn(messages, 'parseMapObjects').mockReturnValue(objects(0));
+    const r = await probeWithoutSession(stub(async () => ({})), [1275], 12);
+    expect(r).toMatchObject({ refused: false, verdict: 'answered-empty', anonymousObjects: 0, liveObjects: 12 });
+  });
+
+  it('verdict refused when the session-less read throws', async () => {
+    vi.spyOn(GameClient, 'onSharedSession').mockReturnValue(stub(async () => { throw new Error('Session is expired'); }));
+    const r = await probeWithoutSession(stub(async () => ({})), [1275], 12);
+    expect(r).toMatchObject({ refused: true, verdict: 'refused' });
+    expect(r.detail).toContain('Session is expired');
   });
 });
 
 describe('sweepKingdom', () => {
   it('reads all 2500 tiles in batches of 9 and dedupes by id', async () => {
     const asked: number[][] = [];
-    const client = live(async (ids) => { asked.push(ids); return { tiles: ids }; });
+    const client = stub(async (ids) => { asked.push(ids); return { tiles: ids }; });
     vi.spyOn(messages, 'parseMapObjects').mockImplementation((f) => (f as unknown as { tiles: number[] }).tiles.map((t) => ({ objectId: t % 5, type: 10000 } as never)));
     vi.spyOn(messages, 'parseMapCities').mockReturnValue([]);
     const r = await sweepKingdom(client, undefined, () => Promise.resolve());

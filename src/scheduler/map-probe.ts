@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 import { GameClient } from '../game-protocol/client.js';
-import { parseMapCities, parseMapObjects, type MapCity, type MapObject } from '../game-protocol/messages.js';
+import { parseMapCities, parseMapObjects, tileOf, type MapCity, type MapObject } from '../game-protocol/messages.js';
 import { READ_GAP, requestGap } from '../utils/request-gap.js';
 import { childLogger } from '../utils/logger.js';
 
@@ -24,22 +24,52 @@ const KINGDOM_TILES = 2500;
 const TILE_BATCH = 9;
 
 export interface AnonymousAttempt {
-  /** The game refused a 312 carrying no session. */
+  /** The game refused a 312 carrying no session (it threw instead of answering). */
   refused: boolean;
+  /** Objects the session-less read returned for `tiles`. */
+  anonymousObjects: number;
+  /** Objects the SAME tiles hold on the live (signed-in) session — the benchmark. */
+  liveObjects: number;
+  /** The tiles compared. */
+  tiles: number[];
+  /**
+   * The verdict: 'answered-empty' (answered but stripped to nothing where the
+   * live session sees objects → auth gates the data), 'answered-with-data'
+   * (returned the objects → no auth needed), or 'refused' (threw).
+   */
+  verdict: 'answered-with-data' | 'answered-empty' | 'refused';
   detail: string;
 }
 
-/** One 312 on the same server with an EMPTY session and access token: does the game answer? */
-export async function probeWithoutSession(live: GameClient): Promise<AnonymousAttempt> {
-  const anon = GameClient.onSharedSession({
+/** A client on the same server carrying an EMPTY session and access token — no identity at all. */
+function sessionless(live: GameClient): GameClient {
+  return GameClient.onSharedSession({
     url: live.url, realmId: live.realmId, playerId: live.playerId, clanId: 0, session: '', accessToken: '',
   });
+}
+
+/** Objects a 312 for `tiles` returns on `client` (one request). */
+async function readObjects(client: GameClient, tiles: number[]): Promise<number> {
+  return parseMapObjects(await client.mapTiles(tiles)).length;
+}
+
+/**
+ * Read `tiles` (known to hold `liveObjects` on the live session) with no
+ * session, and judge what comes back. Reading tiles we KNOW are full is the
+ * real test: an empty corner answering "0 objects" proves nothing.
+ */
+export async function probeWithoutSession(live: GameClient, tiles: number[], liveObjects: number): Promise<AnonymousAttempt> {
+  const base = { anonymousObjects: 0, liveObjects, tiles };
+  let anonymousObjects: number;
   try {
-    const frame = await anon.mapTiles([0]);
-    return { refused: false, detail: `the game ANSWERED a session-less 312 with ${parseMapObjects(frame).length} objects` };
+    anonymousObjects = await readObjects(sessionless(live), tiles);
   } catch (err) {
-    return { refused: true, detail: String(err instanceof Error ? err.message : err) };
+    return { ...base, refused: true, verdict: 'refused', detail: `the game REFUSED a session-less 312: ${String(err instanceof Error ? err.message : err)}` };
   }
+  if (anonymousObjects > 0) {
+    return { ...base, anonymousObjects, refused: false, verdict: 'answered-with-data', detail: `the game ANSWERED a session-less 312 with ${anonymousObjects} objects (live sees ${liveObjects} on the same tiles) — NO session needed to read the map` };
+  }
+  return { ...base, anonymousObjects, refused: false, verdict: 'answered-empty', detail: `the game answered a session-less 312 but with 0 objects where the live session sees ${liveObjects} — the data is gated behind a logged-in session` };
 }
 
 export interface MapProbeResult {
@@ -91,14 +121,23 @@ export function census(r: MapProbeResult): string {
   return `${r.tilesRead} tiles → ${r.objects.length} objects (${top || 'none'}), ${r.cities.length} cities (${shielded} shielded, ${burning} burning, ${clans} clans)`;
 }
 
+/** A 3×3 block of tiles at the middle of the map — where a kingdom is densest, so the session-less test reads tiles that hold something. */
+export const CENTER_TILES: number[] = (() => {
+  const out: number[] = [];
+  for (let ty = 24; ty <= 26; ty++) for (let tx = 24; tx <= 26; tx++) out.push(tileOf(tx * 20, ty * 20));
+  return out;
+})();
+
 /**
- * Run the probe on a live session: the session-less attempt first (returned at
- * once for the reply), then the kingdom sweep in the background, logged and
- * written to a file. Never throws from the background work.
+ * Run the probe on a live session: read a known-populated central region, run
+ * the session-less test against those same tiles (returned at once — the
+ * conclusive verdict), then the whole-kingdom sweep in the background, logged
+ * and written to a file. Never throws from the background work.
  */
 export async function startMapProbe(clanId: number, live: GameClient): Promise<AnonymousAttempt> {
-  const anon = await probeWithoutSession(live);
-  log.info(`Map probe clan #${clanId}: a 312 with no session was ${anon.refused ? 'REFUSED' : 'ANSWERED'} — ${anon.detail}`);
+  const liveObjects = await readObjects(live, CENTER_TILES).catch(() => 0);
+  const anon = await probeWithoutSession(live, CENTER_TILES, liveObjects);
+  log.info(`Map probe clan #${clanId}: session-less read of ${CENTER_TILES.length} central tiles — ${anon.detail}`);
   void (async () => {
     try {
       const result = await sweepKingdom(live, (n) => log.info(`Map probe clan #${clanId}: ${n}/${KINGDOM_TILES} tiles read`));
