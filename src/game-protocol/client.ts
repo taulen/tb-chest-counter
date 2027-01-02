@@ -567,16 +567,22 @@ export class GameClient {
     readonly journalToken: string | null = null,
   ) {}
 
+  /** Each player's last sign-in by this process: the site page's addresses, for a shared session. */
+  private static readonly lastSignIn = new Map<number, GameClient>();
+
   /** Request numbers for shared sessions: far above the page's own, and never used twice. */
   private static sharedSeq = 50_000;
 
   /**
    * A client on a session someone else signed in with — the login bridge's
    * page (web/login-bridge/game-session.ts). No login: nothing is superseded.
-   * For realm asks only; it has no rating, chat or other server's address.
+   * The rating, chat and other servers' addresses come from this player's last
+   * sign-in here (in memory); without one (`suid` '') it is for realm asks only.
    */
   static onSharedSession(s: { url: string; realmId: number; playerId: number; clanId: number; session: Wire; accessToken: string }): GameClient {
-    const client = new GameClient(s.url, s.playerId, s.realmId, s.clanId, '', s.session, '', null, undefined, s.accessToken);
+    const known = GameClient.lastSignIn.get(s.playerId);
+    const from = known?.realmId === s.realmId ? known : undefined;
+    const client = new GameClient(s.url, s.playerId, s.realmId, s.clanId, from?.nickname ?? '', s.session, from?.suid ?? '', from?.ratingUrl ?? null, from?.servers, s.accessToken);
     client.seq = GameClient.sharedSeq;
     GameClient.sharedSeq += 10_000;
     return client;
@@ -628,11 +634,13 @@ export class GameClient {
     const profile = Array.isArray(root) && Array.isArray(root[6]) ? (root[6][2] as Wire[] | undefined) : undefined;
     const nickname = Array.isArray(profile) && typeof profile[0] === 'string' ? profile[0] : '';
     const clanId = Array.isArray(profile) && Array.isArray(profile[1]) && typeof profile[1][0] === 'number' ? profile[1][0] : 0;
-    return new GameClient(url, start.playerId, start.realmId, clanId, nickname, session, boot.suid, boot.ratingUrls[0] ?? null, {
+    const client = new GameClient(url, start.playerId, start.realmId, clanId, nickname, session, boot.suid, boot.ratingUrls[0] ?? null, {
       realmUrls: boot.realmUrls,
       ratingProxyUrl: boot.ratingProxyUrl,
       regUrl: boot.regUrls[0] ?? null,
     }, findJournalToken(root ?? null));
+    GameClient.lastSignIn.set(client.playerId, client);
+    return client;
   }
 
   /**

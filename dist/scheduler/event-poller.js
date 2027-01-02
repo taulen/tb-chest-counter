@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.POLL_TARTAROS_MS = exports.POLL_ACTIVE_MS = exports.POLL_IDLE_MS = exports.POLL_TICK_MS = void 0;
 exports.pollDue = pollDue;
+exports.reusableGameSession = reusableGameSession;
 exports.keepGameSession = keepGameSession;
 exports.dropGameSession = dropGameSession;
 exports.dropAllGameSessions = dropAllGameSessions;
@@ -104,8 +105,26 @@ const kept = new Map();
 let gate = null;
 let timer = null;
 let ticking = false;
-/** After a clan's scan: its game session, for reads until the next scan. */
+/** A kept session older than this isn't scanned on: a sign-in a day keeps the saved website login in use. */
+const REUSE_MAX_MS = 24 * 3600_000;
+/**
+ * The clan's kept session, for its next scan to run on instead of signing in
+ * (Jan 2 2027). Not one the game has already refused an event read on.
+ */
+function reusableGameSession(clanId, nowMs = Date.now()) {
+    const k = kept.get(clanId);
+    if (!k || k.expiredAt !== undefined || nowMs - k.client.signedInAt > REUSE_MAX_MS)
+        return undefined;
+    return k.client;
+}
+/** After a clan's scan: its game session, for reads until the next scan, and that scan itself. */
 function keepGameSession(clanId, client) {
+    const k = kept.get(clanId);
+    if (k?.client === client) { // scanned on the kept one: what the game refused on it stays refused
+        k.keptAt = Date.now();
+        k.unanswered.clear();
+        return;
+    }
     kept.set(clanId, { client, keptAt: Date.now(), unanswered: new Map() });
 }
 /** The kept session's age and last answers, for a failed read's warning ('' when the client can't say). */

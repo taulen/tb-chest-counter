@@ -265,7 +265,14 @@ Playwright's `route()` turns the HTTP cache off) and the between-scans reads
 run on it: the Tin Man every 30 s, epics, closing reads
 (`shareBridgeSession` in loop.ts). Only for a player on that clan's roster, so a
 login on another account never writes its clan's standings here. It is offered
-again every 30 s of play, so a dropped one comes back. That clan's own scans still wait.
+again every 30 s of play, so a dropped one comes back.
+
+**Its scans run on that session too** (`waitsForBridge`), never signing in: if
+the game refuses the session, or this process has not signed that player in
+since it started (the rating and chat servers' addresses come from there), they
+wait until the bridge closes. Other clans on the account wait either way. When
+the bridge closes its session is kept, and a scan soon after runs on it, or
+signs in if it ended with the page.
 
 The pause also drops the kept game sessions the bridge's login supersedes:
 its clan's, every clan's on the same account, and any clan's whose account is

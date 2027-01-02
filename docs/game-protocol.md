@@ -1551,6 +1551,13 @@ login into another's file.
   their login ends the scan's session for the event service (between-scans
   reads get "Session is expired", Dec 27 2026), and each scan's login takes the
   account back from their device.
+  So **a scan runs on the live session when there is one** (Jan 2 2027,
+  `openScanSession`): the one the last scan kept, or the login bridge's. It
+  signs in only when there is none, the game refuses it (the event service is
+  asked first, 38000: a superseded session still answers some asks), every
+  claim on it was refused, or its sign-in is a day old (which keeps the saved
+  website login in use). A failed read before anything is claimed starts over
+  with a sign-in. While the bridge is open on the account it never signs in.
 - **The game server gets no cookies.** Its only auth is the session id from
   the login reply. The website cookies are only for steps 1–2 below.
 - Only our own clan's record carries members and gifts; records of other clans

@@ -14,6 +14,7 @@ import { getDb } from '../../src/data/database.js';
 import { clearClanNeedsReauth, markClanNeedsReauth } from '../../src/data/repositories/clan-repo.js';
 import { getLastScanAttemptAtByClan, recordScanAttempt } from '../../src/data/repositories/session-repo.js';
 import { clearClanScanAccount, setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
+import { GameClient } from '../../src/game-protocol/client.js';
 import { ScanLoop } from '../../src/scheduler/loop.js';
 import { keepGameSession, keptGameSession, keptSessionClans } from '../../src/scheduler/event-poller.js';
 import { RESTART_SCAN_DELAY_MS } from '../../src/scheduler/scan-due.js';
@@ -276,15 +277,41 @@ describe('after the login bridge', () => {
     const client = keptGameSession(5);
     expect(client).toMatchObject({ clanId: 9005, playerId: 77, realmId: 1071 });
     expect([gate.paused(5), gate.paused(2)]).toEqual([false, false]);
-    expect(l.heldByBridge(5)).toBe(true); // read, not scanned
+    expect(l.waitsForBridge(5)).toBe(true); // read, not scanned: the other servers' addresses aren't known
     await l.shareBridgeSession(page);
     expect(keptGameSession(5)).toBe(client); // the same session keeps its client
     await l.shareBridgeSession({ ...page, session: 'b' });
     expect(keptGameSession(5)).not.toBe(client); // signed in again in the bridge
     l.resume();
     await tick();
-    expect(keptSessionClans()).toEqual([2]);
+    // The bridge's session is the account's live one: kept, and a scan on it soon.
+    expect(keptSessionClans().sort()).toEqual([2, 5]);
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(90 + 10 * 60); // 10 min after its last attempt
     expect(gate.paused(2)).toBe(false);
+  });
+
+  // Jan 2 2027, user: "re-use existing active session whenever we can".
+  it('scans the bridge\'s clan on the bridge\'s own session while it is open, the rest of its account waits', async () => {
+    const { l, started, open, fire } = await scannedOnce({ 5: 60, 6: 60 }, [5]);
+    setClanScanAccount(6, 'tb:5', null, 'scan');
+    const db = getDb();
+    db.prepare(`INSERT INTO game_clan_info (clan_id, game_clan_id, tag, name, updated_at) VALUES (5, 9005, 'T', 'T', 'x')`).run();
+    db.prepare(`INSERT INTO game_players (clan_id, player_id, name, in_clan, first_seen, last_seen) VALUES (5, 77, 'Ann', 1, 'x', 'x')`).run();
+    const last = (GameClient as unknown as { lastSignIn: Map<number, unknown> }).lastSignIn;
+    last.set(77, { realmId: 1071, suid: 'tb:5', nickname: 'Ann', ratingUrl: null, servers: undefined });
+    at(T0 + 90_000 + 60 * MIN);
+    l.pause(5);
+    await tick();
+    expect([l.waitsForBridge(5), l.waitsForBridge(6)]).toEqual([true, true]);
+    await l.shareBridgeSession({ url: 'https://g.totalbattle.com/rubens-realm1071', realmId: 1071, playerId: 77, session: 'a', accessToken: 't' });
+    last.delete(77);
+    expect([l.waitsForBridge(5), l.waitsForBridge(6)]).toEqual([false, true]);
+    const { done } = await fire();
+    expect(started).toEqual([5]);
+    await open(5);
+    await done;
+    l.resume();
+    expect(l.waitsForBridge(6)).toBe(false);
   });
 
   // Jan 2 2027: one clan's bridge used to stop every clan's scans.

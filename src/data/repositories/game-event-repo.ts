@@ -290,6 +290,14 @@ export function endingEventRuns(clanId: number, codes: readonly string[], nowSec
   ).all(clanId, ...codes, nowSec, nowSec, nowSec + withinSec) as Parameters<typeof rowToRun>[0][]).map(rowToRun);
 }
 
+/** The clan's newest event run: a real one to ask the event service about. */
+export function newestEventRun(clanId: number): EventRunKey | null {
+  const r = getDb().prepare(
+    `SELECT event_type, run, occurrence FROM game_event_runs WHERE clan_id = ? ORDER BY COALESCE(starts_at, 0) DESC, last_read DESC LIMIT 1`,
+  ).get(clanId) as { event_type: number; run: number; occurrence: number } | undefined;
+  return r ? { eventType: r.event_type, run: r.run, occurrence: r.occurrence } : null;
+}
+
 /** When the run's standings were last read (epoch ms), or null when never. */
 export function lastEventReadMs(clanId: number, key: EventRunKey): number | null {
   const r = getDb().prepare(

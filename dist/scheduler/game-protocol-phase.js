@@ -3,7 +3,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CITY_PARSERS = exports.MAX_CITIES_PER_CYCLE = exports.WrongClanLoginError = void 0;
+exports.CITY_PARSERS = exports.MAX_CITIES_PER_CYCLE = exports.NoSessionToReuseError = exports.WrongClanLoginError = void 0;
+exports.openScanSession = openScanSession;
 exports.runGameProtocolCapture = runGameProtocolCapture;
 exports.citiesToRead = citiesToRead;
 exports.collectCaptureExtras = collectCaptureExtras;
@@ -64,8 +65,56 @@ class WrongClanLoginError extends Error {
 exports.WrongClanLoginError = WrongClanLoginError;
 /** Player lookups per request; the game client itself asks for ~90 at a time. */
 const PLAYER_BATCH = 100;
+/** The only session this scan may use is gone, and signing in would end the one someone plays on. */
+class NoSessionToReuseError extends Error {
+}
+exports.NoSessionToReuseError = NoSessionToReuseError;
 /**
- * The part of a scan that has to come before claiming: sign in, the clan
+ * The game session a scan runs on, with the clan's record read on it: the live
+ * one when there is one, a sign-in only when there isn't (Jan 2 2027, user:
+ * "re-use existing active session whenever we can"). A sign-in ends whatever
+ * else plays on the account. After a sign-in elsewhere the game still answers
+ * some asks on the old session, never the event service's (docs/game-protocol.md
+ * "Session is expired"), so that one is asked first: a half-dead session would
+ * scan without the events' points.
+ */
+async function openScanSession(clanId, opts) {
+    if (opts.reuse) {
+        const client = opts.reuse;
+        try {
+            const run = (0, game_event_repo_js_1.newestEventRun)(clanId);
+            if (run) {
+                await client.eventProgress(run.eventType, run.run).catch((err) => {
+                    // No header for this run is an answer too; a refused session is not.
+                    if (err instanceof client_js_1.SessionExpiredError || !(err instanceof client_js_1.GameProtocolError))
+                        throw err;
+                });
+            }
+            const clanFrame = await client.clanRecord();
+            if (!(0, messages_js_1.parseClanRecord)(clanFrame)?.members.length)
+                throw new Error('it returned no member list');
+            log.info(`Clan #${clanId}: scanning on the game session still open (${Math.round((Date.now() - client.signedInAt) / 60_000)} min old), no sign-in`);
+            return { client, clanFrame, reused: true };
+        }
+        catch (err) {
+            log.info(`Clan #${clanId}: the kept game session can't be scanned on${opts.mustReuse ? '' : ', signing in'}: ${String(err instanceof Error ? err.message : err)}`);
+        }
+    }
+    if (opts.mustReuse)
+        throw new NoSessionToReuseError("the login bridge's game session can't be used");
+    await opts.beforeSignIn?.();
+    const client = await client_js_1.GameClient.connect({
+        storageStatePath: (0, clan_paths_js_1.clanStorageStatePath)(clanId),
+        // The account this clan is scanned with: a login that now signs in as
+        // another one stops before any token is presented (client.ts).
+        expectSuid: (0, scan_account_repo_js_1.getClanScanAccount)(clanId),
+        deviceFile: path_1.default.join((0, clan_paths_js_1.clanDataDir)(clanId), 'game-device.json'),
+    });
+    (0, session_health_js_1.noteSessionHealthy)(clanId, 'the game capture signed in with the saved session');
+    return { client, clanFrame: await client.clanRecord(), reused: false };
+}
+/**
+ * The part of a scan that has to come before claiming: a session, the clan
  * record (members + gifts), player records, the ledger, member sync. The
  * slower collection (cities, map tiles, raw archive — collectCaptureExtras)
  * runs after the chests are opened, so a daily city pass or a backfill never
@@ -74,17 +123,12 @@ const PLAYER_BATCH = 100;
 async function runGameProtocolCapture(clanId, opts) {
     const started = Date.now();
     const runId = (0, game_protocol_repo_js_1.startCaptureRun)(clanId);
+    let reused = false;
     try {
         const names = await (0, static_data_js_1.loadGameNames)();
-        const client = await client_js_1.GameClient.connect({
-            storageStatePath: (0, clan_paths_js_1.clanStorageStatePath)(clanId),
-            // The account this clan is scanned with: a login that now signs in as
-            // another one stops before any token is presented (client.ts).
-            expectSuid: (0, scan_account_repo_js_1.getClanScanAccount)(clanId),
-            deviceFile: path_1.default.join((0, clan_paths_js_1.clanDataDir)(clanId), 'game-device.json'),
-        });
-        (0, session_health_js_1.noteSessionHealthy)(clanId, 'the game capture signed in with the saved session');
-        const clanFrame = await client.clanRecord();
+        const open = await openScanSession(clanId, opts);
+        const { client, clanFrame } = open;
+        reused = open.reused;
         const record = (0, messages_js_1.parseClanRecord)(clanFrame);
         if (!record || !record.members.length) {
             throw new Error(`the game returned no member list for clan ${client.clanId} — is the account still in the clan?`);
@@ -155,11 +199,18 @@ async function runGameProtocolCapture(clanId, opts) {
             `(${newGifts} new${unnamed ? `, ${unnamed} with no name yet` : ''}), ${ledgerNew} new ledger entries` +
             `${ledgerRaised ? ` (${ledgerRaised} raised since read)` : ''}; ` +
             `${syncNote} — in ${Date.now() - started} ms`);
-        return { ...outcome, data, clanFrame };
+        return { ...outcome, data, clanFrame, reused };
     }
     catch (err) {
         const error = String(err instanceof Error ? err.message : err);
         (0, game_protocol_repo_js_1.finishCaptureRun)(runId, { ok: false, error, durationMs: Date.now() - started });
+        if (err instanceof NoSessionToReuseError)
+            return { ok: false, error, noSession: true };
+        if (reused) {
+            // Nothing is claimed yet. It went away mid-read: once more, on a session of our own.
+            log.info(`Clan #${clanId}: reading on the kept game session failed: ${error}`);
+            return opts.mustReuse ? { ok: false, error, noSession: true } : runGameProtocolCapture(clanId, { ...opts, reuse: undefined });
+        }
         const needsReauth = err instanceof client_js_1.SessionLoggedOutError || err instanceof WrongClanLoginError || err instanceof client_js_1.WrongAccountError;
         if (err instanceof client_js_1.SessionLoggedOutError) {
             // A definite logout is the same signal the scan's auth check acts on.

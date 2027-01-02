@@ -1045,7 +1045,7 @@ function createApiRouter(scanLoop) {
             return res.status(409).json({ error: 'A scan is already in progress', alreadyRunning: true });
         }
         // Its scan would sign in to the account someone is playing on in the login bridge.
-        if (allClans ? scanLoop.allHeldByBridge() : (targetClanId !== undefined && scanLoop.heldByBridge(targetClanId))) {
+        if (allClans ? scanLoop.allHeldByBridge() : (targetClanId !== undefined && scanLoop.waitsForBridge(targetClanId))) {
             return res.status(409).json({ error: 'The login bridge is open on this clan\'s account — its scans wait until it closes', bridgeOpen: true });
         }
         // A clan known to be logged out can only fail (its scans are off until
