@@ -2,6 +2,7 @@ import { loadConfig } from './config/index.js';
 import { createLogger } from './utils/logger.js';
 import { initDatabase, closeDb } from './data/database.js';
 import { ScanLoop } from './scheduler/loop.js';
+import { markCleanShutdown, consumeCleanRestart } from './scheduler/restart-marker.js';
 import { MultiClanExternalLoop } from './scheduler/external-loop.js';
 import { startWebServer } from './web/server.js';
 import {
@@ -143,6 +144,12 @@ async function main(): Promise<void> {
 
   let scanLoop: ScanLoop | undefined;
 
+  // Did the previous process shut down cleanly (a deploy or manual restart)?
+  // If so the after-restart scan skips the 10-minute floor, so a deploy loses
+  // no more than the gap between reads. Read once here; it deletes the marker.
+  const cleanRestart = consumeCleanRestart();
+  if (cleanRestart) log.info('Clean restart: scanning every clan ~90 s in, without the 10-minute floor.');
+
   try {
     // Its own copy of the config: the global interval is the saved one
     // (app_settings), and the System page changes it on the loop live.
@@ -155,7 +162,7 @@ async function main(): Promise<void> {
       // A daily digest held back at the rollover goes out now, once this
       // scan has collected the chests earned in the day's last minutes.
       onClanScanCompleted(clanId).catch(() => {});
-    });
+    }, { cleanRestart });
 
     // Start web dashboard
     if (config.webEnabled) {
@@ -183,6 +190,9 @@ async function main(): Promise<void> {
   // Graceful shutdown
   const shutdown = async () => {
     log.info('Shutting down...');
+    // Mark this as a clean shutdown so the next startup's scan skips the
+    // 10-minute floor (a deploy/restart then loses no more than a read gap).
+    markCleanShutdown();
     scanLoop?.stop();
     externalLoop.stop();
     await stopAllDiscordBots();

@@ -70,13 +70,14 @@ type LoopInternals = {
  * The process starting: start()'s schedule, without the pollers it also
  * starts. Scans wait until the test opens them; `crash` leaves them hanging.
  */
-function boot() {
+function boot(opts: { cleanRestart?: boolean } = {}) {
   const started: number[] = [];
   const stampsAtStart: Array<number | undefined> = [];
   const gates = new Map<number, () => void>();
   const l = new ScanLoop({ scanIntervalMs: 90 * MIN, gameDayRolloverUtcHour: 17 } as never, undefined, {
     hasLogin: () => true,
     parallel: () => true,
+    cleanRestart: opts.cleanRestart,
     scanClan: (clanId) => {
       started.push(clanId);
       // What the DB holds the moment the scan would sign in.
@@ -138,6 +139,16 @@ describe('the scan after a restart', () => {
     expect(secFromT0(l.getNextScanAtForClan(5))).toBe(7 * 60);
     expect(secFromT0(l.getNextScanAtForClan(2))).toBe(8 * 60);
     expect(secFromT0(l.getNextScanAt())).toBe(7 * 60);
+  });
+
+  it('a clean restart (deploy) scans at 90 s even with a recent attempt — the floor only guards crash loops', () => {
+    clans({ 2: 60, 5: 60 });
+    recordScanAttempt(5, new Date(T0 - 3 * MIN)); // scanned 3 min ago, then deployed
+    completedScan(2, T0 - 2 * MIN);
+    const { l } = boot({ cleanRestart: true }); // the marker a clean shutdown left
+    expect(secFromT0(l.getNextScanAtForClan(5))).toBe(90);
+    expect(secFromT0(l.getNextScanAtForClan(2))).toBe(90);
+    expect(secFromT0(l.getNextScanAt())).toBe(90);
   });
 
   it('a crash loop signs in to the game at most once per clan every 10 min', async () => {

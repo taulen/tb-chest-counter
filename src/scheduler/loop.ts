@@ -66,6 +66,13 @@ export interface ScanLoopHooks {
   scanClan?: (clanId: number, triggerSource: ScanTriggerSource, report: (message: string) => void) => Promise<ScanResult>;
   hasLogin?: (clanId: number) => boolean;
   parallel?: () => boolean;
+  /**
+   * True when this process started from a clean, recent shutdown (a deploy or
+   * manual restart, proved by the restart marker). The after-restart scan then
+   * skips the 10-minute floor (scan-due.ts restartScanAt) so a deploy loses no
+   * more than the gap between reads. A crash leaves no marker, so it is false.
+   */
+  cleanRestart?: boolean;
 }
 
 /**
@@ -285,11 +292,12 @@ export class ScanLoop {
       if (at <= now) this.lastScanAt.set(clanId, at);
     }
     const attempts = sessionRepo.getLastScanAttemptAtByClan();
+    const cleanRestart = this.hooks.cleanRestart === true;
     const soon: string[] = [];
     const held: string[] = [];
     for (const c of this.schedule()) {
       const last = attempts.get(c.id) ?? null;
-      const at = restartScanAt(last, now);
+      const at = restartScanAt(last, now, cleanRestart);
       // As if its last scan were one interval before: due exactly then (scan-due.ts dueAt).
       this.lastScanAt.set(c.id, at - c.intervalMs);
       this.restartScanPending.add(c.id);

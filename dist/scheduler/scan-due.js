@@ -55,10 +55,23 @@ exports.RESTART_SCAN_DELAY_MS = 90_000;
  * have (the 10-minute floor).
  */
 exports.RESTART_SCAN_MIN_GAP_MS = clan_repo_js_1.MIN_CLAN_SCAN_INTERVAL_MINUTES * 60_000;
-/** When a clan's scan after a restart at `now` is due, from its last scan attempt (null = none). */
-function restartScanAt(lastAttemptAt, now) {
+/**
+ * When a clan's scan after a restart at `now` is due, from its last scan
+ * attempt (null = none).
+ *
+ * `skipFloor` (a clean, recent shutdown — a deploy or manual restart, proved by
+ * the restart marker) drops the 10-minute floor: the kept game session lived
+ * only in the old process's memory, so re-scanning ~90 s in costs a deploy no
+ * more than the gap between reads, not up to 10 minutes of lost data. The 90-s
+ * delay still stands, so even a clean restart that crashes at once never
+ * hammers the game. A crash leaves no marker, so `skipFloor` is false and the
+ * floor throttles the loop as before.
+ */
+function restartScanAt(lastAttemptAt, now, skipFloor = false) {
     const earliest = now + exports.RESTART_SCAN_DELAY_MS;
-    return lastAttemptAt === null ? earliest : Math.max(earliest, lastAttemptAt + exports.RESTART_SCAN_MIN_GAP_MS);
+    if (skipFloor || lastAttemptAt === null)
+        return earliest;
+    return Math.max(earliest, lastAttemptAt + exports.RESTART_SCAN_MIN_GAP_MS);
 }
 /** When the next scheduled cycle should start; null when there are no clans. */
 function soonestDue(clans, now) {

@@ -4,6 +4,7 @@ const index_js_1 = require("./config/index.js");
 const logger_js_1 = require("./utils/logger.js");
 const database_js_1 = require("./data/database.js");
 const loop_js_1 = require("./scheduler/loop.js");
+const restart_marker_js_1 = require("./scheduler/restart-marker.js");
 const external_loop_js_1 = require("./scheduler/external-loop.js");
 const server_js_1 = require("./web/server.js");
 const bot_js_1 = require("./discord/bot.js");
@@ -125,6 +126,12 @@ async function main() {
         return;
     }
     let scanLoop;
+    // Did the previous process shut down cleanly (a deploy or manual restart)?
+    // If so the after-restart scan skips the 10-minute floor, so a deploy loses
+    // no more than the gap between reads. Read once here; it deletes the marker.
+    const cleanRestart = (0, restart_marker_js_1.consumeCleanRestart)();
+    if (cleanRestart)
+        log.info('Clean restart: scanning every clan ~90 s in, without the 10-minute floor.');
     try {
         // Its own copy of the config: the global interval is the saved one
         // (app_settings), and the System page changes it on the loop live.
@@ -137,7 +144,7 @@ async function main() {
             // A daily digest held back at the rollover goes out now, once this
             // scan has collected the chests earned in the day's last minutes.
             (0, bot_js_1.onClanScanCompleted)(clanId).catch(() => { });
-        });
+        }, { cleanRestart });
         // Start web dashboard
         if (config.webEnabled) {
             (0, server_js_1.startWebServer)(config.webPort, scanLoop, { externalLoop, externalUrl: config.webExternalUrl });
@@ -160,6 +167,9 @@ async function main() {
     // Graceful shutdown
     const shutdown = async () => {
         log.info('Shutting down...');
+        // Mark this as a clean shutdown so the next startup's scan skips the
+        // 10-minute floor (a deploy/restart then loses no more than a read gap).
+        (0, restart_marker_js_1.markCleanShutdown)();
         scanLoop?.stop();
         externalLoop.stop();
         await (0, bot_js_1.stopAllBots)();

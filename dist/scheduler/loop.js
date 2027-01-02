@@ -263,11 +263,12 @@ class ScanLoop {
                 this.lastScanAt.set(clanId, at);
         }
         const attempts = sessionRepo.getLastScanAttemptAtByClan();
+        const cleanRestart = this.hooks.cleanRestart === true;
         const soon = [];
         const held = [];
         for (const c of this.schedule()) {
             const last = attempts.get(c.id) ?? null;
-            const at = (0, scan_due_js_1.restartScanAt)(last, now);
+            const at = (0, scan_due_js_1.restartScanAt)(last, now, cleanRestart);
             // As if its last scan were one interval before: due exactly then (scan-due.ts dueAt).
             this.lastScanAt.set(c.id, at - c.intervalMs);
             this.restartScanPending.add(c.id);

@@ -55,5 +55,15 @@ describe('scan-due', () => {
       expect(restartScanAt(NOW - 9 * MIN, NOW)).toBe(NOW + RESTART_SCAN_DELAY_MS); // the delay is longer
       expect(restartScanAt(NOW, NOW)).toBe(NOW + 10 * MIN); // crashed the moment it signed in
     });
+
+    it('a clean restart skips the floor but keeps the 90-s delay', () => {
+      // A deploy/manual restart (marker present): re-scan 90 s in whatever the
+      // last attempt was, so it loses no more than the gap between reads.
+      expect(restartScanAt(NOW - 3 * MIN, NOW, true)).toBe(NOW + RESTART_SCAN_DELAY_MS);
+      expect(restartScanAt(NOW, NOW, true)).toBe(NOW + RESTART_SCAN_DELAY_MS);
+      expect(restartScanAt(null, NOW, true)).toBe(NOW + RESTART_SCAN_DELAY_MS);
+      // skipFloor=false is the default: a crash still waits out the floor.
+      expect(restartScanAt(NOW - 3 * MIN, NOW, false)).toBe(NOW + 7 * MIN);
+    });
   });
 });
