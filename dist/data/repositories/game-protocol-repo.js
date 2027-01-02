@@ -37,6 +37,7 @@ exports.lastMapPassAt = lastMapPassAt;
 exports.mapReadSince = mapReadSince;
 exports.saveCityStatuses = saveCityStatuses;
 exports.saveRawSnapshot = saveRawSnapshot;
+exports.isPlayerInClan = isPlayerInClan;
 exports.rawCitiesMissingData = rawCitiesMissingData;
 exports.pruneRawSnapshots = pruneRawSnapshots;
 exports.hasRawSnapshot = hasRawSnapshot;
@@ -726,6 +727,10 @@ function saveCityStatuses(clanId, statuses, now = new Date().toISOString()) {
 /** Keep a raw game reply (gzip of its decoded JSON) once per game day. */
 function saveRawSnapshot(clanId, kind, refId, gameDate, value, now = new Date().toISOString()) {
     (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_raw_snapshots (clan_id, kind, ref_id, game_date, captured_at, payload) VALUES (?, ?, ?, ?, ?, ?)`).run(clanId, kind, refId, gameDate, now, (0, zlib_1.gzipSync)(JSON.stringify(value)));
+}
+/** Whether the player is on the clan's roster now. */
+function isPlayerInClan(clanId, playerId) {
+    return !!(0, database_js_1.getDb)().prepare('SELECT 1 FROM game_players WHERE clan_id = ? AND player_id = ? AND in_clan = 1').get(clanId, playerId);
 }
 /**
  * The latest archived city reply of every player in the clan who has one but

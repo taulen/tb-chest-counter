@@ -15,7 +15,7 @@ import { clearClanNeedsReauth, markClanNeedsReauth } from '../../src/data/reposi
 import { getLastScanAttemptAtByClan, recordScanAttempt } from '../../src/data/repositories/session-repo.js';
 import { clearClanScanAccount, setClanScanAccount } from '../../src/data/repositories/scan-account-repo.js';
 import { ScanLoop } from '../../src/scheduler/loop.js';
-import { keepGameSession, keptSessionClans } from '../../src/scheduler/event-poller.js';
+import { keepGameSession, keptGameSession, keptSessionClans } from '../../src/scheduler/event-poller.js';
 import { RESTART_SCAN_DELAY_MS } from '../../src/scheduler/scan-due.js';
 import type { ScanResult } from '../../src/scheduler/scan-result.js';
 import { makeTestDb } from '../helpers/test-db.js';
@@ -253,6 +253,35 @@ describe('after the login bridge', () => {
     await done;
     // Then its own interval again, from that scan.
     expect(secFromT0(l.getNextScanAtForClan(2))).toBe(33 * 60 + 90 + 60 * 60);
+  });
+
+  // Jan 2 2027: two programs can use one game session, so the bridge clan is
+  // read on the bridge's own while it is open.
+  it('shares the bridge\'s session with its clan\'s reads while open, only for a player on that clan\'s roster', async () => {
+    const { l } = await scannedOnce({ 2: 60, 5: 60 }, [2, 5]);
+    const db = getDb();
+    db.prepare(`INSERT INTO game_clan_info (clan_id, game_clan_id, tag, name, updated_at) VALUES (5, 9005, 'T', 'T', 'x')`).run();
+    db.prepare(`INSERT INTO game_players (clan_id, player_id, name, in_clan, first_seen, last_seen) VALUES (5, 77, 'Ann', 1, 'x', 'x')`).run();
+    const page = { url: 'https://g.totalbattle.com/rubens-realm1071', realmId: 1071, playerId: 77, session: 'a', accessToken: 't' };
+    expect(await l.shareBridgeSession(page)).toBe(false); // no bridge open
+    l.pause(5);
+    await tick();
+    const gate = l.pollGate();
+    expect([gate.paused(5), gate.paused(2)]).toEqual([true, true]);
+    expect(await l.shareBridgeSession({ ...page, playerId: 78 })).toBe(false); // another clan's player
+    expect(keptGameSession(5)).toBeUndefined();
+    expect(await l.shareBridgeSession(page)).toBe(true);
+    const client = keptGameSession(5);
+    expect(client).toMatchObject({ clanId: 9005, playerId: 77, realmId: 1071 });
+    expect([gate.paused(5), gate.paused(2)]).toEqual([false, true]);
+    await l.shareBridgeSession(page);
+    expect(keptGameSession(5)).toBe(client); // the same session keeps its client
+    await l.shareBridgeSession({ ...page, session: 'b' });
+    expect(keptGameSession(5)).not.toBe(client); // signed in again in the bridge
+    l.resume();
+    await tick();
+    expect(keptSessionClans()).toEqual([2]);
+    expect(gate.paused(2)).toBe(false);
   });
 
   // Dec 25 2026: a bridge for clan 2 dropped clan 5's session too (another

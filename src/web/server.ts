@@ -547,6 +547,8 @@ export function startWebServer(port: number, scanLoop?: ScanLoop, options: WebSe
   // scanner paused indefinitely (dashboard stuck on "Next scan: now").
   if (scanLoop) {
     loginBridge.setTeardownHook(() => scanLoop.resume());
+    loginBridge.setSessionHook((s) => scanLoop.shareBridgeSession(s));
+    loginBridge.setAliveHook(() => scanLoop.bridgeStillOpen());
   }
 
   // Protected API routes (require auth + a clan context — non-superadmin

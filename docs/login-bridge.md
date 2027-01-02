@@ -193,8 +193,11 @@ adaptation** rather than fighting the operator.
 
 ## `LOGIN_BRIDGE_VIEWPORT`
 
-Resolution the browser **renders** at (default `1280x800`; the client scales to
-fit). Matters most when WebGL is on the CPU: software rasterising is per-pixel
+Resolution the browser **renders** at when the admin has picked none (default
+`1280x800`; the client scales to fit). **Game view** in the bridge's side panel
+offers 1280, 1600 and 1920 wide (`BRIDGE_SIZES`, all 16:10; kept per device) and
+changes it mid-session: the page's viewport, the stream, then the canvas on the
+server's `size` message, since clicks are sent in the page's coordinates. Matters most when WebGL is on the CPU: software rasterising is per-pixel
 work, so `960x600` is ~45% fewer pixels and renders correspondingly faster, at
 the cost of a softer picture.
 
@@ -234,7 +237,8 @@ file that is definitely there. Use `unlink()` on the link itself.
 | Browser launch timeout | 90s | A cold per-clan profile genuinely takes 30s+, but unbounded means a spinner forever. |
 | Renderer probe timeout | 8s | See the GPU stall above. |
 | Idle teardown | 3 min after socket close | An abandoned session is a bandwidth + RAM leak. |
-| Max session | 30 min | A forgotten connected tab must not stream the live game indefinitely. |
+| Unused session | 30 min after the last input | A forgotten connected tab must not stream the live game indefinitely. |
+| Max session | 2 h | Every clan's scan waits while the bridge is open. |
 | Frame backpressure | skip above 512 KB queued | Newest frame wins; queueing adds latency. |
 | Liveness probe | 10s | Gate before a session is declared active — see below. |
 | Teardown step | 5s screencast/CDP, 15s browser close | Nothing on the exit path may hang. |
@@ -244,6 +248,18 @@ The bridge **pauses the scan loop** while open (a scan's direct game login
 would take over the session being driven) and resumes it from a teardown hook,
 so every exit path — save, cancel, idle, max-session, browser death — resumes
 the scanner.
+
+**The bridge's clan is still read while it is open** (Jan 2 2027,
+[game-session.ts](../src/web/login-bridge/game-session.ts)). Two programs can use
+one game session — measured: 24 asks of ours answered beside a playing window
+that was never refused — while a second sign-in ends the first. So the page's
+own session is picked out of its game requests (in memory only; CDP Fetch on
+`rubens-realm*`, since without interception a Blob body is missing and
+Playwright's `route()` turns the HTTP cache off) and the between-scans reads
+run on it: the Tin Man every 30 s, epics, closing reads
+(`shareBridgeSession` in loop.ts). Only for a player on that clan's roster, so a
+login on another account never writes its clan's standings here. It is offered
+again every 30 s of play, so a dropped one comes back. Scans still wait.
 
 The pause also drops the kept game sessions the bridge's login supersedes:
 its clan's, every clan's on the same account, and any clan's whose account is

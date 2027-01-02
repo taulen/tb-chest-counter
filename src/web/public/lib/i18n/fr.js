@@ -518,6 +518,8 @@ export const ui = {
   "goal {n}": "objectif {n}",
   "Copied": "Copié",
   // lib/login-bridge.js
+  "Game view": "Vue du jeu",
+  "The tracker keeps reading the game while you play here.": "Le suivi continue de lire le jeu pendant que vous jouez ici.",
   "Bonus links": "Liens bonus",
   "Total Battle link": "Lien Total Battle",
   "Paste a totalbattle.com link…": "Collez un lien totalbattle.com…",

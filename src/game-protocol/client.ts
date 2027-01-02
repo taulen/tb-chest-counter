@@ -567,6 +567,26 @@ export class GameClient {
     readonly journalToken: string | null = null,
   ) {}
 
+  /** Request numbers for shared sessions: far above the page's own, and never used twice. */
+  private static sharedSeq = 50_000;
+
+  /**
+   * A client on a session someone else signed in with — the login bridge's
+   * page (web/login-bridge/game-session.ts). No login: nothing is superseded.
+   * For realm asks only; it has no rating, chat or other server's address.
+   */
+  static onSharedSession(s: { url: string; realmId: number; playerId: number; clanId: number; session: Wire; accessToken: string }): GameClient {
+    const client = new GameClient(s.url, s.playerId, s.realmId, s.clanId, '', s.session, '', null, undefined, s.accessToken);
+    client.seq = GameClient.sharedSeq;
+    GameClient.sharedSeq += 10_000;
+    return client;
+  }
+
+  /** Whether this client is on that very session. */
+  isOnSession(session: Wire, accessToken: string): boolean {
+    return this.accessToken === accessToken && JSON.stringify(this.session) === JSON.stringify(session);
+  }
+
   static connect(opts: ConnectOptions): Promise<GameClient> {
     return oneSiteCallAtATime(() => GameClient.connectNow(opts));
   }

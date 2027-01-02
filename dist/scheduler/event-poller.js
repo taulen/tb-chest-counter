@@ -5,6 +5,7 @@ exports.pollDue = pollDue;
 exports.keepGameSession = keepGameSession;
 exports.dropGameSession = dropGameSession;
 exports.dropAllGameSessions = dropAllGameSessions;
+exports.keptGameSession = keptGameSession;
 exports.keptSessionClans = keptSessionClans;
 exports.withKeptGameSession = withKeptGameSession;
 exports.startEventPoller = startEventPoller;
@@ -50,7 +51,8 @@ exports.pollTick = pollTick;
  * It respects the scan lanes: a clan is never read while its lane (its game
  * account) has a scan queued or running, and the read itself is queued on the
  * lane, so a scan that starts meanwhile waits for it (two requests). While the
- * login bridge has scanning paused, nothing is read; the pause drops the
+ * login bridge has scanning paused, only its own clan is read, on the session
+ * the bridge's page plays on (Jan 2 2027, loop.ts shareBridgeSession); the pause drops the
  * sessions on the bridge clan's account (its login supersedes them), the
  * others are read again after the resume.
  *
@@ -165,6 +167,10 @@ function dropAllGameSessions() {
     kept.clear();
     return clans;
 }
+/** The clan's kept session, whoever signed in on it. */
+function keptGameSession(clanId) {
+    return kept.get(clanId)?.client;
+}
 /** Clans with a session kept. */
 function keptSessionClans() {
     return [...kept.keys()];
@@ -181,11 +187,11 @@ function keptSessionClans() {
 async function withKeptGameSession(clanId, job) {
     const g = gate;
     const k = kept.get(clanId);
-    if (!g || !k || g.paused() || g.laneBusy(clanId))
+    if (!g || !k || g.paused(clanId) || g.laneBusy(clanId))
         return undefined;
     try {
         return await g.runOnLane(clanId, async () => {
-            if (g.paused() || kept.get(clanId)?.client !== k.client)
+            if (g.paused(clanId) || kept.get(clanId)?.client !== k.client)
                 return undefined;
             return job(k.client);
         });
@@ -235,13 +241,14 @@ async function pollTick(nowMs = Date.now()) {
     const g = gate;
     if (!g || ticking)
         return 0;
-    // The pause dropped the sessions the bridge's login supersedes (loop.ts dropBridgeSessions); the rest wait for the resume.
-    if (g.paused())
-        return 0;
     ticking = true;
     let done = 0;
     try {
         for (const [clanId, k] of [...kept]) {
+            // The pause dropped the sessions the bridge's login supersedes (loop.ts dropBridgeSessions); the rest wait for
+            // the resume — but the bridge clan is read on the bridge's own session (shareBridgeSession).
+            if (g.paused(clanId))
+                continue;
             // A session whose event reads expired (signed in elsewhere) is asked nothing more of the event service.
             if (k.expiredAt === undefined && await pollAncients(g, clanId, k, nowMs))
                 done++;
@@ -279,7 +286,7 @@ async function pollAncients(g, clanId, k, nowMs) {
             return false;
         const got = await g.runOnLane(clanId, async () => {
             // Re-checked on the lane: the bridge may have opened, or a scan kept a newer session.
-            if (g.paused() || kept.get(clanId)?.client !== k.client)
+            if (g.paused(clanId) || kept.get(clanId)?.client !== k.client)
                 return undefined;
             const now = new Date().toISOString();
             return (0, event_read_js_1.readEventStandings)(clanId, k.client, key, {
@@ -330,7 +337,7 @@ async function pollTinmanOnMap(g, clanId, k, nowMs) {
             k.searchedAt = nowMs;
         }
         const got = await g.runOnLane(clanId, async () => {
-            if (g.paused() || kept.get(clanId)?.client !== k.client)
+            if (g.paused(clanId) || kept.get(clanId)?.client !== k.client)
                 return null;
             return (0, tinman_map_js_1.readTinmanOnMap)(clanId, k.client, key, track, { nowMs, pause: () => (0, request_gap_js_1.requestGap)(request_gap_js_1.READ_GAP[0], request_gap_js_1.READ_GAP[1]) });
         });
@@ -356,7 +363,7 @@ async function pollTartaros(g, clanId, k, nowMs) {
             return false;
         const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
         const got = await g.runOnLane(clanId, async () => {
-            if (g.paused() || kept.get(clanId)?.client !== k.client)
+            if (g.paused(clanId) || kept.get(clanId)?.client !== k.client)
                 return undefined;
             const now = new Date().toISOString();
             return (0, event_read_js_1.readEventStandings)(clanId, k.client, key, {
@@ -416,7 +423,7 @@ async function pollClosingReads(g, clanId, k, nowMs) {
                 await (0, request_gap_js_1.requestGap)(request_gap_js_1.READ_GAP[0], request_gap_js_1.READ_GAP[1]);
             const key = { eventType: run.eventType, run: run.run, occurrence: run.occurrence };
             const got = await g.runOnLane(clanId, async () => {
-                if (g.paused() || kept.get(clanId)?.client !== k.client)
+                if (g.paused(clanId) || kept.get(clanId)?.client !== k.client)
                     return undefined;
                 const now = new Date().toISOString();
                 return (0, event_read_js_1.readEventStandings)(clanId, k.client, key, {

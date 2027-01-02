@@ -103,6 +103,8 @@ export type ClientMessage =
   | ({ kind: 'mouse' } & ClientMouseEvent)
   | ({ kind: 'key' } & ClientKeyEvent)
   | { kind: 'reload' }
+  /** Another size of game view (LoginBridge.resize; never forwarded to the page). */
+  | { kind: 'size'; width: number }
   | { kind: 'navigate'; url: string };
 
 /**

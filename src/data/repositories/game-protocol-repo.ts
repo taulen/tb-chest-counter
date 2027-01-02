@@ -894,6 +894,11 @@ export function saveRawSnapshot(clanId: number, kind: string, refId: number, gam
   ).run(clanId, kind, refId, gameDate, now, gzipSync(JSON.stringify(value)));
 }
 
+/** Whether the player is on the clan's roster now. */
+export function isPlayerInClan(clanId: number, playerId: number): boolean {
+  return !!getDb().prepare('SELECT 1 FROM game_players WHERE clan_id = ? AND player_id = ? AND in_clan = 1').get(clanId, playerId);
+}
+
 /**
  * The latest archived city reply of every player in the clan who has one but
  * no research or no captains stored — so a parser fixed or added later fills

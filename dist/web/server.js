@@ -502,6 +502,8 @@ function startWebServer(port, scanLoop, options = {}) {
     // scanner paused indefinitely (dashboard stuck on "Next scan: now").
     if (scanLoop) {
         login_bridge_js_1.loginBridge.setTeardownHook(() => scanLoop.resume());
+        login_bridge_js_1.loginBridge.setSessionHook((s) => scanLoop.shareBridgeSession(s));
+        login_bridge_js_1.loginBridge.setAliveHook(() => scanLoop.bridgeStillOpen());
     }
     // Protected API routes (require auth + a clan context — non-superadmin
     // users with no clan_id are blocked here so they can't silently default

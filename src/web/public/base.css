@@ -740,6 +740,28 @@ html[data-i18n-pending] body {
   font-size: 12px;
 }
 
+.login-session-size {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.login-session-size .input {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 150px;
+}
+.login-session-tracking {
+  margin: 0;
+  font-size: 12px;
+}
+.login-session-tracking.is-hidden {
+  display: none;
+}
+
 /* Bonus links: preset ?present= buttons plus a paste box (Clans only). */
 .login-session-links {
   display: flex;

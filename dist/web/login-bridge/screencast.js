@@ -63,18 +63,37 @@ async function startScreencast(cdp, opts) {
             warner.warn('onFrame', 'screencast onFrame threw: ' + String(err));
         }
     });
-    // Re-issuing Page.startScreencast on a live session updates its parameters
-    // in place — that's what lets the bridge move along the quality ladder
+    // Re-issuing Page.startScreencast on a live session updated its parameters in
+    // place; newer Chromium refuses it ("Screencast is already active", seen Jan 2
+    // 2027), so then the stream is stopped and started — that's what lets the bridge move along the quality ladder
     // mid-session instead of guessing once at connect time and living with it.
-    const apply = (quality, everyNthFrame) => cdp.send('Page.startScreencast', {
+    let size = { width: opts.width, height: opts.height };
+    let last = { quality: opts.quality ?? DEFAULT_QUALITY, everyNthFrame: opts.everyNthFrame ?? DEFAULT_EVERY_NTH_FRAME };
+    const begin = () => cdp.send('Page.startScreencast', {
         format: SCREENCAST_FORMAT,
-        quality,
-        maxWidth: opts.width,
-        maxHeight: opts.height,
-        everyNthFrame,
+        quality: last.quality,
+        maxWidth: size.width,
+        maxHeight: size.height,
+        everyNthFrame: last.everyNthFrame,
     });
-    await apply(opts.quality ?? DEFAULT_QUALITY, opts.everyNthFrame ?? DEFAULT_EVERY_NTH_FRAME);
+    const apply = async (quality, everyNthFrame) => {
+        last = { quality, everyNthFrame };
+        try {
+            await begin();
+        }
+        catch (err) {
+            if (!String(err).includes('already active'))
+                throw err;
+            await cdp.send('Page.stopScreencast');
+            await begin();
+        }
+    };
+    await apply(last.quality, last.everyNthFrame);
     return {
+        setSize: async (width, height) => {
+            size = { width, height };
+            await apply(last.quality, last.everyNthFrame);
+        },
         stop: async () => {
             try {
                 await cdp.send('Page.stopScreencast').catch(() => { });

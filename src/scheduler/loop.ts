@@ -7,6 +7,10 @@ import * as sessionRepo from '../data/repositories/session-repo.js';
 import { getClanById, listClans } from '../data/repositories/clan-repo.js';
 import { getClanScanAccount, getClanScanAccounts, setClanScanAccount } from '../data/repositories/scan-account-repo.js';
 import { childLogger } from '../utils/logger.js';
+import { GameClient } from '../game-protocol/client.js';
+import { getClanInfo } from '../data/repositories/game-clan-repo.js';
+import { isPlayerInClan } from '../data/repositories/game-protocol-repo.js';
+import type { PageGameSession } from '../web/login-bridge/game-session.js';
 import {
   finalizeScanSuccess,
   finalizeScanFailure,
@@ -115,8 +119,8 @@ export class ScanLoop {
    * any legitimate pause and auto-resumes. Cleared by resume() and stop().
    */
   private pauseWatchdog: ReturnType<typeof setTimeout> | null = null;
-  // Comfortably longer than the login bridge's 30-min absolute session cap
-  // (+3-min idle teardown) — the only thing that pauses the scanner — so a
+  // Counted from the login bridge's last sign of life (bridgeStillOpen, every
+  // minute while it is open) — the only thing that pauses the scanner — so a
   // real login session always ends and resumes on its own well first.
   private static readonly PAUSE_WATCHDOG_MS = 35 * 60_000;
   /** Scans running right now, by clan, in start order. */
@@ -335,7 +339,7 @@ export class ScanLoop {
    */
   pollGate(): import('./event-poller.js').PollGate {
     return {
-      paused: () => !this.running,
+      paused: (clanId) => !this.running && clanId !== this.bridgeSharedClan,
       laneBusy: (clanId) => {
         const lane = this.laneOf(clanId);
         return this.isClanScanQueuedOrRunning(clanId)
@@ -411,6 +415,36 @@ export class ScanLoop {
     }, ScanLoop.PAUSE_WATCHDOG_MS);
   }
 
+  /** The login bridge is still open: its pause isn't a stranded one. */
+  bridgeStillOpen(): void {
+    if (!this.running && this.bridgeClanId !== null) this.armPauseWatchdog();
+  }
+
+  /** The bridge clan, while its between-scans reads run on the bridge's own session. */
+  private bridgeSharedClan: number | null = null;
+
+  /**
+   * The session the bridge's page plays on, offered on its game requests: the
+   * bridge clan's between-scans reads (the Tin Man, epics, closing reads) use
+   * it while the bridge is open, instead of stopping. Only for a player on
+   * that clan's roster: a bridge signed in to some other account would write
+   * another clan's standings into this one. True while it is shared.
+   */
+  async shareBridgeSession(s: PageGameSession): Promise<boolean> {
+    const clanId = this.bridgeClanId;
+    if (this.running || clanId === null) return false;
+    const { keepGameSession, keptGameSession } = await import('./event-poller.js');
+    if (this.running || this.bridgeClanId !== clanId) return false; // closed meanwhile
+    const gameClanId = getClanInfo(clanId)?.gameClanId;
+    if (!gameClanId || !isPlayerInClan(clanId, s.playerId)) return false;
+    if (!keptGameSession(clanId)?.isOnSession(s.session, s.accessToken)) {
+      keepGameSession(clanId, GameClient.onSharedSession({ ...s, clanId: gameClanId }));
+      if (this.bridgeSharedClan !== clanId) log.info(`Clan #${clanId}: read on the login bridge's own game session while it is open`);
+    }
+    this.bridgeSharedClan = clanId;
+    return true;
+  }
+
   private clearPauseWatchdog(): void {
     if (this.pauseWatchdog) {
       clearTimeout(this.pauseWatchdog);
@@ -445,6 +479,7 @@ export class ScanLoop {
     // scanner the way an abandoned login session used to.
     this.armPauseWatchdog();
     this.bridgeClanId = clanId ?? null;
+    this.bridgeSharedClan = null;
     this.dropBridgeSessions(this.bridgeClanId);
     log.info('Scan loop paused');
     return true;
@@ -478,6 +513,7 @@ export class ScanLoop {
     this.clearPauseWatchdog();
     if (this.running) return;
     this.running = true;
+    this.bridgeSharedClan = null;
     // Clans skipped by the pause were never marked scanned, so they are due.
     const now = Date.now();
     this.rescanDroppedSessions(now);

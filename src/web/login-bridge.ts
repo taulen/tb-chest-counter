@@ -22,6 +22,7 @@ import {
 } from './login-bridge/relay.js';
 import { flushScreencastWarnings, startScreencast } from './login-bridge/screencast.js';
 import { hostOf, installNavigationGuard, isAllowedTopLevelUrl } from './login-bridge/nav-guard.js';
+import { watchGameSession, type PageGameSession } from './login-bridge/game-session.js';
 import { settleWithDeadline, withDeadline } from '../utils/deadline.js';
 import { checkSiteSessionAccount } from '../game-protocol/client.js';
 import { AUTH_TOKEN_COOKIE, authTokenAccounts } from '../game-protocol/site-session.js';
@@ -64,9 +65,17 @@ export function resolveBridgeViewport(raw: string | undefined): { width: number;
   };
 }
 
-const { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT } = resolveBridgeViewport(
-  process.env.LOGIN_BRIDGE_VIEWPORT,
-);
+const DEFAULT_SIZE = resolveBridgeViewport(process.env.LOGIN_BRIDGE_VIEWPORT);
+
+/** The game views an admin can pick, all 16:10 like the frame on the page: a larger one fits more of the game. */
+export const BRIDGE_SIZES: ReadonlyArray<{ width: number; height: number }> = [
+  { width: 1280, height: 800 }, { width: 1600, height: 1000 }, { width: 1920, height: 1200 },
+];
+
+/** The offered view of that width; the configured default for anything else. */
+export function bridgeSize(width: number | undefined): { width: number; height: number } {
+  return BRIDGE_SIZES.find((s) => s.width === width) ?? DEFAULT_SIZE;
+}
 
 /**
  * How the bridge browser gets a display.
@@ -106,13 +115,27 @@ export function resolveBridgeDisplay(raw: string | undefined): BridgeDisplay {
 // attached, keeps streaming frames). These bound how long one can live.
 //
 //   IDLE_TEARDOWN_MS — socket closed and no client reattached → tear down.
-//   MAX_SESSION_MS   — absolute cap; a client left connected (forgotten
-//                      tab on another device) can otherwise stream forever.
+//   UNUSED_SESSION_MS — no click or key for this long: a client left
+//                      connected (forgotten tab on another device) can
+//                      otherwise stream forever. Counted from the last input
+//                      (Jan 2 2027: the bridge is also played in).
+//   MAX_SESSION_MS   — absolute cap, in use or not: every clan's scan waits
+//                      while the bridge is open.
 const IDLE_TEARDOWN_MS = 3 * 60_000;
-const MAX_SESSION_MS = 30 * 60_000;
+const UNUSED_SESSION_MS = 30 * 60_000;
+const MAX_SESSION_MS = 2 * 60 * 60_000;
+const SESSION_CHECK_MS = 60_000;
+
+/** Why an open session must end now, or null. Pure. */
+export function sessionOverdue(now: number, startedAt: number, lastInputAt: number): string | null {
+  if (now - startedAt >= MAX_SESSION_MS) return `open for ${MAX_SESSION_MS / 60_000} min`;
+  if (now - lastInputAt >= UNUSED_SESSION_MS) return `not used for ${UNUSED_SESSION_MS / 60_000} min`;
+  return null;
+}
 
 // Skip a frame when this much data is already queued on the socket, i.e.
-// roughly two un-drained frames. See sendFrame() for why dropping beats
+// roughly two un-drained frames at 1280x800 (a larger view gets its share
+// more). See sendFrame() for why dropping beats
 // queueing for a live screencast.
 const FRAME_BACKPRESSURE_BYTES = 512 * 1024;
 
@@ -145,6 +168,7 @@ const CONTEXT_CLOSE_TIMEOUT_MS = 15_000;
 const LIVENESS_PROBE_TIMEOUT_MS = 10_000;
 const STORAGE_STATE_TIMEOUT_MS = 20_000;
 const NAV_GUARD_TIMEOUT_MS = 10_000;
+const RESIZE_TIMEOUT_MS = 10_000;
 
 // Adaptive streaming. Every window we compare frames sent against frames
 // dropped to backpressure and move at most one rung on the quality ladder.
@@ -195,7 +219,19 @@ class LoginBridge {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Absolute session cap armed in start(); tears down regardless of
    *  socket activity so a forgotten-but-connected tab can't stream forever. */
-  private maxSessionTimer: ReturnType<typeof setTimeout> | null = null;
+  private maxSessionTimer: ReturnType<typeof setInterval> | null = null;
+  /** Last click, key or wheel from the admin (epoch ms). */
+  private lastInputAt = 0;
+  /** What the page renders at and the stream carries. */
+  private size = DEFAULT_SIZE;
+  private resizing = false;
+  private setStreamSize: ((width: number, height: number) => Promise<void>) | null = null;
+  /** Offered the session the page plays on (scan loop): true while it reads with it. */
+  private onSession: ((s: PageGameSession) => Promise<boolean>) | null = null;
+  private onAlive: (() => void) | null = null;
+  /** The last session offered and when: again on a change, else every 30 s. */
+  private offered: { key: string; at: number } | null = null;
+  private sharing = false;
   /** Clan currently being signed in to. Set on start(); reset on
    *  teardown. Each clan has its own profile dir + storage-state.json
    *  so switching clans never overwrites another clan's saved auth. */
@@ -261,6 +297,49 @@ class LoginBridge {
     this.onTeardown = fn;
   }
 
+  /** The page's own game session is offered to `fn` while the bridge is open (loop.ts shareBridgeSession). */
+  setSessionHook(fn: (s: PageGameSession) => Promise<boolean>): void {
+    this.onSession = fn;
+  }
+
+  /** Called every minute while a session is open. */
+  setAliveHook(fn: () => void): void {
+    this.onAlive = fn;
+  }
+
+  private offerSession(s: PageGameSession): void {
+    if (!this.onSession) return;
+    const key = JSON.stringify([s.session, s.accessToken]);
+    const now = Date.now();
+    if (this.offered?.key === key && now - this.offered.at < 30_000) return;
+    this.offered = { key, at: now };
+    void this.onSession(s).then((shared) => {
+      if (shared === this.sharing) return;
+      this.sharing = shared;
+      this.send({ kind: 'tracking', on: shared });
+    }).catch((err) => {
+      log.debug('The bridge session could not be shared: ' + String(err));
+    });
+  }
+
+  /** Render and stream at another of BRIDGE_SIZES, mid-session. */
+  private async resize(width: number): Promise<void> {
+    const size = BRIDGE_SIZES.find((s) => s.width === width);
+    const page = this.page;
+    if (!size || !page || this.resizing || size.width === this.size.width) return;
+    this.resizing = true;
+    try {
+      await withDeadline(page.setViewportSize(size), RESIZE_TIMEOUT_MS, 'resizing the game view');
+      this.size = size;
+      if (this.setStreamSize) await withDeadline(this.setStreamSize(size.width, size.height), RESIZE_TIMEOUT_MS, 'resizing the stream');
+    } catch (err) {
+      log.warn('Could not resize the login session: ' + String(err).split('\n')[0]);
+    } finally {
+      this.resizing = false;
+      this.send({ kind: 'size', width: this.size.width, height: this.size.height });
+    }
+  }
+
   isActive(): boolean {
     return this.context !== null;
   }
@@ -303,7 +382,7 @@ class LoginBridge {
     return this.activeClanId;
   }
 
-  async start(clanId: number = 1): Promise<{ width: number; height: number }> {
+  async start(clanId: number = 1, width?: number): Promise<{ width: number; height: number }> {
     if (this.starting) {
       throw new Error('Login session already active.');
     }
@@ -320,6 +399,9 @@ class LoginBridge {
       await this.teardown();
     }
     this.starting = true;
+    this.size = bridgeSize(width);
+    this.offered = null;
+    this.sharing = false;
     this.activeClanId = clanId;
     this.browserGone = false;
     this.droppedFrames = 0;
@@ -337,13 +419,13 @@ class LoginBridge {
       // the only mode where WebGL can reach the iGPU. See BridgeDisplay.
       const display = resolveBridgeDisplay(process.env.LOGIN_BRIDGE_DISPLAY);
       log.info(
-        `Login bridge rendering at ${VIEWPORT_WIDTH}x${VIEWPORT_HEIGHT} ` +
+        `Login bridge rendering at ${this.size.width}x${this.size.height} ` +
           `(display: ${display === 'xvfb' ? 'Xvfb, software-only' : 'new headless'}).`,
       );
 
       let headed = false;
       if (display === 'xvfb') {
-        this.xvfb = await tryStartXvfb(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        this.xvfb = await tryStartXvfb(this.size.width, this.size.height);
         headed = this.xvfb !== null;
         if (!headed) {
           log.info('Xvfb unavailable; using new headless instead.');
@@ -487,6 +569,15 @@ class LoginBridge {
         NAV_GUARD_TIMEOUT_MS,
         'installing the navigation guard',
       );
+      // Its own CDP session too, for the same reason. Without it the bridge
+      // still works; the tracker just doesn't read while it is open.
+      await withDeadline(
+        async () => watchGameSession(await context.newCDPSession(page), (s) => {
+          if (generation === this.launchGeneration) this.offerSession(s);
+        }),
+        NAV_GUARD_TIMEOUT_MS,
+        'watching for the game session',
+      ).catch((err) => log.warn('The tracker will not read while this login session is open: ' + String(err).split('\n')[0]));
 
       await page.goto(gameUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch((err) => {
         // A slow game load is routine and stays at debug. The browser
@@ -545,15 +636,20 @@ class LoginBridge {
         }
       });
 
-      // Absolute cap: even a client that stays connected gets cut off so a
-      // forgotten tab can't screencast the live game indefinitely.
-      this.maxSessionTimer = setTimeout(() => {
-        log.warn(`Login session hit the ${MAX_SESSION_MS / 60_000}-min cap; tearing down to stop the screencast.`);
+      // Even a client that stays connected gets cut off, so a forgotten tab
+      // can't screencast the live game indefinitely.
+      const startedAt = this.startedAt;
+      this.lastInputAt = startedAt;
+      this.maxSessionTimer = setInterval(() => {
+        this.onAlive?.();
+        const why = sessionOverdue(Date.now(), startedAt, this.lastInputAt);
+        if (!why) return;
+        log.warn(`Login session ${why}; tearing down to stop the screencast.`);
         void this.cancel();
-      }, MAX_SESSION_MS);
+      }, SESSION_CHECK_MS);
 
       log.info(`Login session launched (clan=${clanId}, target=${gameUrl})`);
-      return { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT };
+      return { width: this.size.width, height: this.size.height };
     } catch (err) {
       // Log before tearing down: teardown is async and the route only turns
       // the thrown error into a response afterwards, so without this a failed
@@ -602,7 +698,7 @@ class LoginBridge {
       channel: 'chromium',
       // Fail loudly instead of hanging on "Launching browser…" forever.
       timeout: BROWSER_LAUNCH_TIMEOUT_MS,
-      viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
+      viewport: { width: this.size.width, height: this.size.height },
       locale: 'en-US',
       // The game day's own zone — see ../config/game-timezone.ts.
       timezoneId: gameDayTimezoneId(getConfig().gameDayRolloverUtcHour),
@@ -690,6 +786,11 @@ class LoginBridge {
       const activeCdp = this.cdp;
       const activePage = this.page;
       if (!activeCdp || !activePage) return;
+      if (parsed.kind !== 'size') this.lastInputAt = Date.now();
+      if (parsed.kind === 'size') {
+        void this.resize(Number(parsed.width));
+        return;
+      }
       void dispatchClientMessage(activeCdp, activePage, parsed).then((result) => {
         // The relay is often the first thing to notice a dead browser —
         // it's the only component talking to it every few milliseconds.
@@ -757,23 +858,25 @@ class LoginBridge {
     );
 
     const screencast = await startScreencast(cdp, {
-      width: VIEWPORT_WIDTH,
-      height: VIEWPORT_HEIGHT,
+      width: this.size.width,
+      height: this.size.height,
       quality: profile.quality,
       everyNthFrame: profile.everyNthFrame,
       onFrame: (jpeg) => this.sendFrame(jpeg),
     });
     this.stopScreencast = screencast.stop;
     this.setStreamProfile = screencast.setProfile;
+    this.setStreamSize = screencast.setSize;
     this.startAdaptiveLoop();
 
     this.send({
       kind: 'ready',
-      width: VIEWPORT_WIDTH,
-      height: VIEWPORT_HEIGHT,
+      width: this.size.width,
+      height: this.size.height,
       url: page.url(),
       quality: `${profile.label} — ${start.reason}`,
     });
+    if (this.sharing) this.send({ kind: 'tracking', on: true });
   }
 
   /**
@@ -859,6 +962,7 @@ class LoginBridge {
   private async stopActiveScreencast(): Promise<void> {
     this.stopAdaptiveLoop();
     this.setStreamProfile = null;
+    this.setStreamSize = null;
     // Take the references and clear the fields before awaiting, for the same
     // reason teardown() does: a wedged browser must not be able to leave a
     // reattaching client sharing a half-stopped screencast.
@@ -901,7 +1005,7 @@ class LoginBridge {
   private sendFrame(jpeg: Buffer): void {
     const sock = this.socket;
     if (!sock || sock.readyState !== 1) return;
-    if (sock.bufferedAmount > FRAME_BACKPRESSURE_BYTES) {
+    if (sock.bufferedAmount > FRAME_BACKPRESSURE_BYTES * Math.max(1, (this.size.width * this.size.height) / (1280 * 800))) {
       this.droppedFrames++;
       this.windowDropped++;
       return;
@@ -1200,6 +1304,7 @@ class LoginBridge {
     this.socket = null;
     this.stopScreencast = null;
     this.setStreamProfile = null;
+    this.setStreamSize = null;
     this.xvfb = null;
     this.activeClanId = null;
     this.activeProfileDir = null;
@@ -1210,7 +1315,7 @@ class LoginBridge {
       this.idleTimer = null;
     }
     if (this.maxSessionTimer) {
-      clearTimeout(this.maxSessionTimer);
+      clearInterval(this.maxSessionTimer);
       this.maxSessionTimer = null;
     }
     this.stopAdaptiveLoop();

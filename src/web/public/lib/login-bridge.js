@@ -61,13 +61,34 @@ export function loginBridgePanelHTML({ modal = false, bonusLinks = false } = {})
               <button class="btn" data-action="login-session-paste">${t('Paste…')}</button>
               <button class="btn" data-action="login-session-reload">${t('Reload page')}</button>
               <button class="btn" data-action="login-session-cancel">${t('Cancel')}</button>
-            </div>${linksRow}
+            </div>
+            <label class="login-session-size"><span>${t('Game view')}</span>
+              <select id="loginSessionSize" class="input">${VIEW_SIZES.map(([w, h]) => `<option value="${w}"${w === savedViewWidth() ? ' selected' : ''}>${w} × ${h}</option>`).join('')}</select>
+            </label>
+            <p id="loginSessionTracking" class="muted-copy login-session-tracking is-hidden" role="status">${t('The tracker keeps reading the game while you play here.')}</p>${linksRow}
             <p class="muted-copy login-session-hint">${t('Click in the frame to type — every key goes to the game; <kbd>Shift</kbd>+<kbd>Esc</kbd> leaves it. Save once you are fully in-game.')}</p>
           </div>
         </div>
       </div>
     </div>
   `;
+}
+
+// ---------- Game view size ----------
+//
+// What the remote browser renders at (BRIDGE_SIZES in src/web/login-bridge.ts):
+// a larger view fits more of the game on the screen. Kept per device.
+const VIEW_SIZES = [[1280, 800], [1600, 1000], [1920, 1200]];
+const VIEW_KEY = 'tb-bridge-view';
+
+function savedViewWidth() {
+  let w = 0;
+  try { w = Number(localStorage.getItem(VIEW_KEY)); } catch { /* storage off */ }
+  return VIEW_SIZES.some(([x]) => x === w) ? w : VIEW_SIZES[0][0];
+}
+
+function showTracking(on) {
+  document.getElementById('loginSessionTracking')?.classList.toggle('is-hidden', !on);
 }
 
 // ---------- Bonus links ----------
@@ -231,7 +252,8 @@ export async function startLoginSession(clanId, options = {}) {
     showLoginSessionPanel(true);
     return;
   }
-  const body = Number.isFinite(clanId) ? { clanId } : {};
+  const body = { width: savedViewWidth(), ...(Number.isFinite(clanId) ? { clanId } : {}) };
+  showTracking(false);
 
   // Reveal the panel BEFORE the slow API call. The server has to spin
   // up Chromium + (on Linux) Xvfb the first time a clan's profile dir
@@ -258,11 +280,20 @@ export async function startLoginSession(clanId, options = {}) {
   }
 }
 
-function attachLoginSessionSocket(width, height) {
+function attachLoginSessionSocket(startWidth, startHeight) {
   const canvas = document.getElementById('loginSessionCanvas');
   if (!canvas) return;
-  canvas.width = width;
-  canvas.height = height;
+  // The page's own size: clicks are sent in its coordinates.
+  let width = startWidth;
+  let height = startHeight;
+  const setSize = (w, h) => {
+    if (!(w > 0 && h > 0) || (w === canvas.width && h === canvas.height)) return;
+    width = w;
+    height = h;
+    canvas.width = w; // clears the picture; the next frame redraws it
+    canvas.height = h;
+  };
+  setSize(startWidth, startHeight);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -274,7 +305,7 @@ function attachLoginSessionSocket(width, height) {
     listeners.push({ target, type, handler, options });
   };
 
-  loginSessionState = { socket, listeners, canvas, width, height };
+  loginSessionState = { socket, listeners, canvas };
 
   const eventCoords = (ev) => {
     const rect = canvas.getBoundingClientRect();
@@ -378,7 +409,14 @@ function attachLoginSessionSocket(width, height) {
     if (msg.kind === 'url' && typeof msg.url === 'string') {
       const urlEl = document.getElementById('loginSessionUrl');
       if (urlEl) urlEl.textContent = msg.url;
+    } else if (msg.kind === 'size') {
+      setSize(msg.width, msg.height);
+      const select = document.getElementById('loginSessionSize');
+      if (select) { select.disabled = false; select.value = String(msg.width); }
+    } else if (msg.kind === 'tracking') {
+      showTracking(msg.on === true);
     } else if (msg.kind === 'ready') {
+      setSize(msg.width, msg.height);
       const urlEl = document.getElementById('loginSessionUrl');
       if (urlEl) urlEl.textContent = msg.url || '';
       // The server starts from a guess and then adapts to what the link
@@ -572,6 +610,17 @@ function attachLoginSessionSocket(width, height) {
     setLoginSessionStatus(t('Opening {what}…', { what }));
     return true;
   };
+  const sizeSelect = document.getElementById('loginSessionSize');
+  if (sizeSelect) {
+    sizeSelect.disabled = false;
+    addListener(sizeSelect, 'change', () => {
+      const w = Number(sizeSelect.value);
+      try { localStorage.setItem(VIEW_KEY, String(w)); } catch { /* storage off */ }
+      if (w === width || socket.readyState !== 1) return;
+      sizeSelect.disabled = true; // until the page has the new size
+      sendJSON({ kind: 'size', width: w });
+    });
+  }
   const linksRow = document.getElementById('loginSessionLinks');
   if (linksRow) {
     addListener(linksRow, 'click', (ev) => {

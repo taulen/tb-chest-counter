@@ -297,7 +297,7 @@ function createApiRouter(scanLoop) {
             });
         }
         try {
-            const dims = await login_bridge_js_1.loginBridge.start(clanId);
+            const dims = await login_bridge_js_1.loginBridge.start(clanId, Number(req.body?.width) || undefined);
             (0, user_repo_js_1.logAction)(req.user.id, 'login_session_start', { clanId });
             return res.json({ ok: true, clanId, ...dims });
         }

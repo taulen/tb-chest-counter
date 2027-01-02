@@ -65,6 +65,8 @@ export async function startScreencast(
   stop: () => Promise<void>;
   /** Change quality/framerate on a running stream. */
   setProfile: (quality: number, everyNthFrame: number) => Promise<void>;
+  /** The page was resized: stream frames of the new size. */
+  setSize: (width: number, height: number) => Promise<void>;
 }> {
   cdp.on('Page.screencastFrame', (event) => {
     // Ack first, and deliberately do not await it — nothing below depends
@@ -91,21 +93,38 @@ export async function startScreencast(
     }
   });
 
-  // Re-issuing Page.startScreencast on a live session updates its parameters
-  // in place — that's what lets the bridge move along the quality ladder
+  // Re-issuing Page.startScreencast on a live session updated its parameters in
+  // place; newer Chromium refuses it ("Screencast is already active", seen Jan 2
+  // 2027), so then the stream is stopped and started — that's what lets the bridge move along the quality ladder
   // mid-session instead of guessing once at connect time and living with it.
-  const apply = (quality: number, everyNthFrame: number) =>
+  let size = { width: opts.width, height: opts.height };
+  let last = { quality: opts.quality ?? DEFAULT_QUALITY, everyNthFrame: opts.everyNthFrame ?? DEFAULT_EVERY_NTH_FRAME };
+  const begin = () =>
     cdp.send('Page.startScreencast', {
       format: SCREENCAST_FORMAT,
-      quality,
-      maxWidth: opts.width,
-      maxHeight: opts.height,
-      everyNthFrame,
+      quality: last.quality,
+      maxWidth: size.width,
+      maxHeight: size.height,
+      everyNthFrame: last.everyNthFrame,
     });
+  const apply = async (quality: number, everyNthFrame: number): Promise<void> => {
+    last = { quality, everyNthFrame };
+    try {
+      await begin();
+    } catch (err) {
+      if (!String(err).includes('already active')) throw err;
+      await cdp.send('Page.stopScreencast');
+      await begin();
+    }
+  };
 
-  await apply(opts.quality ?? DEFAULT_QUALITY, opts.everyNthFrame ?? DEFAULT_EVERY_NTH_FRAME);
+  await apply(last.quality, last.everyNthFrame);
 
   return {
+    setSize: async (width: number, height: number) => {
+      size = { width, height };
+      await apply(last.quality, last.everyNthFrame);
+    },
     stop: async () => {
       try {
         await cdp.send('Page.stopScreencast').catch(() => {});

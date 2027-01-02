@@ -45,6 +45,9 @@ const sessionRepo = __importStar(require("../data/repositories/session-repo.js")
 const clan_repo_js_1 = require("../data/repositories/clan-repo.js");
 const scan_account_repo_js_1 = require("../data/repositories/scan-account-repo.js");
 const logger_js_1 = require("../utils/logger.js");
+const client_js_1 = require("../game-protocol/client.js");
+const game_clan_repo_js_1 = require("../data/repositories/game-clan-repo.js");
+const game_protocol_repo_js_1 = require("../data/repositories/game-protocol-repo.js");
 const scan_finalize_js_1 = require("./scan-finalize.js");
 const clan_scan_schedule_js_1 = require("./clan-scan-schedule.js");
 const scan_lanes_js_1 = require("./scan-lanes.js");
@@ -104,8 +107,8 @@ class ScanLoop {
      * any legitimate pause and auto-resumes. Cleared by resume() and stop().
      */
     pauseWatchdog = null;
-    // Comfortably longer than the login bridge's 30-min absolute session cap
-    // (+3-min idle teardown) — the only thing that pauses the scanner — so a
+    // Counted from the login bridge's last sign of life (bridgeStillOpen, every
+    // minute while it is open) — the only thing that pauses the scanner — so a
     // real login session always ends and resumes on its own well first.
     static PAUSE_WATCHDOG_MS = 35 * 60_000;
     /** Scans running right now, by clan, in start order. */
@@ -312,7 +315,7 @@ class ScanLoop {
      */
     pollGate() {
         return {
-            paused: () => !this.running,
+            paused: (clanId) => !this.running && clanId !== this.bridgeSharedClan,
             laneBusy: (clanId) => {
                 const lane = this.laneOf(clanId);
                 return this.isClanScanQueuedOrRunning(clanId)
@@ -387,6 +390,38 @@ class ScanLoop {
             this.resume();
         }, ScanLoop.PAUSE_WATCHDOG_MS);
     }
+    /** The login bridge is still open: its pause isn't a stranded one. */
+    bridgeStillOpen() {
+        if (!this.running && this.bridgeClanId !== null)
+            this.armPauseWatchdog();
+    }
+    /** The bridge clan, while its between-scans reads run on the bridge's own session. */
+    bridgeSharedClan = null;
+    /**
+     * The session the bridge's page plays on, offered on its game requests: the
+     * bridge clan's between-scans reads (the Tin Man, epics, closing reads) use
+     * it while the bridge is open, instead of stopping. Only for a player on
+     * that clan's roster: a bridge signed in to some other account would write
+     * another clan's standings into this one. True while it is shared.
+     */
+    async shareBridgeSession(s) {
+        const clanId = this.bridgeClanId;
+        if (this.running || clanId === null)
+            return false;
+        const { keepGameSession, keptGameSession } = await import('./event-poller.js');
+        if (this.running || this.bridgeClanId !== clanId)
+            return false; // closed meanwhile
+        const gameClanId = (0, game_clan_repo_js_1.getClanInfo)(clanId)?.gameClanId;
+        if (!gameClanId || !(0, game_protocol_repo_js_1.isPlayerInClan)(clanId, s.playerId))
+            return false;
+        if (!keptGameSession(clanId)?.isOnSession(s.session, s.accessToken)) {
+            keepGameSession(clanId, client_js_1.GameClient.onSharedSession({ ...s, clanId: gameClanId }));
+            if (this.bridgeSharedClan !== clanId)
+                log.info(`Clan #${clanId}: read on the login bridge's own game session while it is open`);
+        }
+        this.bridgeSharedClan = clanId;
+        return true;
+    }
     clearPauseWatchdog() {
         if (this.pauseWatchdog) {
             clearTimeout(this.pauseWatchdog);
@@ -421,6 +456,7 @@ class ScanLoop {
         // scanner the way an abandoned login session used to.
         this.armPauseWatchdog();
         this.bridgeClanId = clanId ?? null;
+        this.bridgeSharedClan = null;
         this.dropBridgeSessions(this.bridgeClanId);
         log.info('Scan loop paused');
         return true;
@@ -454,6 +490,7 @@ class ScanLoop {
         if (this.running)
             return;
         this.running = true;
+        this.bridgeSharedClan = null;
         // Clans skipped by the pause were never marked scanned, so they are due.
         const now = Date.now();
         this.rescanDroppedSessions(now);

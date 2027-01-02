@@ -42,6 +42,24 @@ describe('startScreencast', () => {
     expect(args.maxHeight).toBe(800);
   });
 
+  // Newer Chromium refuses a second startScreencast on a running stream.
+  it('changes a running stream by restarting it when the browser refuses in place', async () => {
+    const cdp = makeCdpStub();
+    let active = false;
+    cdp.send.mockImplementation(async (method) => {
+      if (method === 'Page.stopScreencast') active = false;
+      if (method !== 'Page.startScreencast') return;
+      if (active) throw new Error('Protocol error (Page.startScreencast): Screencast is already active');
+      active = true;
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const cast = await startScreencast(cdp as any, { width: 1280, height: 800, quality: 80, everyNthFrame: 1, onFrame: () => {} });
+    await cast.setSize(1920, 1200);
+    await cast.setProfile(45, 5);
+    expect(active).toBe(true);
+    expect(cdp.send.mock.calls.filter((c) => c[0] === 'Page.startScreencast').at(-1)?.[1]).toMatchObject({ quality: 45, everyNthFrame: 5, maxWidth: 1920, maxHeight: 1200 });
+  });
+
   it('falls back to the frugal defaults when not told otherwise', async () => {
     const cdp = makeCdpStub();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
