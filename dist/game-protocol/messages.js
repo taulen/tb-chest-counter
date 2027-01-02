@@ -636,9 +636,10 @@ function parseEventRanking(frame) {
 }
 /**
  * Message 38000 (ask `[[[type, run]]]`, what the client sends as the event
- * window opens): `body[0]` = `[[occurrence, bossId, summonsLeft, 0, [0],
- * [0,0,0]], {artifactId: [level, points]}]`. Read for Rise of the Ancients;
- * fields 3–5 are not decoded. The artifacts map is T44 f9's `artifactIds`
+ * window opens): `body[0]` = `[[occurrence, bossId, summonsLeft, endsAt,
+ * [objectId], [realm, x, y]], {artifactId: [level, points]}]`. Read for Rise of the Ancients;
+ * fields 3–5 are the standing Ancient (0, [0], [0,0,0] = none; recorded
+ * through a kill, SK7, Jan 2 2027). The artifacts map is T44 f9's `artifactIds`
  * (`clandoom_artifacts` config: 1 Tome of Knowledge, 2/4 Enchanted Figurine,
  * 3 Mysterious Clock) — SIK's Tome 26 / Clock 16 match its in-game screen.
  */
@@ -658,7 +659,10 @@ function parseEventProgress(frame) {
             artifacts[id] = { level, points: num(arr(v)[1]) ?? 0 };
         }
     }
-    return { occurrence: num(head[0]), bossId: num(head[1]), summonsLeft: num(head[2]), artifacts };
+    const objectId = id1(head[4]);
+    const endsAt = num(head[3]);
+    const standing = objectId && endsAt ? { objectId, endsAt } : null;
+    return { occurrence: num(head[0]), bossId: num(head[1]), summonsLeft: num(head[2]), standing, artifacts };
 }
 // ---------------------------------------------------------------------------
 // Trials of Olympus (game-protocol/olympus.ts). Recorded Nov 24 2026 from CWB's

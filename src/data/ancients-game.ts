@@ -20,7 +20,7 @@ import { gamePlayerNames } from './game-player-names.js';
 /** The read rows a split works on. */
 export function toSummonReads(reads: readonly EventRead[]): SummonRead[] {
   return reads.map((r) => ({
-    at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints,
+    at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null,
   }));
 }
 

@@ -66,7 +66,7 @@ describe('event messages', () => {
     const cwb = parseEventProgress(frame(38000, [[[242, 6053, 2, 0, [0], [0, 0, 0]], { 1: [17, 80015], 2: [2, 6156], 3: [12, 40235] }]]));
     const sik = parseEventProgress(frame(38000, [[[242, 6130, 1, 0, [0], [0, 0, 0]], { 1: [26, 408240], 2: [2, 1800], 3: [16, 73760] }]]));
     expect(cwb).toEqual({
-      occurrence: 242, bossId: 6053, summonsLeft: 2,
+      occurrence: 242, bossId: 6053, summonsLeft: 2, standing: null,
       artifacts: { 1: { level: 17, points: 80015 }, 2: { level: 2, points: 6156 }, 3: { level: 12, points: 40235 } },
     });
     expect([sik?.summonsLeft, sik?.artifacts[1].level, sik?.artifacts[3].level]).toEqual([1, 26, 16]); // Tome 26, Clock 16 as in game
@@ -77,6 +77,10 @@ describe('event messages', () => {
     expect(figurineSummons(parseEventProgress(frame(38000, [[[7, 7039, 5, 0, [0], [0, 0, 0]], { 1: [1, 0], 4: [3, 0], 3: [1, 0] }]])))).toBe(3);
     expect(figurineSummons(null)).toBeNull();
     expect(parseEventProgress(frame(38000, [[]]))).toBeNull();
+    // A Tin Man standing, and the same header a second after his death (SK7, Jan 2 2027).
+    expect(parseEventProgress(frame(38000, [[[107, 7111, 2, 1798858889, [4599941581572], [1071, 573, 505]], {}]]))?.standing)
+      .toEqual({ objectId: 4599941581572, endsAt: 1798858889 });
+    expect(parseEventProgress(frame(38000, [[[107, 7112, 2, 0, [0], [0, 0, 0]], {}]]))?.standing).toBeNull();
   });
 });
 

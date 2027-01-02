@@ -1750,18 +1750,18 @@ timestamp).
 - **Summons are windows** ([summon-windows.ts](../src/data/summon-windows.ts)):
   points grow only while a summon runs (1–50 min). One starts when summons left
   drops between two reads (with no summons left to go by: points moving after a
-  flat stretch), and ends after 3 minutes without points moving (`FLAT_MS`;
-  reads come every ~30 s, so one flat read is only a lull), 50 minutes after it started, or at the
+  flat stretch), and ends at the first read with no Tin Man standing; reads that
+  don't say (before v168): after 3 minutes without points moving, 50 minutes after it started, or at the
   next start. Its points = at its end − at the read before the drop. Back-to-back
-  summons are split only when the reads separate them (that flat stretch, or 50
-  minutes, between the first one's start and the read before the second drop);
+  summons are split only when the reads separate them (one with no Tin Man standing; older
+  reads: that flat stretch or 50 minutes, between the first one's start and the read before the second drop);
   otherwise — or when two drops fall between the same two reads — they are one
   column, "S2–3", the total of both, as the leaders pasted it. Never an
   invented split.
-- **The standing Tin Man** (recorded Jan 2 2027, SK7, summon ended by a kill;
-  not read by the app yet): the 38000 head is `[occurrence, bossId, summonsLeft,
+- **The standing Tin Man** (recorded Jan 2 2027, SK7, summon ended by a kill): the 38000 head is `[occurrence, bossId, summonsLeft,
   endsAt, [objectId], [realm, x, y]]`; the last three are `0, [0], [0,0,0]` with
-  none standing. 601 on that object id gives the army as it stands (field 30,
+  none standing — from the second he dies. Each read stores it
+  (`game_event_reads.boss_object`, v168). His health isn't read yet: 601 on that object id gives the army as it stands (field 30,
   as for an epic), created/ends times 15 min apart, and his type = `bossId`.
   The map stream pushes event 300019 `[[objectId], health %, endsAt, pos]` as
   he is hit; 0 = dead.

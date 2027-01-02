@@ -86,12 +86,12 @@ function saveEventStandings(clanId, key, rows, now = new Date().toISOString()) {
 function saveEventRead(clanId, key, read) {
     (0, database_js_1.getDb)().prepare(`INSERT OR REPLACE INTO game_event_reads
        (clan_id, event_type, run, occurrence, read_at, source, members, total_points, changed,
-        summons_left, summons_max, summons_used, boss_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, key.eventType, key.run, key.occurrence, read.readAt, read.source, read.members, read.totalPoints, read.changed, read.summonsLeft, read.summonsMax, read.summonsUsed, read.bossId);
+        summons_left, summons_max, summons_used, boss_id, boss_object)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(clanId, key.eventType, key.run, key.occurrence, read.readAt, read.source, read.members, read.totalPoints, read.changed, read.summonsLeft, read.summonsMax, read.summonsUsed, read.bossId, read.bossObject ?? null);
 }
 /** Every read of a run, oldest first. */
 function listEventReads(clanId, key) {
-    return (0, database_js_1.getDb)().prepare(`SELECT read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id
+    return (0, database_js_1.getDb)().prepare(`SELECT read_at, source, members, total_points, changed, summons_left, summons_max, summons_used, boss_id, boss_object
        FROM game_event_reads
       WHERE clan_id = ? AND event_type = ? AND run = ? AND occurrence = ?
       ORDER BY read_at`).all(clanId, key.eventType, key.run, key.occurrence).map((r) => ({
@@ -104,6 +104,7 @@ function listEventReads(clanId, key) {
         summonsMax: r.summons_max,
         summonsUsed: r.summons_used,
         bossId: r.boss_id,
+        bossObject: r.boss_object,
     }));
 }
 /** Every points change of a run, per player in time order — a player's points at a read are their newest row at or before it. */

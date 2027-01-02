@@ -3590,6 +3590,18 @@ const MIGRATIONS = [
          WHERE object_name LIKE '%vault%' AND expires_at IS NOT NULL`);
         },
     },
+    {
+        // game_event_reads.boss_object (Jan 2 2027): the map object of the Tin Man
+        // standing at the read (38000), 0 = none standing, NULL = not known (reads
+        // before this). A summon is over when he is gone, not when points pause.
+        // Guarded: runMigrations may replay this.
+        version: 168,
+        run: (database) => {
+            const cols = database.prepare('PRAGMA table_info(game_event_reads)').all();
+            if (!cols.some((c) => c.name === 'boss_object'))
+                database.exec('ALTER TABLE game_event_reads ADD COLUMN boss_object INTEGER');
+        },
+    },
 ];
 /**
  * Make sure clan #1 exists. The pre-consolidation v16 migration inserted

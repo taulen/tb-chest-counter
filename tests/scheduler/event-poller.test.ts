@@ -69,7 +69,7 @@ describe('poll scheduling', () => {
 const frame = (type: number, body: Wire[]): Frame => ({ type, seq: 1, head: [type, 1], body, children: [], events: [] });
 
 /** A stand-in for the game client: the window header and the standings, from `state`. */
-function fakeClient(state: { left: number; points: number[]; fail?: boolean; empty?: boolean; expired?: boolean }) {
+function fakeClient(state: { left: number; points: number[]; fail?: boolean; empty?: boolean; expired?: boolean; boss?: number }) {
   const calls: number[] = [];
   const expired = (type: number) => new SessionExpiredError(
     `no ${type} reply (message types 4294767294; it said "Session is expired: You: guid: \`4599900000001\` session key hash: \`123456\`")`,
@@ -79,7 +79,7 @@ function fakeClient(state: { left: number; points: number[]; fail?: boolean; emp
       calls.push(38000);
       if (state.expired) throw expired(38000);
       if (state.fail) throw new Error('no 38000 reply');
-      return frame(38000, [[[242, 6053, state.left, 0, [0], [0, 0, 0]], { 1: [17, 80015], 2: [2, 6156], 3: [12, 40235] }]]);
+      return frame(38000, [[[242, 6053, state.left, state.boss ? Math.floor(Date.now() / 1000) + 900 : 0, [state.boss ?? 0], [0, 0, 0]], { 1: [17, 80015], 2: [2, 6156], 3: [12, 40235] }]]);
     },
     async eventStandings(): Promise<Frame> {
       calls.push(38003);
@@ -123,7 +123,8 @@ describe('pollTick', () => {
 
   it('reads a running Rise of the Ancients with two requests and tags the read with its summon', async () => {
     liveRun();
-    const { client, calls } = fakeClient({ left: 1, points: [5000, 3000] });
+    const state = { left: 1, points: [5000, 3000], boss: 77 };
+    const { client, calls } = fakeClient(state);
     keepGameSession(CLAN, client);
     expect(await pollTick()).toBe(1);
     expect(calls).toEqual([38000, 38003]);
@@ -131,10 +132,12 @@ describe('pollTick', () => {
     expect(reads.map((r) => [r.source, r.summonsLeft, r.summonsMax, r.summonsUsed, r.members, r.totalPoints])).toEqual([
       ['poll', 1, 2, 1, 2, 8000],
     ]);
-    // A summon is scoring: not due again within the same tick, due by the next one.
-    expect(await pollTick(Date.now() - 1_000)).toBe(0);
+    // The Tin Man stands: due again on the next tick. That read finds him gone — back to the slow interval.
+    state.boss = 0;
     expect(await pollTick(Date.now() + POLL_TICK_MS)).toBe(1);
+    expect(listEventReads(CLAN, RUN).map((r) => r.bossObject)).toEqual([77, 0]);
     calls.splice(2);
+    expect(await pollTick(Date.now() + POLL_TICK_MS)).toBe(0);
     expect(calls).toHaveLength(2);
     expect(await pollTick(Date.now() + POLL_IDLE_MS)).toBe(1);
     expect(calls).toHaveLength(4);

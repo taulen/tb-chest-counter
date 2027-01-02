@@ -919,15 +919,18 @@ export interface GameEventProgress {
   bossId: number | null;
   /** Rise of the Ancients: "Summons left" — CWB 2 and SIK 1 on Nov 17 2026, as the game showed. */
   summonsLeft: number | null;
+  /** Rise of the Ancients: the Ancient standing on the map now — gone from the header the second he dies; null = none. */
+  standing: { objectId: number; endsAt: number } | null;
   /** The clan's event artifacts: artifact id → [level, points put in]. */
   artifacts: Record<number, { level: number; points: number }>;
 }
 
 /**
  * Message 38000 (ask `[[[type, run]]]`, what the client sends as the event
- * window opens): `body[0]` = `[[occurrence, bossId, summonsLeft, 0, [0],
- * [0,0,0]], {artifactId: [level, points]}]`. Read for Rise of the Ancients;
- * fields 3–5 are not decoded. The artifacts map is T44 f9's `artifactIds`
+ * window opens): `body[0]` = `[[occurrence, bossId, summonsLeft, endsAt,
+ * [objectId], [realm, x, y]], {artifactId: [level, points]}]`. Read for Rise of the Ancients;
+ * fields 3–5 are the standing Ancient (0, [0], [0,0,0] = none; recorded
+ * through a kill, SK7, Jan 2 2027). The artifacts map is T44 f9's `artifactIds`
  * (`clandoom_artifacts` config: 1 Tome of Knowledge, 2/4 Enchanted Figurine,
  * 3 Mysterious Clock) — SIK's Tome 26 / Clock 16 match its in-game screen.
  */
@@ -945,7 +948,10 @@ export function parseEventProgress(frame: Frame): GameEventProgress | null {
       artifacts[id] = { level, points: num(arr(v)[1]) ?? 0 };
     }
   }
-  return { occurrence: num(head[0]), bossId: num(head[1]), summonsLeft: num(head[2]), artifacts };
+  const objectId = id1(head[4]);
+  const endsAt = num(head[3]);
+  const standing = objectId && endsAt ? { objectId, endsAt } : null;
+  return { occurrence: num(head[0]), bossId: num(head[1]), summonsLeft: num(head[2]), standing, artifacts };
 }
 
 // ---------------------------------------------------------------------------

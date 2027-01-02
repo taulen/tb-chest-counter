@@ -76,6 +76,31 @@ describe('summon windows', () => {
     expect(shape([...reads, at(6.4, 0, 3)], T0 + 7 * MIN)).toEqual([[1, 2, 0, 7, true]]);
   });
 
+  describe('reads that say whether the Tin Man stands (v168)', () => {
+    const b = (m: number, left: number, changed: number, boss: number | null): SummonRead => ({ ...at(m, left, changed), boss });
+
+    it('is running while he stands, however long nobody scores, and over at the first read without him', () => {
+      const reads = [b(0, 2, 0, 0), b(1, 1, 5, 77), b(2, 1, 0, 77), b(9, 1, 0, 77)];
+      expect(shape(reads, T0 + 9 * MIN)).toEqual([[1, 1, 0, 3, true]]);
+      // Dead, his last hits in the same read: over at once.
+      expect(shape([...reads, b(9.5, 1, 8, 0)], T0 + 9.5 * MIN)).toEqual([[1, 1, 0, 4, false]]);
+    });
+
+    it('splits a second summon half a minute after a kill, and one killed between two reads', () => {
+      const reads = [b(0, 3, 0, 0), b(1, 2, 5, 77), b(1.5, 2, 9, 0), b(2, 1, 4, 78), b(2.5, 1, 3, 0), b(5, 0, 6, 0)];
+      expect(shape(reads)).toEqual([[1, 1, 0, 2, false], [2, 2, 2, 4, false], [3, 3, 4, 5, false]]);
+    });
+
+    it('keeps one column when the next stands at the very next read: the last hits on the first are in it', () => {
+      expect(shape([b(0, 2, 0, 0), b(1, 1, 5, 77), b(1.5, 0, 9, 78), b(2, 0, 2, 0)])).toEqual([[1, 2, 0, 3, false]]);
+    });
+
+    it('a read without the header changes nothing', () => {
+      expect(shape([b(0, 2, 0, 0), b(1, 1, 5, 77), b(1.5, 1, 3, null)], T0 + 2 * MIN)).toEqual([[1, 1, 0, 2, true]]);
+      expect(shape([b(0, 2, 0, 0), b(1, 1, 5, 77), b(1.5, 1, 3, 0), b(2, 1, 0, null)], T0 + 2 * MIN)).toEqual([[1, 1, 0, 3, false]]);
+    });
+  });
+
   it('counts summons used before the first read from the run\'s start', () => {
     // First read mid-run: 1 of 2 left and points already in.
     const reads = [at(0, 1, 50, 9000), at(10, 1, 0, 9000), at(20, 0, 30, 15000), at(30, 0, 0, 15000)];

@@ -22,7 +22,7 @@ const game_player_names_js_1 = require("./game-player-names.js");
 /** The read rows a split works on. */
 function toSummonReads(reads) {
     return reads.map((r) => ({
-        at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints,
+        at: Date.parse(r.readAt), left: r.summonsLeft, max: r.summonsMax, changed: r.changed, total: r.totalPoints, boss: r.bossObject ?? null,
     }));
 }
 /** A game run's Tinman day: the game day holding its last moment, as the site keys its runs (api.ts `tinmanDate`). */

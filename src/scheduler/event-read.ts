@@ -107,6 +107,9 @@ export async function readEventStandings(
     summonsMax: figurine,
     summonsUsed: summonsLeft === null ? null : Math.max(figurine ?? 0, summonsLeft) - summonsLeft,
     bossId: progress?.bossId ?? null,
+    // Read before the standings: once he is gone, these points are the summon's final ones.
+    bossObject: !progress ? null
+      : progress.standing && progress.standing.endsAt * 1000 > Date.parse(opts.now) ? progress.standing.objectId : 0,
   });
   saveRawSnapshot(clanId, 'event', ref, opts.gameDate, frame.body, opts.now);
   return { rows: standings.length, moved: saved.moved, changed: saved.changed, summonsLeft, summonsMax: figurine };

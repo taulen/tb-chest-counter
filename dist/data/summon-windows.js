@@ -8,14 +8,16 @@
  *
  *   - it STARTS when "Summons left" drops between two reads (or, with no
  *     summons-left to go by, when points move after a flat read);
- *   - it ENDS when points stop moving (no change for FLAT_MS after its start �
- *     reads come every ~30 s during a summon, so one flat read is only a lull), at the
+ *   - it ENDS when the Tin Man is gone from the event header (v168: dead, or
+ *     his time is up). Reads that don't say (before Jan 2 2027, or a header
+ *     the game left out): when points stop moving for FLAT_MS, at the
  *     latest 50 minutes after it started, or when the next summon starts;
  *   - its points per member = their points at its end − at its start (the read
  *     before the drop).
  *
  * Back-to-back summons are only split when the reads clearly separate them: a
- * flat stretch (or 50 minutes) between the first one's start and the read before
+ * read without a Tin Man standing (or, for the older reads, a flat stretch or
+ * 50 minutes) between the first one's start and the read before
  * the second one's drop. Otherwise they are ONE group ("Summons 2–3"), the
  * total of both, which is what the leaders did by hand. Two drops between the
  * same two reads are always one group. Never invent a split. Pure; tested in
@@ -27,7 +29,7 @@ exports.splitSummons = splitSummons;
 exports.pointsPerGroup = pointsPerGroup;
 /** The longest a summon runs (user, Nov 2026: "each summon lasts 1 to 50 minutes"). */
 exports.MAX_SUMMON_MS = 50 * 60_000;
-/** Points unmoved for this long: the summon is over. */
+/** Reads that don't say whether the Tin Man stands: points unmoved for this long = the summon is over. */
 exports.FLAT_MS = 3 * 60_000;
 function splitSummons(reads, opts) {
     const cap = opts.maxSummonMs ?? exports.MAX_SUMMON_MS;
@@ -46,9 +48,21 @@ function splitSummons(reads, opts) {
     // For each read, when points last moved (that read's time; the first read if never).
     const movedAt = [];
     r.forEach((x, i) => movedAt.push(i === 0 || x.changed > 0 ? x.at : movedAt[i - 1]));
-    // A group's points are final by read k: nothing moved for FLAT_MS since its
-    // latest start, or the longest a summon runs has passed since that start.
-    const finalBy = (g, k) => (k > g.startIdx && r[k].changed === 0 && r[k].at - Math.max(movedAt[k], r[g.startIdx].at) >= exports.FLAT_MS) || r[k].at >= g.startedBy + cap;
+    // A group's points are final by read k: the newest read since its latest
+    // start that says so has no Tin Man standing. When none says: nothing moved
+    // for FLAT_MS since that start, or the longest a summon runs has passed.
+    const finalBy = (g, k) => {
+        for (let i = k; i >= g.startIdx; i--) {
+            const boss = r[i].boss ?? null;
+            if (boss === 0)
+                return true;
+            if (boss !== null && i === k)
+                return false;
+            if (boss !== null)
+                break;
+        }
+        return (k > g.startIdx && r[k].changed === 0 && r[k].at - Math.max(movedAt[k], r[g.startIdx].at) >= exports.FLAT_MS) || r[k].at >= g.startedBy + cap;
+    };
     let lastLeft = r0.left;
     /** Summons inferred from movement while summons-left was unknown, since `lastLeft`. */
     let inferred = 0;
